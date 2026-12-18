@@ -70,12 +70,22 @@
   }
   // Hausnummer des Haushalts fehlt: aus der Straßenzeile oder aus den gelesenen Belegen ablesen (Zahl direkt vor dem Straßennamen, häufigster Treffer)
   function learnHouseNo(s) {
-    const ad = (s.hh && s.hh.adresse) || {}; if (String(ad.numero || '').trim()) return; const hl = (s.items || []).find((i) => i && i.type === 'homeLoan' && i.data && i.data.rue);
-    const full = String(ad.rue || (hl && hl.data.rue) || ''); const lead = full.match(/^\s*(\d{1,4}\s?[a-zA-Z]?)\s*[, ]\s*(\D.*)$/); if (lead) { s.hh.adresse = Object.assign({}, ad, { numero: lead[1].replace(/\s/g, ''), rue: ad.rue ? lead[2].trim() : ad.rue }); return; }
-    const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const street = plain(full).trim(); if (street.length < 4) return;
-    const re = new RegExp('(?:^|[^\\d.,/-])(\\d{1,4}\\s?[a-zA-Z]?)\\s*,?\\s*' + street.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i'); const hits = {};
-    (s.docs || []).forEach((d) => { const m = plain(d && d.text).match(re); if (m) { const n = m[1].replace(/\s/g, ''); hits[n] = (hits[n] || 0) + 1; } });
-    const best = Object.entries(hits).sort((a, b) => b[1] - a[1])[0]; if (best) s.hh.adresse = Object.assign({}, ad, { numero: best[0] });
+    const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const leadOf = (x) => String(x || '').match(/^\s*(\d{1,4}\s?[a-zA-Z]?)\s*[, ]\s*(\D.*)$/);
+    // häufigste Zahl, die in den gelesenen Belegen direkt vor dem Straßennamen steht
+    const find = (rue) => { const street = plain(rue).trim(); if (street.length < 4) return ''; const re = new RegExp('(?:^|[^\\d.,/-])(\\d{1,4}\\s?[a-zA-Z]?)\\s*,?\\s*' + street.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i'); const hits = {};
+      (s.docs || []).forEach((d) => { const m = plain(d && d.text).match(re); if (m) { const n = m[1].replace(/\s/g, ''); hits[n] = (hits[n] || 0) + 1; } }); const best = Object.entries(hits).sort((x, y) => y[1] - x[1])[0]; return best ? best[0] : ''; };
+    let ad = (s.hh && s.hh.adresse) || {};
+    if (!String(ad.numero || '').trim() && ad.rue) { const lead = leadOf(ad.rue); const n = lead ? lead[1].replace(/\s/g, '') : find(ad.rue); if (n) { ad = s.hh.adresse = Object.assign({}, ad, { numero: n }, lead ? { rue: lead[2].trim() } : {}); } }
+    // eigene Wohnung (Felder 1048–1050): Die Nummer steht beim Eintrag selbst, damit sie auch ohne Haushaltsanschrift im Formular landet
+    const nz = (x) => plain(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    (s.items || []).forEach((i) => { if (!i || i.type !== 'homeLoan' || !i.data || !i.data.rue || String(i.data.numero || '').trim() || leadOf(i.data.rue)) return;
+      const same = ad.rue && (nz(i.data.rue).includes(nz(ad.rue)) || nz(ad.rue).includes(nz(i.data.rue))); const n = find(i.data.rue) || (same ? String(ad.numero || '').trim() : ''); if (n) i.data.numero = n; });
+  }
+  // Belege, die eine ältere Programmversion gelesen hat: Der Text fehlt im Speicher, die Datei liegt aber auf dem Gerät → Text nachtragen (für Angaben wie die Hausnummer)
+  async function fillTexts() {
+    const todo = S.docs.filter((d) => d && !d.text && d.kept && /\.pdf$/i.test(d.name || '') && !/^(liest|OCR)/.test(d.status || '')); if (!todo.length) return; let n = 0;
+    for (const d of todo) { try { const f = await Files.get(d.id); if (!f) continue; const r = await pdfToInputs(f, 0); if (r && r.text) { d.text = r.text.slice(0, 30000); n++; } } catch (e) { /* Beleg bleibt, wie er ist */ } }
+    if (n) { learnHouseNo(S); touch(); render(); }
   }
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
@@ -1333,7 +1343,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!(hh.A && hh.A.nom) || dg(hh.A && hh.A.matricule).length !== 13) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) der ersten Person fehlt.');
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
     if (!(hh.adresse && hh.adresse.cp && hh.adresse.localite)) add(open, 'hh', 'Anschrift (Postleitzahl und Ort) fehlt.');
-    { const hl = S.items.find((i) => i.type === 'homeLoan' && !i.disabled); if (hl && !(hl.data && hl.data.numero) && !(hh.adresse && hh.adresse.numero)) add(open, 'home', 'Hausnummer der selbst bewohnten Wohnung fehlt (Vordruck 100, Feld 1049) – im Schritt „Familie“ bei der Anschrift oder beim Kredit eintragen.'); }
+    { const hl = S.items.find((i) => i.type === 'homeLoan' && !i.disabled && i.data && (i.data.rue || i.data.annee)) || S.items.find((i) => i.type === 'homeLoan' && !i.disabled); const samePl = hl && hh.adresse && hh.adresse.rue && hl.data && hl.data.rue && String(hl.data.rue).toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(hh.adresse.rue).toLowerCase().replace(/[^a-z0-9]/g, '')); if (hl && !(hl.data && (hl.data.numero || /^\s*\d/.test(hl.data.rue || ''))) && !((samePl || !(hl.data && hl.data.rue)) && hh.adresse && hh.adresse.numero)) add(open, 'home', 'Die <b>Hausnummer</b> der selbst bewohnten Wohnung fehlt (Vordruck 100, Feld 1049). In keinem gelesenen Beleg steht sie vor dem Straßennamen. Im Schritt „Eigenheim“ den Kredit aufklappen und im Feld „Hausnummer“ eintragen.'); }
     WSTEPS.forEach((st) => {
       if (!st.types) return; const its = stepItems(st).filter((i) => !i.disabled);
       if (st.opt && !S.wiz.ans[st.k] && !its.length) add(open, st.k, `Frage noch nicht beantwortet: ${st.q}`);
@@ -1399,7 +1409,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     });
     render();
     initCaps();
-    setTimeout(() => { autoReread().catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
+    setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
