@@ -1,5 +1,5 @@
 name: Desktop-Starter testen
-# Führt die fertige Datei desktop/Steuererklärung 2025.exe auf einem echten Windows aus und prüft, dass das Programmfenster startet.
+# Führt die fertige Datei desktop/Steuererklärung Luxemburg 2025.exe auf einem echten Windows aus und prüft, dass das Programmfenster startet.
 on:
   push:
     branches: [main]
@@ -14,7 +14,7 @@ jobs:
       - name: Starter ausführen
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD 'desktop\Steuererklärung 2025.exe'
+          $exe = Join-Path $PWD 'desktop\Steuererklärung Luxemburg 2025.exe'
           if (-not (Test-Path -LiteralPath $exe)) { throw 'exe fehlt' }
           $vi = (Get-Item -LiteralPath $exe).VersionInfo
           Write-Output "::notice::Datei: $($vi.FileDescription) $($vi.FileVersion), $((Get-Item -LiteralPath $exe).Length) Bytes"

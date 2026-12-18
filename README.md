@@ -30,7 +30,7 @@ von selbst wie der Browser-Tab. Die Angaben sind dieselben wie in dem Browser, m
 
 ### Windows-Programmdatei (.exe)
 
-`desktop/Steuererklärung 2025.exe` ist ein kleiner Starter (Quelltext `desktop/launcher.c`, gebaut mit `desktop/build.sh`).
+`desktop/Steuererklärung Luxemburg 2025.exe` ist ein kleiner Starter (Quelltext `desktop/launcher.c`, gebaut mit `desktop/build.sh`).
 Er öffnet das Programm in einem eigenen Fenster ohne Adressleiste über den auf Windows vorhandenen Edge (ersatzweise Chrome)
 und gibt ihm ein eigenes Datenverzeichnis unter `%LOCALAPPDATA%\Steuererklaerung-Luxemburg`, getrennt vom normalen Browser.
 Das Programm selbst kommt von der Live-Adresse und ist dadurch immer aktuell; nach dem ersten Start läuft es auch ohne Internet.

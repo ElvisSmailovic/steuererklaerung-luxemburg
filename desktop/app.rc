@@ -17,7 +17,7 @@ BEGIN
       VALUE "FileVersion", "1.1.0.0"
       VALUE "ProductVersion", "1.1.0.0"
       VALUE "InternalName", "Steuererklaerung2025"
-      VALUE "OriginalFilename", "Steuererklärung 2025.exe"
+      VALUE "OriginalFilename", "Steuererklärung Luxemburg 2025.exe"
     END
   END
   BLOCK "VarFileInfo"
