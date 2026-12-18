@@ -126,6 +126,10 @@ async function server(version) {
   await p.reload(); await p.waitForTimeout(1800); s = await st();
   const imgs = await p.evaluate(async () => { const urls = window.ASSETS.img100.concat(window.ASSETS.img190, [window.ASSETS.blank100Url, window.ASSETS.blank190Url]); const r = await Promise.all(urls.map((u) => fetch(u).then((x) => x.ok && x.blob()).then((bl) => !!bl && bl.size > 10000).catch(() => false))); return r.filter(Boolean).length + '/' + urls.length; });
   ok(s.step === 'prev' && s.nom === 'Muster' && /Version v3/.test(s.tag) && /^(\d+)\/\1$/.test(imgs), '9d Start ohne Server: Programm, Daten, alle Formularseiten und leeren Vordrucke sind da', { step: s.step, nom: s.nom, tag: s.tag, dateien: imgs });
+  // so startet die Windows-Programmdatei (.exe): Adresse mit ?app=desktop, auch ohne Server
+  await p.goto(URL + '?app=desktop'); await p.waitForTimeout(1500);
+  const desk = await p.evaluate(() => { const ok = PWA.desktop() && PWA.standalone() && APP.state().hh.A.nom === 'Muster'; document.querySelector('[data-jump="0"]').click(); const start = !!document.querySelector('.appbox'); document.querySelector('#openSettings').click(); const set = (document.querySelector('.appbox') || {}).innerText || ''; const data = document.querySelector('#side').innerText; document.querySelector('#closeSettings').click(); return { ok, start, set: set.slice(0, 22), dataHint: /Datenverzeichnis des Programms/.test(data) }; });
+  ok(desk.ok && !desk.start && /Läuft als Programm/.test(desk.set) && desk.dataHint, '9d2 Start wie über die .exe (?app=desktop), ohne Server: läuft als Programm, keine Installations-Karte', desk);
   await jump('save'); await p.waitForTimeout(400); await p.click('[data-act="savePdf"]'); await p.waitForTimeout(400);
   const [dl3] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.click('[data-savei="0"]')]); await dl3.saveAs(path.join(OUT, 'offline.pdf'));
   ok(fs.statSync(path.join(OUT, 'offline.pdf')).size > 500000, '9e Ohne Server: ausgefülltes PDF lässt sich speichern');

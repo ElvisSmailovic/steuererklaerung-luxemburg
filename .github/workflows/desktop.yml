@@ -1,0 +1,65 @@
+name: Desktop-Starter testen
+# Führt die fertige Datei desktop/Steuererklärung 2025.exe auf einem echten Windows aus und prüft, dass das Programmfenster startet.
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Starter ausführen
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'desktop\Steuererklärung 2025.exe'
+          if (-not (Test-Path -LiteralPath $exe)) { throw 'exe fehlt' }
+          $vi = (Get-Item -LiteralPath $exe).VersionInfo
+          Write-Output "::notice::Datei: $($vi.FileDescription) $($vi.FileVersion), $((Get-Item -LiteralPath $exe).Length) Bytes"
+          $p = Start-Process -FilePath $exe -PassThru
+          if (-not $p.WaitForExit(20000)) { throw 'Starter beendet sich nicht' }
+          if ($p.ExitCode -ne 0) { throw "Starter-Fehlercode $($p.ExitCode)" }
+          Write-Output '::notice::Starter lief fehlerfrei durch (Code 0)'
+      - name: Programmfenster läuft im eigenen Datenverzeichnis
+        shell: pwsh
+        run: |
+          $procs = $null
+          foreach ($i in 1..20) {
+            $procs = Get-CimInstance Win32_Process | Where-Object { $_.Name -in 'msedge.exe', 'chrome.exe' -and $_.CommandLine -like '*--app=https://steuererklaerung-production.up.railway.app/*' }
+            if ($procs) { break }; Start-Sleep -Seconds 1
+          }
+          if (-not $procs) { throw 'Kein Browserprozess mit dem Programm gefunden' }
+          $first = $procs | Select-Object -First 1
+          Write-Output "::notice::Gestartet: $($first.CommandLine)"
+          if ($first.CommandLine -notlike '*--user-data-dir=*Steuererklaerung-Luxemburg\Profil*') { throw 'Eigenes Datenverzeichnis fehlt in der Befehlszeile' }
+          $prof = Join-Path $env:LOCALAPPDATA 'Steuererklaerung-Luxemburg\Profil'
+          foreach ($i in 1..20) { if (Test-Path (Join-Path $prof 'Local State')) { break }; Start-Sleep -Seconds 1 }
+          if (-not (Test-Path (Join-Path $prof 'Local State'))) { throw "Datenverzeichnis nicht angelegt: $prof" }
+          Write-Output "::notice::Datenverzeichnis angelegt: $prof"
+      - name: Fenstertitel zeigt das Programm
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $title = ''
+          foreach ($i in 1..30) {
+            $title = (Get-Process -Name msedge, chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | Select-Object -ExpandProperty MainWindowTitle) -join ' | '
+            if ($title -like '*Steuererkl*') { break }; Start-Sleep -Seconds 1
+          }
+          Write-Output "::notice::Fenstertitel: $title"
+          if ($title -notlike '*Steuererkl*') { throw 'Titel des Programms nicht gefunden' }
+      - name: Programm ist offline gespeichert (Service Worker im Datenverzeichnis)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $prof = Join-Path $env:LOCALAPPDATA 'Steuererklaerung-Luxemburg\Profil'
+          $sw = $null
+          foreach ($i in 1..40) { $sw = Get-ChildItem -Path $prof -Recurse -Directory -Filter 'CacheStorage' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($sw) { break }; Start-Sleep -Seconds 1 }
+          if (-not $sw) { throw 'Kein Offline-Speicher gefunden' }
+          $mb = [math]::Round(((Get-ChildItem $sw.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+          Write-Output "::notice::Offline-Speicher: $mb MB in $($sw.FullName)"
+      - name: Aufräumen
+        if: always()
+        shell: pwsh
+        run: Get-Process -Name msedge, chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

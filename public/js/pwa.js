@@ -5,7 +5,8 @@
   const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* */ } } };
   const st = { prompt: null, installed: false, offline: ls.get(OKEY) === V && !!V, sw: false, persisted: null };
   const rerender = () => { try { if (window.APP && window.APP.render && document.querySelector('.appbox')) window.APP.render(); } catch (e) { /* */ } };
-  const standalone = () => { try { return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches; } catch (e) { return false; } };
+  const desktop = () => /[?&]app=desktop\b/.test(location.search);        // über die Windows-Programmdatei (.exe) gestartet
+  const standalone = () => { if (desktop()) return true; try { return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches; } catch (e) { return false; } };
 
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); st.prompt = e; rerender(); });
   window.addEventListener('appinstalled', () => { st.prompt = null; st.installed = true; rerender(); });
@@ -25,5 +26,5 @@
       rerender();
     });
   }
-  window.PWA = { canInstall: () => !!st.prompt, install, installed: () => st.installed, standalone, offlineReady: () => st.offline, supported: () => 'serviceWorker' in navigator && window.isSecureContext, persisted: () => st.persisted };
+  window.PWA = { desktop, canInstall: () => !!st.prompt, install, installed: () => st.installed, standalone, offlineReady: () => st.offline, supported: () => 'serviceWorker' in navigator && window.isSecureContext, persisted: () => st.persisted };
 })();
