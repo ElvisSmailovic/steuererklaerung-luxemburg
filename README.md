@@ -13,6 +13,10 @@ am Ende als ausgefülltes PDF speichern.
 3. Das geöffnete Programm merkt das von selbst (Prüfung alle 30 Sekunden) und lädt die neue Version,
    sobald gerade nichts getippt und nichts ausgelesen wird. Sonst erscheint unten „Neue Programmversion ist da“.
 
+Baut Railway nach einem Push nicht von selbst: in Railway beim Dienst `steuererklaerung` unter Settings → Source prüfen,
+ob automatische Deployments eingeschaltet sind („Enable“), und in GitHub unter Settings → Applications → Railway → Configure,
+ob die Railway-App Zugriff auf dieses Repository hat. Von Hand auslösen: in Railway Strg+K → „Deploy Latest Commit“.
+
 Die eingegebenen Daten bleiben dabei erhalten. Vor dem ersten Start jeder neuen Version legt das Programm
 automatisch eine Sicherung an (⚙ Einstellungen → „Deine Daten“ → Wiederherstellen).
 
