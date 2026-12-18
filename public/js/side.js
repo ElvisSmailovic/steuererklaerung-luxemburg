@@ -618,11 +618,12 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const ownDocs = () => { const ds = S.docs.filter((d) => d.step === st.k && !d.prev); return ds.length ? `<h3>Hochgeladen</h3><div class="doclist">${ds.slice().reverse().map(docCard).join('')}</div>` : ''; };
     if (st.k === 'start') {
       const has = S.items.length || S.docs.length || S.hh.A?.nom;
+      if (window.PWA && !window.PWA.standalone()) h += appBox();   // im installierten Programm steht der Status nur in den Einstellungen
       h += `<p class="lead">Dieser Assistent führt dich Schritt für Schritt durch die Einkommensteuererklärung 2025. In jedem Schritt steht, welche Unterlagen du brauchst und wann sie kommen. Du lädst sie hoch, prüfst die erkannten Beträge – rechts füllt sich dabei der offizielle Vordruck 100 von selbst.</p>
         <ol class="howto"><li><b>Unterlagen hochladen</b> oder Beträge eintippen</li><li><b>Prüfen</b>: gelb markierte Werte mit dem Beleg vergleichen</li><li><b>Weiter</b> zum nächsten Schritt – Fragen mit „Nein“ beantworten überspringt, was dich nicht betrifft</li><li>Am Ende: <b>ausgefülltes PDF speichern</b>, unterschreiben, über MyGuichet.lu abgeben (Frist 31.12.2026)</li></ol>
         <div class="need"><b>Am besten vorher bereitlegen</b><ul><li>Steuererklärung 2024 (PDF aus MyGuichet.lu)</li><li>Lohnbescheinigungen 2025</li><li>Zins- und Versicherungsbescheinigungen 2025</li><li>Abrechnungen Mietobjekt, Broker, Kinderbetreuung</li></ul></div>
         <p class="hint">${aiMode() === 'offline' ? 'Hinweis: Ohne KI-Schlüssel liest die Datei digitale PDFs per Textsuche und Fotos per Texterkennung. Zuverlässiger geht es mit einem Anthropic-API-Schlüssel unter ⚙ Einstellungen.' : 'Claude liest deine Dokumente aus.'} Deine Daten bleiben in diesem Browser gespeichert.${window.Updater ? ' Programm-Updates kommen von selbst – deine Angaben bleiben dabei erhalten.' : ''}</p>
-        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>${appBox()}${ownDocs()}`;
+        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>${ownDocs()}`;
       return h + `</section>` + navFooter(st);
     }
     if (st.opt && !S.wiz.ans[st.k] && !stepItems(st).length && !(st.k === 'prev' && S.docs.some((d) => d.prev))) {
