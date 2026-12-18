@@ -202,7 +202,7 @@
 
   // ---------- Speichern ----------
   let saveTimer = null, saving = false, saveAgain = false;
-  function touch() { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* ignorieren */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1200); setSaveState('ändert …'); refreshLive(); if (window.FormSync) window.FormSync(); }
+  function touch() { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* ignorieren */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1200); setSaveState('ändert …'); refreshLive(); if (window.FormSync) window.FormSync(); if (window.FileSync) window.FileSync.changed(); }
   async function saveRemote() {
     if (!CAP.db || !CAP.uid) { setSaveState(CAP.dbTried ? 'nur in diesem Browser' : 'lokal'); return; }
     if (saving) { saveAgain = true; return; }
@@ -229,7 +229,19 @@
     const total = scs.reduce((s, k) => s + r.out[k].summary.soldeInklCadep, 0);
     const el = $('#live'); if (!el) return;
     const refund = total < 0;
-    el.innerHTML = `<div class="live-k">${refund ? 'Voraussichtliche Erstattung' : total > 0 ? 'Voraussichtliche Nachzahlung' : 'Saldo'}</div><div class="live-v ${refund ? 'good' : total > 0 ? 'bad' : ''}">${eur(Math.abs(total), 0)}</div><div class="live-s">${scs.map((k) => `Klasse ${r.out[k].summary.cls}${scs.length > 1 ? ' (' + nameOf(k) + ')' : ''} · Steuer ${eur(r.out[k].summary.taxTotal, 0)}`).join('<br>')}</div><div class="live-save">Stand: <span id="saveState">${esc(UI.saveState)}</span></div>`;
+    el.innerHTML = `<div class="live-k">${refund ? 'Voraussichtliche Erstattung' : total > 0 ? 'Voraussichtliche Nachzahlung' : 'Saldo'}</div><div class="live-v ${refund ? 'good' : total > 0 ? 'bad' : ''}">${eur(Math.abs(total), 0)}</div><div class="live-s">${scs.map((k) => `Klasse ${r.out[k].summary.cls}${scs.length > 1 ? ' (' + nameOf(k) + ')' : ''} · Steuer ${eur(r.out[k].summary.taxTotal, 0)}`).join('<br>')}</div><div class="live-save">Stand: <span id="saveState">${esc(UI.saveState)}</span></div>${syncLine()}`;
+  }
+  // Projektdatei auf dem PC (js/filesync.js): darüber kann Claude in der Desktop-App direkt mitarbeiten
+  function syncLine() {
+    const F = window.FileSync; if (!F || !F.supported) return '';
+    const s = F.status();
+    if (s.state === 'on') return `<div class="live-sync on" title="Jeder Stand wird auch in dieser Datei gespeichert; Änderungen darin übernimmt das Programm von selbst.">Projektdatei: <b>${esc(s.name)}</b> ✓<br><small>Claude kann darin mitarbeiten</small></div>`;
+    if (s.state === 'needs') return `<div class="live-sync"><button class="btn sm primary" id="syncReconnect">Projektdatei wieder verbinden</button><small>„${esc(s.name)}“ – ein Klick, dann „Bei jedem Besuch zulassen“</small></div>`;
+    return `<div class="live-sync"><button class="btn sm" id="syncConnect">Projektdatei auf dem PC anlegen</button><small>Damit Claude direkt eintragen kann</small></div>`;
+  }
+  function syncBox() {
+    const F = window.FileSync; if (!F || !F.supported || F.status().state === 'on') return '';
+    return `<div class="need notebox"><b>Claude direkt eintragen lassen</b><p>Lege einmal eine Projektdatei auf deinem <b>Desktop</b> an. Das Programm speichert jeden Stand auch dort, und was Claude (Claude-Desktop-App) in diese Datei schreibt, erscheint hier nach wenigen Sekunden – mit einem Hinweis, was geändert wurde. Die Daten bleiben auf deinem PC.</p><div class="btnrow">${F.status().state === 'needs' ? '<button class="btn sm primary" id="syncReconnect">Projektdatei wieder verbinden</button>' : '<button class="btn sm primary" id="syncConnect">Projektdatei auf dem Desktop anlegen</button>'}</div><small class="muted">Edge fragt danach, ob die Seite die Datei bearbeiten darf: „Bei jedem Besuch zulassen“ wählen, dann musst du das nie wieder bestätigen.</small></div>`;
   }
 
   function tile(k, v, sub, cls) { return `<div class="tile ${cls || ''}"><div class="tk">${k}</div><div class="tv">${v}</div>${sub ? `<div class="ts">${sub}</div>` : ''}</div>`; }
@@ -389,6 +401,7 @@
     return `<section><h1>Regeln & Quellen</h1><p class="lead">Rechenparameter Steuerjahr ${P.year}. Grundlage: L.I.R., ACD-Seiten, offizieller Vordruck 100 und Anlage 190/210 (Stand 2025).</p><table class="calc">${rows.map(([a, b, c]) => `<tr><td><b>${a}</b></td><td>${b}${c ? `<br><a href="${c}" target="_blank" rel="noopener">Quelle</a>` : ''}</td></tr>`).join('')}</table>
       <h3>Nicht abgedeckt</h3><ul class="tips"><li>Außerordentliche Einkünfte (Abfindungen, Art. 131/132) – Sondersatz wird nicht berechnet.</li><li>Gewinnermittlung Gewerbe (Vordruck 110) und Gewerbesteuer – nur Gewinnübernahme.</li><li>Nichtansässige / Assimilation, Einzelveranlagung mit Reallokation.</li><li>Veräußerung von Immobilien (Vordruck 700) – nur Spekulationsgewinne aus Wertpapieren.</li></ul>
       <h3>Datenschutz</h3><p>Bilder und PDFs bleiben in deinem Browser; zur Erkennung werden Seitenbilder bzw. -text einmalig an Claude geschickt. Gespeichert werden nur die erkannten Werte, in deinem privaten Bereich dieser Seite (für niemanden sonst lesbar) und lokal im Browser.</p>
+      ${window.FileSync && window.FileSync.supported ? (window.FileSync.status().state === 'off' ? '<p>Optional: eine <b>Projektdatei auf deinem PC</b>. Das Programm speichert jeden Stand auch dort und übernimmt Änderungen darin von selbst – so kann Claude über die Desktop-App direkt eintragen.</p><div class="btnrow"><button class="btn" id="syncConnect">Projektdatei anlegen</button></div>' : `<p>Projektdatei auf dem PC: <b>${esc(window.FileSync.status().name)}</b>${window.FileSync.status().state === 'on' ? ' – verbunden' : ' – Verbindung muss bestätigt werden'}.</p><div class="btnrow">${window.FileSync.status().state === 'needs' ? '<button class="btn" id="syncReconnect">Wieder verbinden</button>' : ''}<button class="btn ghost" id="syncOff">Verbindung trennen</button></div>`) : ''}
       <div class="btnrow"><button class="btn" id="exportJson">Sicherung exportieren (JSON)</button><label class="btn" for="importJson">Sicherung laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn ghost" id="resetAll">Alles zurücksetzen</button></div></section>`;
   }
 
@@ -1224,6 +1237,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (window.PWA && !window.PWA.standalone()) h += appBox();
       h += `<p class="lead">Schritt für Schritt zur Einkommensteuererklärung 2025: Belege hochladen, erkannte Beträge prüfen – rechts füllt sich der offizielle Vordruck 100 von selbst. Am Ende das PDF speichern und über MyGuichet.lu abgeben (Frist 31.12.2026).</p>
         <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn sm" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
+        ${syncBox()}
         <h3>1. Erklärung des Vorjahres <small class="muted">(empfohlen)</small></h3>
         <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen oder klicken</b><span>Am genauesten der ausfüllbare Vordruck 100, so wie du ihn eingereicht hast (MyGuichet.lu → „Meine Vorgänge“); Anlage 190/210, falls du vermietest. Übernommen werden Personen, Kinder, Anschrift und Aktennummer. Die Beträge von 2024 kommen <b>nicht</b> in die Erklärung 2025 – sie stehen in den folgenden Schritten nur als Kontrollliste, damit du siehst, wofür noch ein Beleg fehlt.</span></label>
         ${pdocs.length ? `<div class="doclist">${pdocs.map(docCard).join('')}</div>` : ''}
@@ -1329,6 +1343,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'freeTextGo': freeText(); break;
       case 'aiReview': aiReview(); break;
       case 'copyAll': { const r = computeAll(); const txt = Object.entries(r.out).map(([sc, res]) => `== ${sc} ==\n` + Object.entries(res.cases).filter(([k]) => /\.\d{4}/.test(k)).sort().map(([k, v]) => `${k.split('.')[1]}\t${labelOf(k.split('.')[1])}\t${typeof v === 'number' ? v.toFixed(2).replace('.', ',') : v}`).join('\n')).join('\n\n'); navigator.clipboard?.writeText(txt).then(() => { $('#pdfMsg').textContent = 'Alle Werte kopiert.'; }).catch(() => { $('#pdfMsg').textContent = 'Kopieren nicht möglich.'; }); break; }
+      case 'syncConnect': if (window.FileSync) window.FileSync.connect(); break;
+      case 'syncReconnect': if (window.FileSync) window.FileSync.reconnect(); break;
+      case 'syncOff': if (window.FileSync) window.FileSync.disconnect(); break;
       case 'exportJson': saveBlob('Steuererklaerung2025_Projekt.json', new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); break;
       case 'saveKey': { const k = $('#apiKey').value.trim(); const m = $('#apiModel').value; try { localStorage.setItem('lux-steuer-apikey', k); localStorage.setItem('lux-steuer-model', m); } catch (er) { /* */ } setupApi(); render(); break; }
       case 'testKey': testApi(); break;
@@ -1697,7 +1714,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     initCaps();
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
-  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

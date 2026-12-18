@@ -391,6 +391,25 @@ async function server(version) {
     docs: [{ id: 'dav', name: 'praemien_scan.pdf', size: 1, status: 'fertig', step: 'ins', ocr: true, offline: true, reader: 13, summary: 'Seite 1 (bitte vergleichen): Vertrag 00/888888', text: "--- Seite 1 ---\nBALOISE VIE LUXEMBOURG\nContrat n° 00/888888-0 Échéance: 01.12.2025\nAvis d'échéance\nMUSTER MIA\nDécompte de la prime à payer\nLe contrat 00/888888-0 prend effet le 01.12.2014 et expire le 01.12.2046.\n| Total à payer\n157,89 EUR |" }] });
   await c.reload(); await c.waitForFunction(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return it && it.data.prime < 1000; }, null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(300);
   { const h = await c.evaluate(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return [it.data.prime, it.status]; }); ok(JSON.stringify(h) === '[157.89,"review"]', '29 Falsch gelesener Betrag einer Prämienrechnung (schon „geprüft“) wird beim Neu-Lesen berichtigt und wieder zum Vergleichen markiert', h); }
+  // 30) Projektdatei auf dem PC: jeder Stand landet in der Datei, Änderungen in der Datei (z. B. von Claude) werden übernommen
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
+  await c.reload(); await c.waitForTimeout(1200);
+  { const r = await c.evaluate(async () => {
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      const root = await navigator.storage.getDirectory(); const h = await root.getFileHandle('projekt-test.json', { create: true });
+      const att = await FileSync.attach(h); await wait(1500);
+      const j = JSON.parse(await (await h.getFile()).text()); const wrote = j.items.length === 1 && j.items[0].id === 's1';
+      j.items.push({ id: 'rc1', type: 'insurance', person: 'A', status: 'ok', y2025: true, data: { compagnie: 'Muster', risque: 'Responsabilité civile', prime: 100 } });
+      j.updated = new Date().toISOString(); j._hinweis = 'Haftpflicht eingetragen';
+      const w = await h.createWritable(); await w.write(JSON.stringify(j)); await w.close(); await wait(4500);
+      const st = APP.state(); const took = st.items.some((i) => i.id === 'rc1'); const fl = (APP.ui.flash && APP.ui.flash.text) || '';
+      st.items[0].data.brut = 91000; APP.touch(); await wait(2000);
+      const back = JSON.parse(await (await h.getFile()).text());
+      return { att, wrote, took, fl, hint: '_hinweis' in st, back: back.items[0].data.brut, backRc: back.items.some((i) => i.id === 'rc1'), live: !!document.querySelector('.live-sync.on'), state: FileSync.status().state };
+    });
+    ok(r.att && r.wrote && r.took && /Haftpflicht eingetragen/.test(r.fl) && !r.hint && r.back === 91000 && r.backRc && r.live && r.state === 'on', '30 Projektdatei: Stand wird in die Datei geschrieben, Änderung in der Datei wird mit Hinweis übernommen, eigene Änderung wieder zurückgeschrieben', r); }
+  await c.reload(); await c.waitForTimeout(1500);
+  { const r = await c.evaluate(async () => { const s = FileSync.status().state; const has = APP.state().items.some((i) => i.id === 'rc1'); await FileSync.disconnect(); return [s, has, FileSync.status().state]; }); ok(JSON.stringify(r) === '["on",true,"off"]', '30b Nach Neuladen bleibt die Projektdatei verbunden (Trennen geht)', r); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
