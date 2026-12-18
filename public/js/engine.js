@@ -275,16 +275,25 @@
     if (prev.A || prev.B) { set('T.1513', prev.A); if (prev.B) set('T.1514', prev.B); set('N.1527', prevDed.A); if (collective) set('N.1528', prevDed.B); L('DS', 'Private Altersvorsorge (Art. 111bis, max. 3.200 €/Person)', prevDed.A + prevDed.B); }
     persons.forEach((p) => { const used = prev[colOf(p)]; if (used < P.prevoyance && totP_any()) tips.push({ text: `Private Altersvorsorge (Art. 111bis) ${p === 'A' ? (state.hh?.A?.prenom || 'Steuerpflichtiger') : (state.hh?.B?.prenom || 'Partner/in')}: ${fmtE(P.prevoyance - used)} des Höchstbetrags von 3.200 € ungenutzt.`, amount: P.prevoyance - used }); });
     // Bausparen
-    let ep = { A: 0, B: 0 }, epLine = 0; byType('epargneLogement').forEach((it) => { const d = it.data || {}; persons.forEach((p) => { const s = shareOf(it, p); if (s) ep[colOf(p)] += num(d.montant) * s; }); const base = 1529 + epLine * 5; if (epLine < 4) { set('A.' + base, d.caisse || ''); if (d.souscripteur) set('F.' + (base + 1), d.souscripteur); if (d.debut) set('D.' + (base + 2), fmtDate(d.debut)); persons.forEach((p) => { const s = shareOf(it, p); if (s) add('N.' + (colOf(p) === 'A' ? base + 3 : base + 4), num(d.montant) * s); }); } epLine++; });
+    // Bausparbeiträge (Art. 111 L.I.R.): Der Vordruck hat vier Zeilen. Bei mehr Verträgen werden Verträge derselben Kasse und desselben Unterzeichners
+    // in einer Zeile zusammengefasst, damit die Summe im Formular alle Beiträge enthält.
+    let ep = { A: 0, B: 0 }; let epRows = byType('epargneLogement').map((it) => { const d = it.data || {}; const r = { caisse: d.caisse || '', sous: String(d.souscripteur || '').replace(/\D/g, ''), debut: d.debut || '', A: 0, B: 0, n: 1 }; persons.forEach((p) => { const s = shareOf(it, p); if (s) r[colOf(p)] += num(d.montant) * s; }); return r; }).filter((r) => r.A || r.B);
+    const mergeRows = (rows, key) => { const out = []; rows.forEach((r) => { const k = key(r); const o = k !== null && out.find((x) => x.k === k); if (o) { o.A += r.A; o.B += r.B; o.n += r.n; if (r.debut && (!o.debut || r.debut < o.debut)) o.debut = r.debut; } else out.push(Object.assign({ k }, r)); }); return out; };
+    if (epRows.length > 4) epRows = mergeRows(epRows, (r) => r.caisse.toLowerCase() + '|' + r.sous);
+    if (epRows.length > 4) { const rest = mergeRows(epRows.slice(3), () => 'rest')[0]; rest.caisse = 'Weitere Verträge (siehe Beiblatt)'; rest.sous = ''; rest.debut = ''; rest.n = 1; epRows = epRows.slice(0, 3).concat([rest]); }
+    epRows.forEach((r, i) => { const base = 1529 + i * 5; ep.A += r.A; ep.B += r.B; set('A.' + base, r.caisse + (r.n > 1 ? ` (${r.n} Verträge)` : '')); if (r.sous) set('F.' + (base + 1), r.sous); if (r.debut) set('D.' + (base + 2), fmtDate(r.debut)); if (r.A) set('N.' + (base + 3), r.A); if (r.B) set('N.' + (base + 4), r.B); });
+    ep.A = r2(ep.A); ep.B = r2(ep.B);
     let epDed = { A: 0, B: 0 };
     if (ep.A || ep.B) {
+      // Höchstbetrag: 1.344 € je Person, wenn der jüngste erwachsene Unterzeichner am 1.1. höchstens 40 Jahre alt ist, sonst 672 € –
+      // vervielfacht für den zusammen veranlagten Partner und jedes Kind im Haushalt. Es ist EIN Höchstbetrag für den Haushalt, nicht je Spalte.
       const ageOf = (p) => { const per = state.hh?.[p] || {}; const b = per.naissance || birthFromMatricule(per.matricule); return ageAt(b, 2025, 1, 1); };
-      const capP = (p) => { const a = ageOf(p); return a !== null && a >= 18 && a <= 40 ? P.epLogJung : P.epLog; };
-      const kidCap = nKids * P.epLog;
-      persons.forEach((p, i) => { const cp = colOf(p); const c = capP(p) + (i === 0 ? kidCap : 0); epDed[cp] = Math.min(ep[cp], c); });
-      if (!collective) { const cp = colOf(persons[0]); epDed[cp] = Math.min(ep[cp], capP(persons[0]) + kidCap); }
+      const ages = persons.map(ageOf).filter((a) => a !== null && a >= 18); const young = ages.length > 0 && Math.min.apply(null, ages) <= 40;
+      const unit = young ? P.epLogJung : P.epLog, heads = persons.length + nKids, capTotal = unit * heads, tot = ep.A + ep.B, ded = Math.min(tot, capTotal);
+      epDed.A = tot ? r2(ded * ep.A / tot) : 0; epDed.B = r2(ded - epDed.A);
       set('T.1549', ep.A); if (ep.B) set('T.1550', ep.B); set('N.1551', epDed.A); if (collective) set('N.1552', epDed.B);
-      L('DS', 'Bausparbeiträge (672 €, 1.344 € bis 40 J., + 672 € je Kind)', epDed.A + epDed.B);
+      L('DS', `Bausparbeiträge ${tot.toFixed(2)} €, Höchstbetrag ${heads} × ${unit} € = ${capTotal} € (${young ? 'jüngster Erwachsener am 1.1. höchstens 40 Jahre' : 'über 40 Jahre'}, je Person im Haushalt)`, epDed.A + epDed.B, 'Art. 111 L.I.R.; Vordruck 100 Felder 1529–1552');
+      if (tot > capTotal + 0.005) tips.push(`Bausparbeiträge: ${r2(tot - capTotal).toFixed(2)} € liegen über dem Höchstbetrag von ${capTotal} € und wirken sich nicht aus.`);
     }
     const ds1 = r2(insDed + volT + prevDed.A + (collective ? prevDed.B : 0) + epDed.A + epDed.B);
     const bothSal = collective && persons.every((p) => per[p].salaried);

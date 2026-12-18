@@ -78,13 +78,25 @@ const mieten = (file) => { const L = [[800, 40, 'Mieteinnahmen & -ausgaben 2025 
     [746, 40, 'Appartement (Lot 1)'], [734, 40, '11 Mieter Eins 13.200,00 € 3.000,00 € 16.200,00 € 772,20 € 15.427,80 €'], [720, 40, 'Parking (Lot 2) 12'], [708, 40, 'Mieter Zwei'], [696, 40, '1.200,00 € 240,00 € 1.440,00 € 70,20 € 1.369,80 €'], [680, 40, 'GESAMT BEIDE EINHEITEN 14.400,00 € 3.240,00 € 17.640,00 € 842,40 € 16.797,60 €']];
   ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'].forEach((m, i) => L.push([640 - i * 13, 40, `${m} 2025 2 1.200,00 € 270,00 € 1.470,00 € 70,20 € 1.399,80 €`]));
   L.push([470, 40, 'JAHRESSUMME 2025 24 14.400,00 € 3.240,00 € 17.640,00 € 842,40 € 16.797,60 €']); return textPdf(file, L); };
+// Ein Stapel in einer Datei: Seite 1 Grundsteuerbescheid, Seite 2 und 3 Jahresauszüge von Bausparverträgen, Seite 4 etwas Unbekanntes
+async function stapel(file) {
+  const pdf = await PDFDocument.create(); const f = await pdf.embedFont(StandardFonts.Helvetica);
+  const pg = (lines) => { const page = pdf.addPage([595, 842]); lines.forEach((t, i) => page.drawText(t, { x: 50, y: 790 - i * 16, size: 10, font: f })); };
+  pg(['Administration communale de la Ville de Musterdorf', "Bulletin de l'impôt foncier", 'Monsieur Max Muster', 'Période : Impôt foncier B_2025', 'IMPOT FONCIER B-2025 41,00', 'Total HTVA 41,00', 'Total à payer 41,00 € TTC']);
+  const auszug = (anrede, name, nr, debut, rate, zins) => ['BHW Bausparkasse AG - Succursale de Luxembourg', anrede, name, "5, rue de l'Exemple", 'N° du contrat ' + nr, 'début du contrat ' + debut, `dépenses avec avant. fiscal ${(12 * rate + zins).toFixed(2).replace('.', ',')} €`, 'Extrait de compte 2025', "=== Compte d'épargne-immobilière ===", '31.12.2024 Report du solde 5.000,00']
+    .concat(['06.01', '05.02', '05.03', '07.04', '05.05', '05.06', '07.07', '05.08', '05.09', '06.10', '05.11', '05.12'].map((d) => `${d}.2025 Versement ${rate.toFixed(2).replace('.', ',')}`)).concat([`31.12.2025 Intérêts créditeurs ${zins.toFixed(2).replace('.', ',')}`]);
+  pg(auszug('Monsieur', 'Max Muster', '1 234 567 0 01', '03.01.2017', 56, 57.12)); pg(auszug('Madame', 'Lea Muster', '1 234 567 0 02', '20.11.2019', 112, 16.61));
+  pg(['Sehr geehrter Herr Muster,', 'anbei erhalten Sie die gewünschten Unterlagen zu Ihrer Anfrage vom 3. März.', 'Mit freundlichen Grüßen', 'Beispiel GmbH']);
+  fs.writeFileSync(file, await pdf.save());
+}
 async function makeCerts(dir) {
   fs.mkdirSync(dir, { recursive: true }); const p = (n) => path.join(dir, n); const forms = path.join(__dirname, 'fixtures', 'forms');
   await staat(p('lohn_staat.pdf')); await overlay(p('lohn_overlay.pdf'));
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160f_text.pdf'), false); await official(path.join(forms, '160d-2025.pdf'), p('lohn_160d_text.pdf'), false);
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160_felder.pdf'), true);
+  await stapel(p('stapel_mehrere_belege.pdf'));
   await jetons(p('sitzungsgelder.pdf')); await annex(p('anlage190_vorjahr_2024.pdf')); await pret(p('zinsbescheinigung.pdf')); await mieten(p('mieten_2025.pdf'));
-  return { annex: p('anlage190_vorjahr_2024.pdf'), pret: p('zinsbescheinigung.pdf'), mieten: p('mieten_2025.pdf'), jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
+  return { stapel: p('stapel_mehrere_belege.pdf'), annex: p('anlage190_vorjahr_2024.pdf'), pret: p('zinsbescheinigung.pdf'), mieten: p('mieten_2025.pdf'), jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
 }
 module.exports = { makeCerts };
 if (require.main === module) makeCerts(path.join(__dirname, 'out')).then((r) => console.log(r));
