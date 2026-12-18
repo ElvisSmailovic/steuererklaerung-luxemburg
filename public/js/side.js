@@ -1323,8 +1323,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.go) { go(d.go); return; }
     if (d.toggle) { UI.open[d.toggle] = !(UI.open[d.toggle] ?? $('#it_' + d.toggle).querySelector('.item-b')); render(); return; }
     if (d.y25edit) { const it = S.items.find((i) => i.id === d.y25edit); if (it) { it.y2025 = true; it.prevYear = undefined; it.stale = []; it.status = 'review'; UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } return; }
+    if (d.altpick) { const [id, v] = d.altpick.split('|'); const it = S.items.find((i) => i.id === id); if (it && it.data) { const k = it.type === 'insurance' ? 'prime' : 'montant'; it.data[k] = +v; delete it.data.alt; it.status = 'ok'; it.edited = true; it.editedF = Object.assign({}, it.editedF, { ['data.' + k]: true }); touch(); render(); } return; }
     if (d.purpose) { const k = d.purpose.indexOf('|'); setPurpose(d.purpose.slice(0, k), d.purpose.slice(k + 1)); return; }
-    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if ((it.prevYear || fromPrevDoc(it) || isRef(it)) && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; it.y2025 = true; } UI.open[it.id] = false; touch(); render(); return; }
+    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if (it.data && it.data.alt != null && (it.type === 'insurance' || it.type === 'prevoyance')) delete it.data.alt; if ((it.prevYear || fromPrevDoc(it) || isRef(it)) && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; it.y2025 = true; } UI.open[it.id] = false; touch(); render(); return; }
     if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
     if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
     if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
@@ -1611,7 +1612,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
       else if (sp && !(E.num(i.data?.brut) > 0)) { if (!stale.some((d) => d.id === i.docId)) li.push(`${T} für <b>${who}</b>: Der Bruttobetrag fehlt – so wird nichts ins Formular eingetragen. Bescheinigung hochladen oder Brutto unten eintragen.`); }
-      else if ((i.type === 'insurance' || i.type === 'prevoyance') && i.status === 'review' && i.data && i.data.alt != null) li.push(`${T} „${esc(i.data.no || i.data.compagnie || '')}“ (${who}): Auf dem Scan ist der Betrag nicht eindeutig – <b>${esc(eur2(E.num(i.type === 'insurance' ? i.data.prime : i.data.montant)))} oder ${esc(eur2(i.data.alt))}</b>? Mit der Prämienrechnung vergleichen, beim Eintrag richtigstellen und „Geprüft ✓“ klicken.`);
+      else if ((i.type === 'insurance' || i.type === 'prevoyance') && i.data && i.data.alt != null) { const a1 = +E.num(i.type === 'insurance' ? i.data.prime : i.data.montant), a2 = +E.num(i.data.alt); li.push(`${T} „${esc(i.data.no || i.data.compagnie || '')}“ (${who}): Auf dem Scan ist der Betrag nicht eindeutig – welcher steht auf der Prämienrechnung? <button class="btn sm" data-altpick="${i.id}|${a1}">${esc(eur2(a1))}</button> <button class="btn sm" data-altpick="${i.id}|${a2}">${esc(eur2(a2))}</button>`); }
       else if ((i.type === 'insurance' || i.type === 'prevoyance') && i.data && i.data.src === 'avis' && !(E.num(i.type === 'insurance' ? i.data.prime : i.data.montant) > 0)) li.push(`${T} „${esc(i.data.no || i.data.compagnie || '')}“ (${who}): Der <b>Betrag</b> der Prämienrechnung war nicht lesbar – beim Eintrag eintragen und „Geprüft ✓“ klicken.`);
       else if (i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0)) li.push(`Kapitalerträge „${esc((i.data && i.data.broker) || '—')}“: Der <b>Bruttoertrag fehlt</b> – so wird nichts ins Formular eingetragen. Bruttoertrag beim Eintrag eintragen oder den Eintrag löschen.`);
       else if (i.status === 'review' && i.type === 'capital' && i.data && (i.data.noIsin || i.data.missGross)) {
@@ -1699,6 +1700,21 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text).replace(/&lt;(\/?)b&gt;/g, '<$1b>')}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si}</a>` : ''}</li>`).join('')}</ul>`;
   // Annahmen zum aktuellen Schritt – halten ihn nicht auf
+  /* Änderungen von Claude (/patch.json, aus einer Umgebungsvariablen des Servers): [{ id, note, ops: [{ item, set: { 'data.prime': 450, y2025: true }, del: ['data.alt'] }] }]
+     Jede Änderung wird genau einmal angewendet und nur, wenn alle genannten Einträge in diesem Stand vorhanden sind; vorher wird gesichert. */
+  async function applyPatches() {
+    let list; try { const r = await fetch('patch.json', { cache: 'no-store' }); if (!r.ok) return; list = await r.json(); } catch (e) { return; }
+    if (!Array.isArray(list) || !list.length) return;
+    S.patched = Array.isArray(S.patched) ? S.patched : []; const notes = [];
+    for (const p of list) {
+      if (!p || !p.id || S.patched.includes(p.id) || !Array.isArray(p.ops)) continue;
+      if (!p.ops.every((o) => o && S.items.some((i) => i.id === o.item))) continue;
+      if (window.Updater && !notes.length) window.Updater.backup('vor Änderungen von Claude');
+      p.ops.forEach((o) => { const it = S.items.find((i) => i.id === o.item); Object.entries(o.set || {}).forEach(([k, v]) => deepSet(it, k, v)); (o.del || []).forEach((k) => { const ks = k.split('.'); let t = it; for (let n = 0; n < ks.length - 1 && t; n++) t = t[ks[n]]; if (t) delete t[ks[ks.length - 1]]; }); if (o.set && Object.keys(o.set).some((k) => /^data\./.test(k))) { it.edited = true; it.editedF = Object.assign({}, it.editedF); Object.keys(o.set).filter((k) => /^data\./.test(k)).forEach((k) => { it.editedF[k] = true; }); } });
+      S.patched.push(p.id); if (p.note) notes.push(esc(p.note));
+    }
+    if (notes.length) { UI.flash = { text: '<b>Von Claude eingetragen:</b> ' + notes.join(' · ') + ' <small>(Stand vorher gesichert: ⚙ Einstellungen → Deine Daten)</small>', kind: 'info' }; touch(); render(); }
+  }
   function noteBox(st) { const a = openPoints().assume.filter((x) => x.k === st.k && !/betrifft dich nicht/.test(x.text)); return a.length ? `<div class="need notebox"><b>Vom Programm angenommen – bitte kurz prüfen</b>${pointList(a)}</div>` : ''; }
   function init() {
     try { const ls = localStorage.getItem('lux-steuer-2025'); if (ls) S = migrate(JSON.parse(ls)); } catch (e) { /* kein localStorage */ }
@@ -1724,6 +1740,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     });
     render();
     initCaps();
+    applyPatches(); setInterval(() => { if (!APP.busy() && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) applyPatches(); }, 60000);
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };

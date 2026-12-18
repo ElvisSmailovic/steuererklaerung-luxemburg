@@ -37,6 +37,9 @@ http.createServer((req, res) => {
   if (p === '/healthz') return send(res, 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, 'ok', head);
   if (p === '/version.json') return send(res, 200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }, JSON.stringify(VERSION), head);
   if (p === '/version.js') return send(res, 200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' }, 'window.APP_VERSION=' + JSON.stringify(VERSION) + ';', head);
+  /* Änderungen, die Claude für einen bestimmten gespeicherten Stand vorbereitet (Umgebungsvariable APP_PATCHES, nicht im Repository).
+     Sie verweisen nur auf zufällige Eintrags-Kennungen und Beträge; angewendet werden sie im Browser des Nutzers, einmalig und mit Sicherung vorher. */
+  if (p === '/patch.json') { let body = '[]'; try { const j = JSON.parse(process.env.APP_PATCHES || '[]'); if (Array.isArray(j)) body = JSON.stringify(j); } catch (e) { /* ungültig → nichts */ } return send(res, 200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }, body, head); }
   if (p === '/files.json') return send(res, 200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }, FILELIST, head);   // für den Offline-Speicher des Programms
   if (p === '/') p = '/index.html';
   const f = files.get(p);
