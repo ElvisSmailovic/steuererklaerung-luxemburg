@@ -543,7 +543,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const sub = amt(/subvention|bonification|zinssubvention|zinsverg[üu]tung/i) || 0; const ym = t.match(/31[./]12[./](20\d\d)/); const year = ym ? +ym[1] : 2025;
     const ib = t.replace(/\s/g, '').match(/LU\d{2}(\d{3})/); const bank = (ib && { '001': 'BCEE (Spuerkeess)', '002': 'BIL', '003': 'BGL BNP Paribas' }[ib[1]]) || findName(t, BANKS) || '';
     const near = (a, b) => a != null && b != null && isFinite(a) && isFinite(b) && Math.abs(a - b) < 1; const debt = (i) => E.num(i.data && i.data.dette);
-    const hit = (ty) => S.items.find((i) => i.type === ty && !i.disabled && (near(debt(i), deb) || near(debt(i), fin)));
+    // Treffer über den Endsaldo zählt nur bei Einträgen mit Vorjahres-Vorlage (erneutes Lesen desselben Belegs); ein Eintrag, den dieser Beleg selbst erst angelegt hat, ist kein Beweis für den Zweck
+    const hit = (ty) => S.items.find((i) => i.type === ty && !i.disabled && (near(debt(i), deb) || (near(debt(i), fin) && (i.tpl || i.prevYear || i.tplYear))));
     const rent = hit('rental'), home = hit('homeLoan'), cons = hit('consumerLoan'); const hint = UI.stepHintFor; const rentals = S.items.filter((i) => i.type === 'rental' && !i.disabled);
     const net = Math.round((int - sub) * 100) / 100; const base = `Zinsen ${year} ${eur2(int)}${sub ? ' (abzüglich Zuschuss ' + eur2(sub) + ')' : ''}, Restschuld am 31.12.${year} ${eur2(fin)}`; const warnings = [];
     if (rent || (!home && !cons && hint === 'rental' && rentals.length === 1)) {
@@ -1388,10 +1389,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited) && !(i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0))));
     if (!todo.length) return; let n = 0;
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
-    const fromText = (t, ocr) => { UI.stepHintFor = null; OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
+    const fromText = (t, ocr) => { OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
     for (const d of todo) {
       const f = d.kept ? await Files.get(d.id) : null; d.reader = READER; if (d.kept && !f) d.kept = false;
-      try { const tmp = { id: d.id }; const res = f ? ((await tryCert(f, tmp)) || (await offlineExtract(f, tmp, null))) : (d.text ? fromText(d.text, d.ocr) : null); if (res && res._verified) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+      // der Schritt, in dem der Beleg hochgeladen wurde, entscheidet mit (z. B. Bankkredit im Schritt Versicherungen = Konsumkredit)
+      { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
+      // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
+      try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); if (res && (res._verified || (ded && d.offline))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
     }
     if (n) UI.flash = { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' };
     touch(); render();
