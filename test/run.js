@@ -355,6 +355,12 @@ async function server(version) {
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'vo', type: 'volontaire', person: 'A', prevYear: '2024', status: 'review', data: { montant: 400 } }], docs: [] });
   await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
   { const box = await c.evaluate(() => (document.querySelector('.openbox') || {}).innerText || ''); ok(/Feld 1501/.test(box) && /gesetzliche Sozialversicherung/.test(box) && /private Krankenversicherung/.test(box), '26 Vorjahres-Eintrag in Feld 1501: der Schritt erklärt, dass dort nur gesetzliche Sozialversicherung hingehört, nicht die private Krankenversicherung', box.slice(0, 200)); }
+  // 27) Ratenkredit: Restschuld aus Nettobetrag, Raten und erster Fälligkeit berechnet, geprüft über die bescheinigten Zinsen
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
+  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'ins'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { const yes = await c.$('[data-ans="yes"]'); if (yes) { await yes.click(); await c.waitForTimeout(300); } }
+  await drop(certs.raten, () => APP.state().items.some((x) => x.type === 'consumerLoan'));
+  { const h = await c.evaluate(() => { const it = APP.state().items.find((x) => x.type === 'consumerLoan'); return [it.status, it.data.interets, it.data.dette, APP.compute().out.AB.cases['N.1403']]; }); ok(JSON.stringify(h) === '["ok",187.87,3091.87,3091.87]', '27 Ratenkredit: Restschuld am 31.12.2025 aus Vertragsdaten berechnet (34 von 48 Raten), Probe über die Zinsen 2025', h); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------

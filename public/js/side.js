@@ -139,7 +139,9 @@
     s.items.forEach((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.patches || !Object.keys(i.patches).length) return; if (i.stale.some((k) => k !== 'impotFoncier')) return; const ds = Object.keys(i.patches).map((id) => s.docs.find((d) => d.id === id)).filter(Boolean); if (!ds.length || !ds.every((d) => d.verified)) return; if (i.prevYear) i.prevYear = undefined; if (i.status === 'review') i.status = 'ok'; });
     // 2d) In einer älteren Version mit „Geprüft“ bestätigte Vorjahreswerte blieben als „Vorlage“ markiert (kein Knopf mehr, Schritt dauerhaft gelb) → gelten als bestätigt
     s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && !(i.type === 'rental' && Array.isArray(i.stale) && i.stale.some((k) => k !== 'impotFoncier'))) i.prevYear = undefined; });
-    learnHouseNo(s); s.items.forEach(vefaRule); try { mergeLoanTemplates(s); mergeInsuranceTemplates(s); mergeEpargneTemplates(s); } catch (e) { /* Vorlagen bleiben stehen */ }
+    learnHouseNo(s); s.items.forEach(vefaRule);
+    // 2f) Konsumkredit ohne Restschuld, dessen Bescheinigung Nettobetrag, Raten und Laufzeit nennt → Restschuld nachrechnen
+    s.items.forEach((i) => { if (i.type !== 'consumerLoan' || !i.docId || !i.data || (i.data.dette !== undefined && i.data.dette !== '' && +E.num(i.data.dette) > 0)) return; const dc = s.docs.find((d) => d.id === i.docId); if (!dc || !dc.text) return; try { const cb = creditBalance(dc.text, 2025, +E.num(i.data.interets) || null); if (cb) i.data.dette = cb.dette; } catch (e) { /* bleibt leer */ } }); try { mergeLoanTemplates(s); mergeInsuranceTemplates(s); mergeEpargneTemplates(s); } catch (e) { /* Vorlagen bleiben stehen */ }
     // 2e) Bankkredit im Schritt „Versicherungen & Konsumkredite“ hochgeladen, von einer älteren Version aber als Eigenheim-Kredit angelegt → Konsumkredit; der Zweck wird noch erfragt
     s.items.forEach((i) => { if (i.type !== 'homeLoan' || i.edited || i.prevYear || i.tpl || i.tplYear || !i.docId || (i.data && (i.data.annee || i.data.rue))) return; const dc = docOf(i.docId); if (dc.step !== 'ins') return; const d = i.data || {};
       i.type = 'consumerLoan'; i.data = { creancier: d.banque || '', dette: d.dette, interets: Math.round(((+E.num(d.interets) || 0) - (+E.num(d.subvention) || 0)) * 100) / 100 }; i.status = 'review'; });
@@ -717,6 +719,18 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (aP || bP) return aP && bP ? 'AB' : bP ? 'B' : 'A'; if (bN && !aN) return 'B'; return 'A';
   }
   let OCRMODE = false;      // Text stammt aus der Texterkennung: Beträge ohne Rechenprobe gelten dann nicht als geprüft
+  /* Restschuld eines Ratenkredits aus den Vertragsdaten der Bescheinigung: Nettobetrag, Zahl und Höhe der Monatsraten, erste Fälligkeit.
+     Zinssatz aus der Annuität; gilt nur, wenn die so berechneten Zinsen des Jahres zu den bescheinigten Zinsen passen (± 1,50 €). */
+  function creditBalance(text, year, interest) {
+    const t = String(text || '').replace(/\s+/g, ' '); const net = t.match(new RegExp('montant net\\s*:?\\s*(' + AMT2.source + ')', 'i')) || t.match(new RegExp('nettobetrag\\s*:?\\s*(' + AMT2.source + ')', 'i'));
+    const rate = t.match(new RegExp('(\\d{1,3})\\s*mensualit[ée]s\\s*de\\s*(' + AMT2.source + ')', 'i')) || t.match(new RegExp('(\\d{1,3})\\s*monatsraten\\s*(?:zu|von|à)?\\s*(' + AMT2.source + ')', 'i'));
+    const first = t.match(/premi[èe]re [ée]ch[ée]ance\s*:?\s*(\d{2})[./](\d{2})[./](\d{4})/i) || t.match(/erste (?:rate|f[äa]lligkeit)\s*:?\s*(\d{2})[./](\d{2})[./](\d{4})/i); if (!net || !rate || !first) return null;
+    const P = num2(net[1]), n = +rate[1], A = num2(rate[2]); if (!(P > 0 && n > 0 && A > 0) || A * n < P) return null;
+    let lo = 1e-8, hi = 0.1; for (let k = 0; k < 200; k++) { const r = (lo + hi) / 2; if (A * (1 - Math.pow(1 + r, -n)) / r > P) lo = r; else hi = r; } const r = (lo + hi) / 2;
+    const paid = Math.min(n, (year - +first[3]) * 12 + (12 - +first[2]) + 1); if (paid < 1) return null; let bal = P, iy = 0;
+    for (let k = 1; k <= paid; k++) { const i = bal * r; bal -= A - i; if (k > paid - 12) iy += i; }
+    if (interest != null && Math.abs(iy - interest) > 1.5) return null; return { dette: Math.max(0, Math.round(bal * 100) / 100), paid, n, left: n - paid };
+  }
   // ---------- Steuerbescheinigung eines Konsumkredits (Auto, Möbel …): „fällig im Jahr X, davon Y Kapital und Z Zinsen“ – Rechenprobe Kapital + Zinsen = fälliger Betrag ----------
   function readCreditAttest(text) {
     const t = String(text || '').replace(/\s+/g, ' '); if (!/(attestation|fiscal|bescheinigung|contributions)/i.test(t) || !/(pr[êe]t|cr[ée]dit|kredit|darlehen)/i.test(t)) return null;
@@ -727,8 +741,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     // Briefkopf nennt oft die Marke (z. B. die Autobank), der Text den rechtlichen Kreditgeber: beide zeigen
     const head = String(text || '').split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l && !/^--- Seite/.test(l)).slice(0, 3); let brand = ''; for (let n = 2; n >= 1 && !brand; n--) { const h = head.slice(0, n).join(' '); if (h.length <= 60 && /(financial|bank|banque|cr[ée]dit|leasing|finance)/i.test(h) && /^[A-Za-zÀ-ÿ0-9 .&'-]+$/.test(h)) brand = h; }
     const crName = brand && cr.trim() && nrm(brand) !== nrm(cr) ? `${brand} (${cr.trim()})` : (cr.trim() || brand);
-    const data = { creancier: crName, interets: int }; if (but) data.relation = but;
-    return { docType: 'Steuerbescheinigung Konsumkredit' + (cr ? ' · ' + cr.trim() : ''), issuer: cr.trim(), year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: Zinsen ${year} ${eur2(int)}${but ? ' (Zweck: ' + but + ')' : ''}${ok ? ' – Kapital ' + eur2(cap) + ' + Zinsen = fälliger Betrag ' + eur2(tot) : ''}. Abziehbar als Schuldzinsen (Vordruck 100 Seite 14), zusammen mit Versicherungsprämien bis zum Höchstbetrag.`, household: {}, items: [{ type: 'consumerLoan', person: whoOnPage(t), data, confidence: ok ? 0.97 : 0.6 }], warnings: ok ? [] : ['Kapital + Zinsen ergeben nicht den fälligen Betrag – bitte mit dem Beleg vergleichen.'], _verified: ok };
+    const data = { creancier: crName, interets: int }; if (but) data.relation = but; const cb = ok ? creditBalance(t, year, int) : null; if (cb) data.dette = cb.dette;
+    return { docType: 'Steuerbescheinigung Konsumkredit' + (cr ? ' · ' + cr.trim() : ''), issuer: cr.trim(), year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: Zinsen ${year} ${eur2(int)}${but ? ' (Zweck: ' + but + ')' : ''}${ok ? ' – Kapital ' + eur2(cap) + ' + Zinsen = fälliger Betrag ' + eur2(tot) : ''}. ${cb ? ` Restschuld am 31.12.${year} ${eur2(cb.dette)}, berechnet aus Nettobetrag, Raten und Laufzeit (${cb.paid} von ${cb.n} Raten bezahlt; passt zu den bescheinigten Zinsen).` : ''} Abziehbar als Schuldzinsen (Vordruck 100 Seite 14), zusammen mit Versicherungsprämien bis zum Höchstbetrag.`, household: {}, items: [{ type: 'consumerLoan', person: whoOnPage(t), data, confidence: ok ? 0.97 : 0.6 }], warnings: ok ? [] : ['Kapital + Zinsen ergeben nicht den fälligen Betrag – bitte mit dem Beleg vergleichen.'], _verified: ok };
   }
   // Vertragsnummer vereinheitlicht (00/123456, ohne Anhängsel) – damit derselbe Vertrag aus Steuerbescheinigung und Prämienrechnung nicht doppelt zählt
   const firstName = (text, list) => { let best = '', at = Infinity; list.forEach((n) => { const m = new RegExp('(^|[^A-Za-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9]|$)', 'i').exec(text); if (m && m.index < at) { at = m.index; best = n; } }); return best; };
