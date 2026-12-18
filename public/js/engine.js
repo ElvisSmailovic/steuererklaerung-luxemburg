@@ -441,6 +441,8 @@
     const nm = (P) => [P.prenom, P.nom].filter(Boolean).join(' ');
     if (!F['A.p1NomContribuable']) s('A.p1NomContribuable', both && nm(B) ? nm(A) + ' / ' + nm(B) : [A.nom, A.prenom].filter(Boolean).join(' '));
     if (both && !F['A.113'] && nm(A) && nm(B)) { const sa = it.shareA === undefined || it.shareA === '' ? 50 : num(it.shareA); s('A.113', nm(A)); s('F.p1113', String(A.matricule || '').replace(/\D/g, '')); s('A.p1113a', sa); s('A.114', nm(B)); s('F.p1114', String(B.matricule || '').replace(/\D/g, '')); s('A.p1114a', 100 - sa); }
+    // Kauf vom Plan: gezahlte Aktkosten (Feld 206); abschreibbar ist nur der Anteil für die beim Kauf schon fertiggestellten Bauten (Feld 207 = Aktkosten × 201 ÷ (200 + 201))
+    if (!num(d.prix) && num(d.fraisActe) && (num(F['A.p2200']) || num(F['A.p2201']) || num(F['A.p2202']))) { s('A.p2206', num(d.fraisActe)); const f201 = num(F['A.p2201']), f200 = num(F['A.p2200']); if (f201 > 0 && !num(F['A.p2207'])) s('A.p2207', r2(num(d.fraisActe) * f201 / (f200 + f201))); }
     if (d.etage) s('A.0102', d.etage);
     if (!F['F.1'] && state.hh?.dossier) s('F.1', String(state.hh.dossier).replace(/\D/g, ''));      // Aktennummer und Steuerbüro wie im Vordruck 100, falls die Anlage des Vorjahres sie nicht liefert
     if (!F['A.p1Bureau_Imposition'] && state.hh?.bureau) s('A.p1Bureau_Imposition', state.hh.bureau); { const no = String(d.numero || '').trim(), ad = String(d.adresse || ''); s('A.p1100', no); s('A.p1101', no && ad.startsWith(no + ' ') ? ad.slice(no.length + 1) : ad); } s('A.p1103', d.cp || ''); s('A.p1104', d.localite || ''); s('A.p1105', d.pays || 'Luxembourg'); s('A.p1106', d.cadastre || '');
