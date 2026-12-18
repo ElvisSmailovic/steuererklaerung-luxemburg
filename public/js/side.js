@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 7;
+  const READER = 8;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -522,12 +522,12 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const viaFields = window.Cert160.fromFields(await readFormFields(bytes.slice(0)));
-      const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 30000); doc.pages = r.pages; }
+      const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 30000); doc.pages = r.pages; } OCRMODE = false;
       const c = viaFields || window.Cert160.parse(r.layout);
       if (c) return certToResult(c, r.text || '');
       { const dl = readDividendList(r.text || ''); if (dl) return dl; }
       const pw = readPagewise(String(r.text || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())); if (pw) return pw;
-      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx);
+      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx) || readCreditAttest(tx) || readInsurance(tx);
     } catch (e) { return null; }
   }
   // ---------- Zinsbescheinigung der Bank („Certificat … pour l'Administration des contributions directes“) ----------
@@ -538,7 +538,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const t = String(text || ''); if (!/(solde (re)?d[ûu]|solde restant|capital restant|restschuld|restsaldo)/i.test(t) || !/int[ée]r[êe]ts|zinsen/i.test(t) || !/(certificat|attestation|bescheinigung|contributions directes)/i.test(t)) return null;
     const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
     const amt = (re) => { for (let i = 0; i < lines.length; i++) { const k = lines[i].search(re); if (k < 0) continue; const m = lines[i].slice(k).match(AMT2) || (lines[i + 1] || '').match(AMT2); if (m) return num2(m[0]); } return null; };
-    const fin = amt(/(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}31[./]12/i), deb = amt(/(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}0?1[./]0?1/i);
+    const fin = amt(/(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}31[./]12/i), deb = amt(/(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}(?!31[./]12)\d{1,2}[./]\d{1,2}[./]/i); const fresh = /(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}(?!31[./]12|0?1[./]0?1[./])\d{1,2}[./]\d{1,2}[./]/i.test(t);
     const int = amt(/int[ée]r[êe]ts ([ée]chus|d[ée]biteurs|pay[ée]s|d[ée]bit[ée]s)|(gezahlte|belastete|f[äa]llige) zinsen|sollzinsen/i); if (int == null || fin == null) return null;
     const sub = amt(/subvention|bonification|zinssubvention|zinsverg[üu]tung/i) || 0; const ym = t.match(/31[./]12[./](20\d\d)/); const year = ym ? +ym[1] : 2025;
     const ib = t.replace(/\s/g, '').match(/LU\d{2}(\d{3})/); const bank = (ib && { '001': 'BCEE (Spuerkeess)', '002': 'BIL', '003': 'BGL BNP Paribas' }[ib[1]]) || findName(t, BANKS) || '';
@@ -551,8 +551,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (!rent) warnings.push('Der Kredit wurde dem Mietobjekt zugeordnet, weil der Beleg in diesem Schritt hochgeladen wurde – bitte prüfen.');
       return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${rent ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}. Dem Mietobjekt „${tr.data.adresse || ''}“ zugeordnet${rent ? ' – der Anfangssaldo stimmt mit der Restschuld aus der Anlage des Vorjahres überein' : ''}. Eintrag in der Anlage 190/210, Abschnitt E.`, household: {}, items: [{ type: 'rental', patch: true, match: { id: tr.id }, person: tr.person, data }], warnings, _verified: !!rent };
     }
-    const tpl = home || cons; const type = home ? 'homeLoan' : cons ? 'consumerLoan' : hint === 'consumerLoan' ? 'consumerLoan' : 'homeLoan'; const two = /co-?demandeur|co-?emprunteur|mitantragsteller|mitkreditnehmer/i.test(t) && S.hh.regime !== 'single';
+    const tpl = home || cons; const type = home ? 'homeLoan' : cons ? 'consumerLoan' : (hint === 'consumerLoan' || hint === 'insurance') ? 'consumerLoan' : 'homeLoan'; const two = /co-?demandeur|co-?emprunteur|mitantragsteller|mitkreditnehmer/i.test(t) && S.hh.regime !== 'single';
     const data = type === 'homeLoan' ? { banque: (tpl && tpl.data.banque) || bank, dette: fin, interets: int } : { creancier: (tpl && tpl.data.creancier) || bank, dette: fin, interets: net }; if (type === 'homeLoan' && sub) data.subvention = sub;
+    if (!tpl && type === 'consumerLoan') warnings.push(`Wofür ist dieser Kredit${fresh ? ' (2025 neu aufgenommen)' : ''}? Die Bescheinigung der Bank nennt den Zweck nicht. Er ist als Konsumkredit eingetragen, weil der Beleg in diesem Schritt hochgeladen wurde.`); else
     if (!tpl) warnings.push(rentals.length ? 'Wofür ist dieser Kredit? Er passt zu keiner Restschuld aus dem Vorjahr. Gehört er zum Mietobjekt, diesen Eintrag löschen und die Zinsen beim Mietobjekt eintragen.' : 'Bitte prüfen, wofür dieser Kredit ist (Eigenheim oder sonstiger Kredit).');
     return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${tpl ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}.${tpl ? ' Der Anfangssaldo stimmt mit der Restschuld des Vorjahres überein.' : ''}`, household: {}, items: [{ type, target: tpl && tpl.id, person: tpl ? tpl.person : two ? 'AB' : 'A', personFixed: true, data, confidence: tpl ? 0.97 : 0.6, evidence: 'Zinsbescheinigung ohne KI gelesen' }], warnings, _verified: !!tpl };
   }
@@ -662,7 +663,38 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (bad.length) warnings.push(`${bad.length} Zeile(n) rechnen nicht auf (Netto + Steuer ≠ Brutto): ${nl(bad, 6)}.`); if (total && !totOk) warnings.push('Die Summenzeile der Liste passt nicht zu den gelesenen Zeilen – bitte vergleichen.'); if (!total) warnings.push('Keine Summenzeile gefunden – bitte die Summen vergleichen.');
     return { docType: 'Dividendenliste ' + year, issuer: '', year, summary: `${verified ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} Wertpapiere, brutto ${eur2(sum(rows, 'g'))}, Steuern ${eur2(sum(rows, 't'))}${verified ? ' (jede Zeile und die Summenzeile gehen auf)' : ''}. Aufgeteilt nach Sitzstaat laut ISIN in ${items.length} Einträge.`, household: {}, items, warnings, _verified: verified };
   }
-  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t)); }
+  // Wer steht auf dem Beleg? Beide Namen → gemeinsamer Eintrag
+  function whoOnPage(text) { const hay = ' ' + nrm(text) + ' '; const has = (P) => !!(P && P.nom && hay.includes(' ' + nrm(P.nom) + ' ') && (!P.prenom || hay.includes(' ' + nrm(P.prenom).split(' ')[0] + ' '))); const a = has(S.hh.A), b = (S.hh.regime === 'married' || S.hh.regime === 'partners') && has(S.hh.B); return a && b ? 'AB' : b ? 'B' : 'A'; }
+  let OCRMODE = false;      // Text stammt aus der Texterkennung: Beträge ohne Rechenprobe gelten dann nicht als geprüft
+  // ---------- Steuerbescheinigung eines Konsumkredits (Auto, Möbel …): „fällig im Jahr X, davon Y Kapital und Z Zinsen“ – Rechenprobe Kapital + Zinsen = fälliger Betrag ----------
+  function readCreditAttest(text) {
+    const t = String(text || '').replace(/\s+/g, ' '); if (!/(attestation|fiscal|bescheinigung|contributions)/i.test(t) || !/(pr[êe]t|cr[ée]dit|kredit|darlehen)/i.test(t)) return null;
+    const A = '(' + AMT2.source + ')\\s*(?:EUR|€)?';
+    const m = t.match(new RegExp(A + '\\s*,?\\s*dont\\s*' + A + '\\s*en\\s*capital\\s*et\\s*' + A + '\\s*en\\s*int.r.ts', 'i')) || t.match(new RegExp(A + '\\s*,?\\s*davon\\s*' + A + '\\s*(?:Kapital|Tilgung)\\s*und\\s*' + A + '\\s*Zinsen', 'i')); if (!m) return null;
+    const tot = num2(m[1]), cap = num2(m[2]), int = num2(m[3]); const ok = Math.abs(cap + int - tot) < 0.02; const ym = t.match(/(?:[ée]chu en|f[äa]llig (?:in|im Jahr))\s*(20\d\d)/i); const year = ym ? +ym[1] : 2025;
+    const cr = (t.match(/pr[ée]sente,?\s*(.{3,60}?)\s*,?\s*ayant son si[èe]ge/i) || [])[1] || findName(t, BANKS) || ''; const but = ((t.match(/but du pr[êe]t\s*:?\s*(.{2,60}?)\s*(?:montant|date)\b/i) || t.match(/(?:verwendungszweck|zweck des (?:kredits|darlehens))\s*:?\s*(.{2,60}?)\s*(?:betrag|nettobetrag|datum)\b/i) || [])[1] || '').trim();
+    const data = { creancier: cr.trim(), interets: int }; if (but) data.relation = but;
+    return { docType: 'Steuerbescheinigung Konsumkredit' + (cr ? ' · ' + cr.trim() : ''), issuer: cr.trim(), year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: Zinsen ${year} ${eur2(int)}${but ? ' (Zweck: ' + but + ')' : ''}${ok ? ' – Kapital ' + eur2(cap) + ' + Zinsen = fälliger Betrag ' + eur2(tot) : ''}. Abziehbar als Schuldzinsen (Vordruck 100 Seite 14), zusammen mit Versicherungsprämien bis zum Höchstbetrag.`, household: {}, items: [{ type: 'consumerLoan', person: whoOnPage(t), data, confidence: ok ? 0.97 : 0.6 }], warnings: ok ? [] : ['Kapital + Zinsen ergeben nicht den fälligen Betrag – bitte mit dem Beleg vergleichen.'], _verified: ok };
+  }
+  // ---------- Bescheinigung des Versicherers für die Steuer: Altersvorsorge (Art. 111bis) oder Prämienliste (Art. 109–111) mit Summenzeile ----------
+  function readInsurance(text) {
+    const t = String(text || ''); if (!/(certificat|attestation|bescheinigung)/i.test(t) || !/(assurance|versicherung|pr[ée]voyance)/i.test(t)) return null;
+    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean); const flat = lines.join(' '); const comp = findName(flat, INSURERS) || ''; const person = whoOnPage(flat);
+    const ym = flat.match(/(?:exercice|ann[ée]e|jahr|certificat d.assurance)\s*(20\d\d)/i); const year = ym ? +ym[1] : 2025; const iso = (x) => { const m = String(x || '').match(/(\d{2})[./](\d{2})[./](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+    if (/pr[ée]voyance-vieillesse|111\s?bis|altersvorsorgevertrag/i.test(flat)) {      // ein Vertrag je Seite, Betrag steht hinter seiner Bezeichnung
+      const m = flat.match(new RegExp('(?:prime [ée]mise de l.exercice|primes? (?:pay[ée]es?|vers[ée]es?)(?: en \\d{4})?|eingezahlte pr[äa]mien?|jahrespr[äa]mie)\\s*:?\\s*(' + AMT2.source + ')', 'i')); if (!m) return null; const montant = num2(m[1]);
+      const no = (flat.match(/num[ée]ro de contrat\s*:?\s*([\w/.-]{4,20})/i) || [])[1] || ''; const data = { compagnie: (comp || 'Versicherer') + (no ? ' · Vertrag ' + no : ''), montant }; const d1 = iso((flat.match(/effet du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]), d2 = iso((flat.match(/expiration du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]); if (d1) data.debut = d1; if (d2) data.fin = d2;
+      const ok = !OCRMODE; return { docType: 'Bescheinigung Altersvorsorge (Art. 111bis)' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und geprüft' : 'Gelesen'}: Altersvorsorge${no ? ' Vertrag ' + no : ''}, Prämie ${year} ${eur2(montant)}. Abziehbar bis 3.200 € je Person (Vordruck 100 Seite 15).`, household: {}, items: [{ type: 'prevoyance', person: person === 'AB' ? 'A' : person, data, confidence: ok ? 0.95 : 0.6 }], warnings: [], _verified: ok };
+    }
+    const ti = lines.findIndex((l) => /^(total|summe|gesamt)\b/i.test(l) && AMT2.test(l)); if (ti < 1) return null; let hi = -1; for (let i = ti - 1; i >= 0; i--) if (/prime|pr[äa]mie/i.test(lines[i]) && !AMT2.test(lines[i])) { hi = i; break; } if (hi < 0) return null;
+    const total = num2(lines[ti].match(AMT2)[0]); const rows = []; const isDate = (l) => /\d{2}[./]\d{2}[./]\d{4}/.test(l); let used = hi;
+    for (let i = hi + 1; i < ti; i++) { const l = lines[i]; const m = l.match(new RegExp('^(.*?)\\s*(' + AMT2.source + ')\\s*(?:EUR|€)?$')); if (!m) continue; const no = (m[1].match(/\b\d{2}\/\d{5,}\b|\b\d{6,}\b/) || [''])[0]; let name = m[1].replace(no, '').replace(/\d{2}[./]\d{2}[./]\d{4}/g, '').replace(/\s[-–]\s/g, ' ').trim();
+      if (!name) for (let j = i - 1; j > used; j--) if (!isDate(lines[j]) && !AMT2.test(lines[j])) { name = lines[j]; break; } rows.push({ name: name || 'Versicherung', no, prime: num2(m[2]) }); used = i; }
+    if (!rows.length) return null; const sum = Math.round(rows.reduce((a, r) => a + r.prime, 0) * 100) / 100; const ok = Math.abs(sum - total) < 0.02;
+    const items = (ok ? rows : [{ name: 'Versicherungen laut Bescheinigung', no: '', prime: total }]).map((r) => ({ type: 'insurance', person, shareA: person === 'AB' ? 50 : undefined, data: { compagnie: comp || 'Versicherer', risque: r.name + (r.no ? ' · Vertrag ' + r.no : ''), prime: r.prime }, confidence: ok ? 0.97 : 0.6 }));
+    return { docType: 'Prämienbescheinigung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} ${rows.length === 1 ? 'Vertrag' : 'Verträge'}, Prämien ${year} ${eur2(total)}${ok ? ' (Summe der Zeilen = Summenzeile)' : ''}. Abziehbar als Versicherungsprämien (Vordruck 100 Seite 14) bis zum Höchstbetrag.`, household: {}, items, warnings: ok ? [] : ['Die Zeilen ergeben nicht die Summenzeile – eingetragen ist die Summe; bitte vergleichen.'], _verified: ok };
+  }
+  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readInsurance(t)); }
   function readPagewise(pages) {
     if (!pages || pages.length < 2) return null; const hits = [], miss = [];
     pages.forEach((t, i) => { let r = null; try { r = readOnePage(t || ''); } catch (e) { r = null; } if (r) hits.push({ p: i + 1, r }); else if (String(t || '').replace(/\s/g, '').length > 40) miss.push(i + 1); });
@@ -917,11 +949,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     else if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|gif)$/i.test(file.name)) { const o = await ocrBlob(file.size < 12e6 ? file : await imageToBlob(file), doc); text = o.text; if (o.page) ocrPages.push(o.page); doc.ocr = true; }
     else if (/text|csv/.test(file.type) || /\.(txt|csv)$/i.test(file.name)) text = await file.text();
     else throw new Error('Dateityp nicht unterstützt.');
-    doc.text = text.slice(0, 30000);
+    doc.text = text.slice(0, 30000); OCRMODE = !!doc.ocr;
     { const dl = readDividendList(text); if (dl) return dl; }
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
-    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text); if (j) return j; }
+    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readInsurance(text); if (j) return j; }
     return heuristic(text, hint, file.name);
   }
   // ---------- Text anzeigen & zuweisen ----------
@@ -1356,10 +1388,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited) && !(i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0))));
     if (!todo.length) return; let n = 0;
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
-    const fromText = (t) => { UI.stepHintFor = null; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
+    const fromText = (t, ocr) => { UI.stepHintFor = null; OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
     for (const d of todo) {
       const f = d.kept ? await Files.get(d.id) : null; d.reader = READER; if (d.kept && !f) d.kept = false;
-      try { const tmp = { id: d.id }; const res = f ? ((await tryCert(f, tmp)) || (await offlineExtract(f, tmp, null))) : (d.text ? fromText(d.text) : null); if (res && res._verified) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+      try { const tmp = { id: d.id }; const res = f ? ((await tryCert(f, tmp)) || (await offlineExtract(f, tmp, null))) : (d.text ? fromText(d.text, d.ocr) : null); if (res && res._verified) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
     }
     if (n) UI.flash = { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' };
     touch(); render();
@@ -1382,6 +1414,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         if (i.data.noIsin) li.push(`<b>${i.data.noIsin.length} Wertpapiere ohne ISIN</b> (${esc(i.data.noIsin.join(', '))}): Der Sitzstaat ist nicht erkennbar. Sitzen alle in einem Staat mit Abkommen (EU, USA, Japan, Großbritannien …)? Dann beim Eintrag auf „Geprüft ✓“ klicken – sie sind als Aktien mit 50 % Befreiung angesetzt. Sonst die ISIN in der Liste ergänzen und die Datei neu hereinziehen.`);
         if (i.data.missGross) li.push(`Bei <b>${esc(i.data.missGross.join(', '))}</b> fehlt in der Liste der Bruttobetrag. Angesetzt ist nur der ausgezahlte Betrag – zu erklären ist aber der Bruttobetrag vor Quellensteuer. Brutto in der Liste ergänzen und die Datei neu hereinziehen, oder den Bruttoertrag beim Eintrag „${esc(i.data.broker || '')}“ erhöhen und „Geprüft ✓“ klicken.`);
       }
+      else if (i.status === 'review' && i.type === 'consumerLoan' && !(i.data && i.data.relation)) li.push(`Kredit ${esc((i.data && i.data.creancier) || '')} (Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}${E.num(i.data && i.data.dette) ? ', Restschuld ' + esc(eur2(E.num(i.data.dette))) : ''}): <b>Wofür ist er?</b> Die Bescheinigung sagt es nicht. Auto, Möbel, PV-Anlage oder anderer Konsum → beim Eintrag den Zweck eintragen und „Geprüft ✓“ klicken. Kauf, Bau oder Umbau der eigenen Wohnung → hier löschen und im Schritt „Eigenheim“ eintragen. Mietobjekt → hier löschen und die Zinsen beim Mietobjekt eintragen.`);
       else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. Eigene Wohnung → beim Eintrag auf „Geprüft ✓“ klicken. Mietobjekt → Eintrag löschen und die Zinsen beim Mietobjekt eintragen. Auto, Photovoltaik oder anderer Konsum → Eintrag löschen und im Schritt „Versicherungen & Konsumkredite“ eintragen.`);
       else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
