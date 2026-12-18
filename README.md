@@ -64,11 +64,12 @@ auf einem echten Windows aus und prüft, dass das Programmfenster startet.
 | `public/js/side.js` | Assistent links: Schritte, Upload, Auslesen, Vorjahres-Übernahme, Einstellungen |
 | `public/js/form.js`, `public/js/main.js` | Formular-Nachbau rechts, PDF speichern/öffnen/drucken |
 | `public/js/pdffill.js` | Schreibt die Werte in das offizielle PDF |
+| `public/js/cert160.js` | Liest die Jahres-Lohnbescheinigung (amtliches Modell 160, Staat/CGPO, KeyPaye …) ohne KI: Text-PDF, PDF mit Formular als Bild, ausgefülltes Formular, Scan/Foto – mit Rechenprobe |
 | `public/js/update.js` | Versionsprüfung, automatisches Aktualisieren, Sicherungen |
 | `public/js/pwa.js`, `public/sw.js`, `public/manifest.webmanifest`, `public/icons/` | Installation als Desktop-Programm, Offline-Start |
 | `public/assets/` | Offizielle leere Vordrucke 2025 (ACD), Seitenbilder, Felddefinitionen (`forms-def.js`, erzeugt mit `tools/prep.py`) |
 | `public/vendor/` | pdf-lib 1.17.1, pdf.js 3.11.174 |
-| `test/run.js` | Regressionstest im Browser (Ablauf, Update ohne Datenverlust, Sicherungen, Server) |
+| `test/run.js`, `test/certs.js` | Regressionstest im Browser (Ablauf, Lohnbescheinigungen in allen Formen, Update ohne Datenverlust, Sicherungen, Server); `certs.js` erzeugt dafür erfundene Bescheinigungen |
 | `tools/build_standalone.py` | Baut eine einzelne HTML-Datei für die Nutzung ohne Server |
 
 ## Lokal starten und testen

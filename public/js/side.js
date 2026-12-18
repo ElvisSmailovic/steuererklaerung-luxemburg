@@ -337,17 +337,17 @@ Antworte ausschließlich mit JSON in dieser Form:
 {"docType":"kurze deutsche Bezeichnung","issuer":"Aussteller","year":2025,"summary":"1–2 Sätze auf Deutsch","household":{"A":{"nom":"","prenom":"","matricule":""},"B":{},"adresse":{"numero":"","rue":"","cp":"","localite":""},"dossier":""},"items":[{"type":"salary","person":"A","shareA":null,"data":{"employer":"…","brut":0},"confidence":0.9,"evidence":"wo im Dokument"}],"warnings":["…"]}
 household nur mit Werten befüllen, die im Dokument stehen.`;
   }
-  async function pdfToInputs(file, maxImg) {
+  async function pdfToInputs(file, maxImg, maxPx) {
     const data = new Uint8Array(await file.arrayBuffer());
     const pdf = await window.pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
-    let text = ''; const imgs = [];
+    let text = ''; const imgs = []; const layout = [];
     const n = Math.min(pdf.numPages, 12);
     for (let p = 1; p <= n; p++) {
       const page = await pdf.getPage(p);
-      try { const tc = await page.getTextContent(); text += `\n--- Seite ${p} ---\n` + tc.items.map((i) => i.str + (i.hasEOL ? '\n' : ' ')).join(''); } catch (e) { /* kein Text */ }
-      if (imgs.length < maxImg) { const vp = page.getViewport({ scale: 1 }); const scale = Math.min(2, 1700 / Math.max(vp.width, vp.height)); const v2 = page.getViewport({ scale }); const c = document.createElement('canvas'); c.width = v2.width; c.height = v2.height; await page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise; imgs.push(await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82))); }
+      try { const tc = await page.getTextContent(); text += `\n--- Seite ${p} ---\n` + tc.items.map((i) => i.str + (i.hasEOL ? '\n' : ' ')).join(''); const v1 = page.getViewport({ scale: 1 }); layout.push({ w: v1.width, h: v1.height, items: tc.items.filter((i) => i.str && i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]) })) }); } catch (e) { /* kein Text */ }
+      if (imgs.length < maxImg) { const vp = page.getViewport({ scale: 1 }); const scale = Math.min(maxPx ? 4 : 2, (maxPx || 1700) / Math.max(vp.width, vp.height)); const v2 = page.getViewport({ scale }); const c = document.createElement('canvas'); c.width = v2.width; c.height = v2.height; await page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise; imgs.push(await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82))); }
     }
-    return { text: text.replace(/[ \t]+/g, ' ').trim(), imgs, pages: pdf.numPages };
+    return { text: text.replace(/[ \t]+/g, ' ').trim(), imgs, pages: pdf.numPages, layout };
   }
   async function imageToBlob(file) {
     const okTypes = CAP.limits?.images?.mediaTypes || ['image/jpeg', 'image/png', 'image/webp'];
@@ -361,6 +361,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     Object.assign(doc, { status: 'liest …', error: '', summary: '', docType: '', warnings: [] }); touch(); render();
     try {
       const hint = UI.stepHintFor || null;
+      const cert = await tryCert(file, doc);          // amtliche Jahres-Lohnbescheinigung: exakt und ohne KI lesbar
+      if (cert && (cert._verified || !CAP.sample)) { applyExtraction(doc, cert); doc.offline = true; touch(); render(); return; }
       if (!CAP.sample) { const res = await offlineExtract(file, doc, hint); applyExtraction(doc, res); doc.offline = true; touch(); render(); return; }
       const maxImg = CAP.limits?.images?.maxCount || 0;
       if (CAP.sample.pdfNative && (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) && file.size < 25e6) { const res = await CAP.sample.json(extractionPrompt(file.name, '') + hintText(hint), { pdf: file }); applyExtraction(doc, res); touch(); render(); return; }
@@ -376,6 +378,46 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       doc.status = 'Fehler'; doc.error = errText(e);
     }
     touch(); render();
+  }
+  // ---------- Amtliche Jahres-Lohnbescheinigung (Modell 160 und verwandte Ausdrucke) ----------
+  const eur2 = (v) => new Intl.NumberFormat('de-LU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v || 0) + ' €';
+  const nrm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const nice = (s) => { s = String(s || '').trim(); return s && s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s'-])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase()) : s; };
+  // Wem gehört der Beleg? Erst Matrikelnummer, dann Name; sonst die erste noch leere Person im Haushalt
+  function whoIs(id, text) {
+    const A = S.hh.A || {}, B = S.hh.B || {}; const dg = (s) => String(s || '').replace(/\D/g, ''); const m = dg(id && id.matricule);
+    if (m.length === 13) { if (dg(A.matricule) === m) return 'A'; if (dg(B.matricule) === m) return 'B'; }
+    const idText = nrm([id && id.nom, id && id.prenom].join(' ')); const hay = ' ' + (idText || nrm(text)) + ' ';
+    const has = (v) => { const t = nrm(v); return t.length >= 2 && hay.includes(' ' + t + ' '); };
+    const first = (v) => nrm(v).split(' ')[0]; const dp = nrm(id && id.prenom);
+    // 9 = Matrikelnummer stimmt · 3 = Name und Vorname · 2 = nur Name · -1 = sicher jemand anderes (andere Matrikelnummer oder anderer Vorname)
+    const cand = (P) => { const pm = dg(P.matricule); if (m.length === 13 && pm.length === 13) return pm === m ? 9 : -1; if (!has(P.nom)) return 0; const pp = nrm(P.prenom); if (dp && pp) return (first(dp) === first(pp) || hay.includes(' ' + first(pp) + ' ')) ? 3 : -1; return 2; };
+    const a = cand(A), b = cand(B);
+    if (a >= 2 && a > b) return 'A'; if (b >= 2 && b > a) return 'B';
+    const known = (P) => !!(P.nom || dg(P.matricule));
+    if (!known(A)) return 'A'; if (!known(B) && (m.length === 13 || idText)) return 'B';
+    return null;
+  }
+  function certToResult(c, text) {
+    const id = c.identity || {}; const who = whoIs(id, text); const person = who || 'A'; const d = c.data; const name = [nice(id.prenom), nice(id.nom)].filter(Boolean).join(' ');
+    const warnings = c.warnings.slice();
+    if (!who) warnings.unshift(`Die Bescheinigung lautet auf ${name || 'eine andere Person'} – das passt zu keiner Person im Schritt „Familie“. Sie ist vorläufig der ersten Person zugeordnet; bitte beim Eintrag unter „Person“ korrigieren.`);
+    else if (who === 'B' && S.hh.regime === 'single') warnings.unshift(`Diese Bescheinigung gehört zu einer zweiten Person${name ? ' (' + name + ')' : ''}. Im Schritt „Familie“ ist noch kein Ehepartner/Partner eingetragen – bitte dort ergänzen, sonst wird dieser Lohn nicht mitgerechnet.`);
+    if (c.days && c.days < 360) warnings.push(`Zeitraum ${c.period} – kein ganzes Jahr. Gibt es für den Rest des Jahres eine weitere Bescheinigung?`);
+    const household = {}; if (who) household[who] = { nom: nice(id.nom), prenom: nice(id.prenom), matricule: id.matricule };
+    const parts = [`Brutto ${eur2(d.brut)}`, `Sozialbeiträge ${eur2(d.cotis)}`, `Lohnsteuer ${eur2(d.rts)}`]; if (d.fd) parts.push(`FD ${eur2(d.fd)}`); if (c.exemptions) parts.push(`steuerfrei ${eur2(c.exemptions)}`); if (d.cis) parts.push(`CIS ${eur2(d.cis)}`); if (d.co2) parts.push(`CI-CO2 ${eur2(d.co2)}`); if (d.regCompl) parts.push(`Betriebsrente ${eur2(d.regCompl)}`);
+    const summary = `${c.verified ? 'Gelesen und rechnerisch geprüft' : 'Gelesen (Rechenprobe nicht möglich – bitte vergleichen)'}: ${parts.join(', ')}.${who && name ? ' Zugeordnet: ' + name + '.' : ''}${c.info.length ? ' ' + c.info.join('. ') + '.' : ''}`;
+    return { docType: 'Jahres-Lohnbescheinigung' + (d.employer ? ' · ' + d.employer : ''), issuer: '', year: c.year || 2025, summary, household, items: [{ type: 'salary', person, personFixed: !!who, data: d, confidence: c.verified ? 0.97 : 0.6, evidence: c.verified ? 'Amtliche Lohnbescheinigung ohne KI gelesen; Brutto − Sozialbeiträge − Abzüge − Befreiungen = Bemessungsgrundlage geht auf' : 'Amtliche Lohnbescheinigung ohne KI gelesen – Beträge bitte mit dem Beleg vergleichen' }], warnings, _verified: c.verified };
+  }
+  async function tryCert(file, doc) {
+    if (!window.Cert160 || !isPdfFile(file) || file.size > 40e6) return null;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const viaFields = window.Cert160.fromFields(await readFormFields(bytes.slice(0)));
+      const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 30000); doc.pages = r.pages; }
+      const c = viaFields || window.Cert160.parse(r.layout);
+      return c ? certToResult(c, r.text || '') : null;
+    } catch (e) { return null; }
   }
   function hintText(h) { if (!h) return ''; const T = TYPES[h]; return T ? `\n\nHinweis: Der Nutzer hat dieses Dokument im Schritt „${T.label}“ hochgeladen – erwartete Belegart, andere Angaben trotzdem übernehmen.` : ''; }
   function errText(e) { const c = e && e.code; return { not_granted: 'KI-Nutzung wurde nicht erlaubt.', auth: 'API-Schlüssel ungültig – unter Einstellungen prüfen.', rate_limited: 'Zu viele Anfragen – bitte später erneut versuchen.', image_rejected: 'Bild wurde abgelehnt (Format/Größe).', invalid_json: 'Antwort nicht lesbar – bitte „Neu auslesen“.', refused: 'Dokument wurde nicht verarbeitet.', prompt_too_large: 'Dokument zu groß – bitte einzelne Seiten hochladen.', images_unavailable: 'Bilder können hier nicht gesendet werden.' }[c] || (e && e.message) || String(e); }
@@ -393,13 +435,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       Object.entries(x.data || {}).forEach(([k, v]) => { if (allowed.has(k) && v !== null && v !== '') { const ty = TYPES[x.type].fields.find((f) => f[0] === k)[2]; data[k] = ty === 'n' ? cleanNum(v) : ty === 'b' ? !!v : v; } });
       const person = ['A', 'B', 'AB'].includes(x.person) ? x.person : 'A';
       const dup = S.items.find((i) => i.type === x.type && i.person === person && JSON.stringify(i.data) === JSON.stringify(data));
-      if (dup) return;
+      if (dup) { if (!prev) doc.warnings.push(`${TYPES[x.type].label}: diese Angaben sind bereits erfasst – nicht doppelt übernommen.`); return; }
       if ((x.type === 'salary' || x.type === 'pension') && data.brut && S.items.some((i) => i.type === x.type && i.person === person && !i.prevYear && Math.abs(E.num(i.data?.brut) - E.num(data.brut)) < 1)) { doc.warnings.push(`${TYPES[x.type].label} mit ${data.brut} € brutto ist bereits erfasst – nicht doppelt übernommen.`); return; }
       if (prev && !PREV_TYPES.has(x.type)) return;
       if (prev && (x.type === 'salary' || x.type === 'pension')) Object.keys(data).forEach((k) => { if (!['employer', 'lieu', 'fd', 'caisse'].includes(k)) delete data[k]; });
       if (!prev) { const tpl = S.items.find((i) => i.prevYear && i.type === x.type && (sameContract(i.data, data) || ((x.type === 'salary' || x.type === 'pension') && i.person === person))); if (tpl) { if (tpl.data && tpl.data.employer === 'Arbeitgeber (Vorjahr)') delete tpl.data.employer; tpl.data = Object.assign({}, tpl.data, data); tpl.prevYear = undefined; tpl.docId = doc.id; tpl.status = 'review'; return; } }
       if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data))) return;
-      S.items.push({ id: uid(), type: x.type, person: S.hh.regime === 'single' ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: 'review', prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
+      S.items.push({ id: uid(), type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: 'review', prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
   }
   async function freeText() {
@@ -485,7 +527,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function heuristic(text, hint, name) {
     const type = guessType(text, hint); const d = {}; const items = [];
-    if (type === 'salary') { d.employer = (text.split('\n').find((l) => /s\.?a\.?r?\.?l?\.?|s\.a\.|sa$|gmbh|administration|état/i.test(l)) || '').trim().slice(0, 60); d.brut = findAmount(text, [/r[ée]mun[ée]ration\s+brute|salaire\s+brut|brut\s+total|total\s+brut|bruttolohn|traitement brut/i]); d.cotis = findAmount(text, [/cotisations?\s+sociales|retenues?\s+sociales|sozialversicherung/i]); d.rts = findAmount(text, [/retenue\s+d.imp[oô]t|imp[oô]t\s+retenu|lohnsteuer|\bRTS\b/i]); d.cis = findAmount(text, [/\bCIS\b|cr[ée]dit d.imp[oô]t salari/i]); d.co2 = findAmount(text, [/CI[- ]?CO2/i]); d.cissm = findAmount(text, [/CISSM/i]); d.fd = findAmount(text, [/frais de d[ée]placement|\bFD\b/i]); }
+    if (type === 'salary') { d.employer = (text.split('\n').find((l) => /s\.?a\.?r?\.?l?\.?|s\.a\.|sa$|gmbh|administration|état/i.test(l)) || '').trim().slice(0, 60); d.brut = findAmount(text, [/sous[- ]?total|zwischensumme/i, /r[ée]mun[ée]rations?\s+brutes?|salaires?\s+bruts?|brut\s+total|total\s+brut|bruttolohn|bruttoarbeitslohn|bruttobez[üu]ge|traitement brut|gross\s+(salary|pay|remuneration)/i]); d.cotis = findAmount(text, [/cotisations\s+sociales\s+d[ée]ductibles/i, /cotisations?\s+sociales|retenues?\s+sociales|sozialversicherung|sozialbeitr[äa]ge|social\s+security/i]); d.rts = findAmount(text, [/imp[oô]t\s+retenu|einbehaltene\s+lohnsteuer/i, /retenue\s+d.imp[oô]t|lohnsteuer|tax\s+withheld|withholding\s+tax|\bRTS\b/i]); d.cis = findAmount(text, [/\bCIS\b|cr[ée]dit d.imp[oô]t salari/i]); d.co2 = findAmount(text, [/CI[- ]?CO2/i]); d.cissm = findAmount(text, [/CISSM/i]); d.fd = findAmount(text, [/frais de d[ée]placement|\bFD\b/i]); }
     else if (type === 'pension') { d.brut = findAmount(text, [/pension brute|montant brut|brut/i]); d.rts = findAmount(text, [/retenue d.imp[oô]t|imp[oô]t retenu/i]); d.cotis = findAmount(text, [/cotisations/i]); }
     else if (type === 'homeLoan' || type === 'consumerLoan') { const k = type === 'homeLoan' ? 'banque' : 'creancier'; d[k] = findName(text, BANKS); d.interets = findAmount(text, [/int[ée]r[êe]ts\s+(d[ée]biteurs|pay[ée]s|factur[ée]s|d[ée]bit)|total des int[ée]r[êe]ts|int[ée]r[êe]ts|zinsen/i]); d.dette = findAmount(text, [/solde\s+(au|restant)|capital\s+restant|encours|restschuld|solde/i]); }
     else if (type === 'insurance') { d.compagnie = findName(text, INSURERS); d.prime = findAmount(text, [/prime\s+(annuelle|totale|pay[ée]e)|montant\s+(de la prime|pay[ée])|prime|beitrag|prämie/i]); d.risque = /vie|d[ée]c[èe]s|leben/i.test(text) ? 'Leben' : /solde restant/i.test(text) ? 'Restschuld' : /accident|unfall/i.test(text) ? 'Unfall' : /responsabilit|haftpflicht|\bRC\b/i.test(text) ? 'Haftpflicht' : /sant[ée]|maladie|kranken|hospitali/i.test(text) ? 'Krankheit' : ''; }
@@ -503,19 +545,53 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const ym = text.match(/\b(202[3-6])\b/);
     return { docType: (TYPES[type] || TYPES.note).label + ' (ohne KI erkannt)', issuer: '', year: ym ? +ym[1] : 2025, summary: amounts ? `${amounts} Beträge über Textsuche gefunden. Fehlendes über „Text anzeigen & zuweisen“ ergänzen.` : 'Keine Beträge automatisch gefunden – bitte über „Text anzeigen & zuweisen“ übernehmen.', household: {}, items, warnings: [] };
   }
+  // Bild für die Texterkennung vorbereiten: Graustufen, Kontrast strecken (helle Feldhintergründe und Schatten werden weiß), kleine Bilder vergrößern
+  async function prepForOcr(blob) {
+    try {
+      const bmp = await createImageBitmap(blob); const m = Math.max(bmp.width, bmp.height); const sc = m > 3200 ? 3200 / m : m < 1800 ? Math.min(2, 1800 / m) : 1;
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, c.width, c.height);
+      const im = g.getImageData(0, 0, c.width, c.height); const p = im.data; const hist = new Uint32Array(256); const n = p.length / 4;
+      for (let i = 0; i < p.length; i += 4) { const l = (p[i] * 77 + p[i + 1] * 150 + p[i + 2] * 29) >> 8; p[i] = l; hist[l]++; }
+      let acc = 0, fg = 0, bg = 255; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.02) { fg = v; break; } } acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= n * 0.30) { bg = v; break; } }
+      const lo = fg + (bg - fg) * 0.30, hi = bg - (bg - fg) * 0.18, k = 255 / Math.max(1, hi - lo);
+      const Wd = c.width, Ht = c.height; const gray = new Uint8Array(n);
+      for (let i = 0, j = 0; i < p.length; i += 4, j++) gray[j] = Math.max(0, Math.min(255, (p[i] - lo) * k));
+      // Tabellen- und Kästchenlinien entfernen: lange dunkle Läufe waagerecht/senkrecht sind keine Schrift – ohne sie findet die Texterkennung die Beträge in den Kästchen
+      const LEN = Math.max(40, Math.round(Math.min(Wd, Ht) * 0.03)), DARK = 150; const kill = new Uint8Array(n);
+      for (let y = 0; y < Ht; y++) { let run = 0; const o = y * Wd; for (let x = 0; x <= Wd; x++) { if (x < Wd && gray[o + x] < DARK) run++; else { if (run >= LEN) for (let q = x - run; q < x; q++) kill[o + q] = 1; run = 0; } } }
+      for (let x = 0; x < Wd; x++) { let run = 0; for (let y = 0; y <= Ht; y++) { if (y < Ht && gray[y * Wd + x] < DARK) run++; else { if (run >= LEN) for (let q = y - run; q < y; q++) kill[q * Wd + x] = 1; run = 0; } } }
+      for (let j = 0, i = 0; j < n; j++, i += 4) { const v = kill[j] ? 255 : gray[j]; p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
+      g.putImageData(im, 0, 0); return await new Promise((res) => c.toBlob(res, 'image/png'));
+    } catch (e) { return blob; }
+  }
+  let ocrWorker = null;
   async function ocrBlob(blob, doc) {
     if (!window.Tesseract) { await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = res; s.onerror = () => rej(new Error('Texterkennung (OCR) konnte nicht geladen werden – Internetverbindung prüfen.')); document.head.appendChild(s); }); }
-    const r = await window.Tesseract.recognize(blob, 'fra+deu+eng', { logger: (m) => { if (doc && m.status === 'recognizing text') { doc.status = 'OCR ' + Math.round((m.progress || 0) * 100) + ' %'; const el = document.querySelector(`[data-docstatus="${doc.id}"]`); if (el) el.textContent = doc.status; } } });
-    return r.data.text || '';
+    const show = (t) => { if (!doc) return; doc.status = t; const el = document.querySelector(`[data-docstatus="${doc.id}"]`); if (el) el.textContent = t; };
+    if (!ocrWorker) {
+      show('OCR lädt …');
+      ocrWorker = await window.Tesseract.createWorker('fra+deu+eng', 1, { logger: (m) => { if (m.status === 'recognizing text' && ocrWorker && ocrWorker._doc) show('OCR ' + Math.round((m.progress || 0) * 100) + ' %'); } });
+      await ocrWorker.setParameters({ tessedit_pageseg_mode: '11', preserve_interword_spaces: '1' });      // 11 = verstreuter Text: findet auch Beträge in Tabellen und Kästchen
+    }
+    ocrWorker._doc = doc; const img = await prepForOcr(blob);
+    const r = await ocrWorker.recognize(img); const d = r.data || {}; let W = 0, H = 0;
+    // Wörter mit Lage (y nach oben wachsend, wie im PDF) – damit lassen sich Beschriftung und Betrag derselben Zeile zuordnen
+    const words = (d.words || []).filter((w) => w && w.text && w.bbox && w.confidence > 25).map((w) => { W = Math.max(W, w.bbox.x1); H = Math.max(H, w.bbox.y1); return { s: w.text, x: w.bbox.x0, y: -w.bbox.y1, w: w.bbox.x1 - w.bbox.x0, h: w.bbox.y1 - w.bbox.y0 }; });
+    // lesbarer Text in Zeilen (für „Text anzeigen & zuweisen“)
+    const rows = []; words.slice().sort((a, b) => b.y - a.y || a.x - b.x).forEach((w) => { const r0 = rows[rows.length - 1]; if (r0 && Math.abs(r0.y - w.y) <= Math.max(6, w.h * 0.5)) r0.w.push(w); else rows.push({ y: w.y, w: [w] }); });
+    const text = rows.length ? rows.map((r0) => r0.w.sort((a, b) => a.x - b.x).map((w) => w.s).join(' ')).join('\n') : (d.text || '');
+    return { text, page: words.length ? { w: W, h: H, items: words } : null };
   }
   async function offlineExtract(file, doc, hint) {
     let text = '';
     const isPdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
-    if (isPdf) { const r = await pdfToInputs(file, 3); text = r.text; doc.pages = r.pages; if (text.replace(/\s|-+|Seite \d+/g, '').length < 80) { text = ''; for (const im of r.imgs) text += (await ocrBlob(im, doc)) + '\n'; doc.ocr = true; } }
-    else if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|gif)$/i.test(file.name)) { text = await ocrBlob(await imageToBlob(file), doc); doc.ocr = true; }
+    const ocrPages = [];
+    if (isPdf) { const r = await pdfToInputs(file, 3); text = r.text; doc.pages = r.pages; if (text.replace(/\s|-+|Seite \d+/g, '').length < 80) { text = ''; const big = await pdfToInputs(file, 3, 2800); for (const im of big.imgs) { const o = await ocrBlob(im, doc); text += o.text + '\n'; if (o.page) ocrPages.push(o.page); } doc.ocr = true; } }
+    else if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|gif)$/i.test(file.name)) { const o = await ocrBlob(file.size < 12e6 ? file : await imageToBlob(file), doc); text = o.text; if (o.page) ocrPages.push(o.page); doc.ocr = true; }
     else if (/text|csv/.test(file.type) || /\.(txt|csv)$/i.test(file.name)) text = await file.text();
     else throw new Error('Dateityp nicht unterstützt.');
     doc.text = text.slice(0, 30000);
+    if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
     return heuristic(text, hint, file.name);
   }
   // ---------- Text anzeigen & zuweisen ----------

@@ -110,6 +110,32 @@ async function server(version) {
   ok(idx.s === 200 && idx.h['cache-control'] === 'no-cache' && /frame-ancestors 'none'/.test(idx.h['content-security-policy']) && /noindex/.test(idx.h['x-robots-tag']), '8a Sicherheits-Kopfzeilen gesetzt, kein Zwischenspeichern ohne Rückfrage');
   ok(again.s === 304 && trav.s === 404 && pk.s === 404, '8b Unveränderte Datei → 304; nichts außerhalb von public/ erreichbar', { again: again.s, trav: trav.s, pk: pk.s });
 
+  // ---------- 10) Jahres-Lohnbescheinigung: alle Formen werden ohne KI gelesen ----------
+  const certs = await require('./certs.js').makeCerts(OUT);
+  const ctx3 = await b.newContext({ viewport: { width: 1500, height: 950 } }); const c = await ctx3.newPage(); watch(c); await c.goto(URL); await c.waitForTimeout(800);
+  const fresh = async (state) => { await c.evaluate(() => localStorage.clear()); await c.reload(); await c.waitForTimeout(700); if (state) await c.evaluate((s) => { const x = APP.state(); Object.assign(x.hh, s.hh); x.items = s.items || []; APP.setState(x); }, state); };
+  const up = async (step, file) => { const n0 = await c.evaluate(() => APP.state().docs.length); await c.evaluate((k) => { const i = WIZ.steps().findIndex((x) => x.k === k); document.querySelector('[data-jump="' + i + '"]').click(); }, step); await c.waitForTimeout(250); await c.setInputFiles('#fileIn', file); await c.waitForFunction((n) => APP.state().docs.length > n && APP.state().docs.every((d) => !/^(liest|OCR)/.test(d.status)), n0, { timeout: 20000 }); await c.waitForTimeout(300); };
+  const sal = () => c.evaluate(() => { const s = APP.state(); const r = APP.compute(); const sc = Object.keys(r.out)[0]; return { items: s.items.filter((i) => i.type === 'salary').map((i) => Object.assign({ person: i.person, tpl: !!i.prevYear }, i.data)), docs: s.docs.map((d) => ({ sum: d.summary || '', warn: (d.warnings || []).join(' '), st: d.status })), A: s.hh.A, B: s.hh.B, f701: r.out[sc].cases['N.0701'], f702: r.out[sc].cases['N.0702'] }; });
+  const eq = (o, exp) => !!o && Object.entries(exp).every(([k, v]) => (typeof v === 'number' ? Math.abs((o[k] || 0) - v) < 0.01 : o[k] === v));
+  const OFF = { brut: 52000, cotis: 5900, rts: 6500, fd: 990, regCompl: 1200, heuresSupp: 800, nuitDim: 300, autresExo: 1000, cis: 120, co2: 60 };
+  await fresh(); await up('salary', certs.overlay); let w = await sal();
+  ok(w.items.length === 1 && eq(w.items[0], { person: 'A', brut: 73500, cotis: 8100, rts: 11000, fd: 396, heuresSupp: 300, nuitDim: 200, autresExo: 500, cis: 120, co2: 60 }) && /rechnerisch geprüft/.test(w.docs[0].sum) && w.A.nom === 'Muster' && w.A.matricule === '1980010112345', '10a Nur Beträge als Text, Formular als Bild (wie KeyPaye): alle Felder gelesen, rechnerisch geprüft, Person erkannt', w.items[0]);
+  await up('salary', certs.staat); w = await sal();
+  ok(w.items.length === 2 && eq(w.items[1], { person: 'B', brut: 46000, cotis: 5200, rts: 3900 }) && /zweiten Person/.test(w.docs[1].warn) && w.B.matricule === '1982020212345', '10b Beschriftete Bescheinigung (wie Staat): gelesen, zweite Person erkannt, Hinweis auf fehlenden Partner', { item: w.items[1], warn: w.docs[1].warn.slice(0, 60) });
+  const pair = { hh: { regime: 'married', collective: true, etatCivil: 'marie', A: { nom: 'Muster', prenom: 'Max' }, B: { nom: 'Muster', prenom: 'Mia' } }, items: [{ id: 't1', type: 'salary', person: 'A', prevYear: 2024, status: 'review', data: { employer: 'Arbeitgeber (Vorjahr)', lieu: 'Luxembourg' } }, { id: 't2', type: 'salary', person: 'B', prevYear: 2024, status: 'review', data: { employer: 'Arbeitgeber (Vorjahr)' } }] };
+  await fresh(pair); await up('salary', certs.staat); await up('salary', certs.overlay); w = await sal();
+  const iA = w.items.find((i) => i.person === 'A'), iB = w.items.find((i) => i.person === 'B');
+  ok(w.items.length === 2 && iA && iB && !iA.tpl && !iB.tpl && iA.brut === 73500 && iA.lieu === 'Luxembourg' && iB.brut === 46000 && w.f701 === 73500 && w.f702 === 46000, '10c Ehepaar mit gleichem Nachnamen: richtig zugeordnet, Vorjahres-Vorlagen ersetzt, Vordruck-Felder 701/702 gefüllt', { A: iA && iA.brut, B: iB && iB.brut, f701: w.f701, f702: w.f702 });
+  await fresh(); await up('ins', certs.f); w = await sal();
+  ok(w.items.length === 1 && eq(w.items[0], OFF) && w.items[0].employer === 'BEISPIEL S.A.', '10d Amtliches Modell 160 französisch, im falschen Schritt hochgeladen: trotzdem als Lohn gelesen', w.items[0]);
+  await fresh(); await up('salary', certs.d); w = await sal();
+  ok(w.items.length === 1 && eq(w.items[0], OFF), '10e Amtliches Modell 160 deutsch', w.items[0]);
+  await fresh(); await up('salary', certs.felder); w = await sal();
+  ok(w.items.length === 1 && eq(w.items[0], OFF) && w.A.matricule === '1980010112345', '10f Amtliches Modell 160 als ausgefülltes Formular (Formularfelder)', w.items[0]);
+  await up('salary', certs.felder); w = await sal();
+  ok(w.items.length === 1 && /bereits erfasst/.test(w.docs[1].warn), '10g Dieselbe Bescheinigung zweimal: nicht doppelt übernommen, Hinweis', w.docs[1].warn.slice(0, 70));
+  await ctx3.close();
+
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
   await p.waitForFunction(() => window.PWA && PWA.offlineReady(), null, { timeout: 20000 }).catch(() => {});
   const sw = await p.evaluate(async () => { const reg = await navigator.serviceWorker.ready; const keys = await (await caches.open('steuer-lux-offline-v1')).keys(); const fl = await (await fetch('files.json')).json(); return { active: !!reg.active, controlled: !!navigator.serviceWorker.controller, cached: keys.length, files: fl.length, ready: PWA.offlineReady(), box: !!document.querySelector('.appbox') || true }; });

@@ -1,0 +1,60 @@
+'use strict';
+/* Erzeugt erfundene Lohnbescheinigungen in allen Formen, in denen sie in der Praxis vorkommen (für test/run.js):
+   – staat:    eigener Ausdruck mit Beschriftungen als Text (Aufbau wie beim Staat/CGPO)
+   – overlay:  nur die Beträge sind Text, das Formular wäre ein Bild (Aufbau wie bei KeyPaye)
+   – f/d:      amtliches Modell 160 (französisch/deutsch), Werte als Text aufgedruckt
+   – felder:   amtliches Modell 160 als ausgefülltes Formular (Formularfelder)
+   Alle Personen und Beträge sind erfunden. */
+const fs = require('fs'), path = require('path');
+const { PDFDocument, StandardFonts } = require(path.join(__dirname, '..', 'public', 'vendor', 'pdf-lib.min.js'));
+const NB = '\u00a0';
+
+const STAAT = [[783.3, 94.2, 'LE GOUVERNEMENT DU'], [772, 94.2, 'GRAND-DUCHÉ DE LUXEMBOURG'], [761.7, 94.2, 'Centre de gestion du personnel'], [751.5, 94.2, "et de l'organisation de l'État"],
+  [705, 283.4, 'MUSTER Mia Maria'], [683.9, 283.4, '1, Rue Test'], [677.4, 56.7, "Numéro d'identité : 1982 0202 123 45"], [667.8, 56.7, 'Dossier : TEST / X0 / 00000'], [662.8, 283.4, 'L-1234 Musterdorf'], [643.3, 56.7, 'Certificat N°: 1'],
+  [612.1, 107.8, "Certificat de salaire, de retenue d'impôt et de crédits d'impôt bonifiés"], [594, 59.5, 'Période du 01.01.2025 au 31.12.2025'], [594, 314.6, "classe d'impôt et taux (suivant fiche) 200 / 15 %"],
+  [567, 59.5, 'A) rémunérations brutes'], [567, 247.1, 'S'], [567, 269.2, '46.000,00'], [567, 314.6, "J) désignation de l'employeur ou de l'organisme de"], [557.4, 314.6, 'pension'], [544.3, 314.6, 'BEISPIELAMT LUXEMBOURG'], [532.3, 195.6, 'Nature *'], [530.9, 314.6, 'Service exemple'],
+  [504.6, 68, 'prime participative'], [489.1, 213.4, 'sous-total'], [489.1, 269.2, '46.000,00'], [478.1, 59.5, 'B) déductions'], [466.7, 68, '1. cotisations sociales'], [466.7, 216.8, '5.200,00'], [455.3, 76.6, 'cotisations sociales non'], [451.1, 236.9, '0,00'], [450.4, 314.6, 'K) fiduciaire ou personne de contact chargée de la'], [449.1, 76.6, 'déductibles'], [440.8, 314.6, 'comptabilité des salaires'], [439.8, 76.5, 'cotisations sociales non déducti-'], [433.6, 76.5, 'bles sur prime participative'],
+  [419.9, 126.8, 'cotisations sociales déductibles'], [419.9, 273.5, '5.200,00'], [408.1, 68.1, '2. déductions des cases 11 à 15 de'], [404.3, 232.4, 'FD'], [404.3, 293.6, '0,00'], [399.7, 76.5, 'la fiche de retenue'], [388.8, 232.4, 'FO'], [388.8, 293.6, '0,00'], [373.2, 233.1, 'FFO'], [373.2, 293.6, '0,00'], [357.6, 232.4, 'DS'], [357.6, 293.6, '0,00'], [343.8, 314.6, 'L) indemnisation par la Caisse Nationale de Santé'], [342, 233.1, 'FDS'], [342, 293.6, '0,00'], [330.5, 421.2, 'NON'], [326.4, 232.4, 'CE'], [326.4, 293.6, '0,00'], [311.6, 314.6, 'N)'], [310.8, 232.4, 'AC'], [310.8, 278.1, '4.500,00'], [302.1, 328.8, 'nombre de jours imposables'], [295.3, 232.1, 'AMD'], [295.3, 293.6, '0,00'], [292.5, 328.8, 'au Luxembourg'], [292.5, 523.8, '0,00'],
+  [284.3, 59.5, 'C) exemptions'], [277.2, 328.8, 'nombre de jours non imposables'], [273.9, 68.1, '1. salaires payés pour les heures supplémentaires'], [273.9, 293.6, '0,00'], [267.6, 328.8, 'au Luxembourg'], [267.6, 523.8, '0,00'], [260.5, 76.5, 'suppléments de salaires'], [247, 76.6, 'suppléments de salaires pour travail de nuit, de'], [243.9, 328.8, 'montant net exonéré'], [243.9, 523.8, '0,00'], [242.8, 293.6, '0,00'], [240.8, 76.6, 'dimanche et de jours fériés'], [227.2, 76.5, 'prime participative exemptée'], [211.6, 68.1, '2. autres exemptions'], [211.6, 293.6, '0,00'],
+  [196, 59.5, 'D) rémunérations servant de base à la retenue'], [196, 273.5, '36.300,00'], [180.4, 59.5, 'E) impôt retenu'], [180.4, 273.5, '3.900,00'], [164.8, 59.5, "F) crédit d'impôt pour salariés bonifié"], [164.8, 232.4, 'CIS'], [164.8, 293.6, '0,00'], [149.2, 59.5, "G) crédit d'impôt CO"], [149.2, 147.7, 'salariés bonifié'], [149.2, 228.2, 'CI-CO'], [149.2, 293.6, '0,00'], [147.5, 250.9, '2'], [133.6, 59.5, "H) crédit d'impôt salaire social minimum"], [133.6, 228.2, 'CISSM'], [133.6, 293.6, '0,00'], [118, 59.5, 'I)'], [118, 72.6, "crédit d'impôt monoparental bonifié"], [118, 232.4, 'CIM'], [118, 293.6, '0,00'], [90.7, 17, '1982020212345']];
+
+async function staat(file) {
+  const doc = await PDFDocument.create(); const page = doc.addPage([595.3, 841.9]); const f = await doc.embedFont(StandardFonts.Helvetica);
+  STAAT.forEach(([y, x, s]) => page.drawText(s, { x, y, size: 8, font: f }));
+  fs.writeFileSync(file, await doc.save());
+}
+async function overlay(file) {
+  const doc = await PDFDocument.create(); const page = doc.addPage([595.28, 841.89]); const f = await doc.embedFont(StandardFonts.Helvetica);
+  const T = (y, x, s, size) => page.drawText(s, { x, y, size: size || 5, font: f });
+  const R = (y, xr, s) => page.drawText(s, { x: xr - f.widthOfTextAtSize(s, 5), y, size: 5, font: f });       // rechtsbündig wie im Original
+  T(749.1, 166.8, "Certificat de salaire, de retenue d'impôt et de crédits d'impôt bonifié 2025", 7);
+  '1980010112345'.split('').forEach((c, i) => T(773.5, [347.2, 359.6, 371.4, 383.9, 396.1, 408.6, 419.9, 432.5, 444.8, 457, 469.1, 482.2, 493.7][i], c));
+  [[764.1, 364.3, 'année : 2025'], [733.4, 312.6, 'MUSTER'], [733.4, 448.3, 'Max'], [721.6, 85.4, 'Références KeyPaye'], [711.7, 383, '1, Rue Test'], [708.9, 85.3, 'Code Salarié:'], [708.9, 131, 'TEST-01'], [696.6, 85.3, 'Code Société:'], [696.6, 131, '99'], [692.1, 284.5, 'L-1234'], [692.1, 400.3, 'MUSTERDORF'], [671.4, 191.9, '01/01/2025'], [671.4, 266.9, '31/12/2025'], [670.5, 446.5, '2'],
+    [656.5, 244.4, 'S'], [643.5, 424.6, 'BEISPIEL'], [642.8, 244.2, 'C'], [630, 244.1, 'R'], [628.5, 421, '1 rue Exemple'], [615.8, 376.8, 'L-9990'], [615.8, 438.6, 'BEISPIELSTADT'], [601.5, 418.1, '20200000000'], [560.3, 202.2, 'XXXX | Aj. imp.'], [508.5, 404.8, 'TREUHAND BEISPIEL'], [490.5, 375.5, '05'], [490.5, 426.6, 'Rue Exemple'], [473.4, 376.6, 'L-9990'], [473.3, 442.6, 'Beispielstadt'], [288, 462.5, '220'], [188.3, 179.6, 'XXXX'], [162.4, 441.7, '13/02/2026'], [162, 359.9, 'BEISPIELSTADT']].forEach(([y, x, s]) => T(y, x, s));
+  // Betragsspalte: Brutto, Zuschlag, Zwischensumme | Sozialbeiträge | FD, Überstunden, Nacht/Sonntag, sonstige Befreiung | Bemessungsgrundlage, Steuer, CIS, CI-CO2
+  [[656.5, `72${NB}000,00`], [560.1, `1${NB}500,00`], [546.6, `73${NB}500,00`], [425.5, `8${NB}100,00`], [411.3, '396,00'], [294.9, '300,00'], [266.5, '200,00'], [187.1, '500,00'], [147.6, `64${NB}004,00`], [133.5, `11${NB}000,00`], [119.6, '120,00'], [105.7, '60,00']].forEach(([y, s]) => R(y, 310.5, s));
+  R(526.4, 256.2, `8${NB}100,00`);
+  fs.writeFileSync(file, await doc.save());
+}
+const V160 = { 'A.NOM': 'Muster', 'A.PRENOM': 'Max', 'F.1': '1980010112345', 'A.EMP': 'BEISPIEL S.A.', 'D.DEBPER': '01.01.2025', 'D.FINPER': '31.12.2025', 'A.NAT1': 'S', 'N.REM1': '50 000,00', 'N.REM4': '2 000,00', 'T.TOTREM': '52 000,00', 'N.CASS': '6 000,00', 'N.CASSNONDEDPP': '100,00', 'T.COTDED': '5 900,00', 'N.11': '990,00', 'N.18': '1 200,00', 'N.20': '800,00', 'N.22': '300,00', 'N.23': '1 000,00', 'T.27': '41 810,00', 'N.IMPRET': '6 500,00', 'N.CIS': '120,00', 'N.CIE': '60,00' };
+async function official(blank, file, asFields) {
+  const doc = await PDFDocument.load(fs.readFileSync(blank)); const form = doc.getForm(); const page = doc.getPages()[0]; const f = await doc.embedFont(StandardFonts.Helvetica);
+  for (const [name, val] of Object.entries(V160)) {
+    let tf; try { tf = form.getTextField(name); } catch (e) { throw new Error('Feld fehlt im Vordruck: ' + name); }
+    if (asFields) { try { tf.setText(val); } catch (e) { tf.acroField.setValue(require(path.join(__dirname, '..', 'public', 'vendor', 'pdf-lib.min.js')).PDFString.of(val)); } continue; }
+    const q = tf.acroField.getWidgets()[0].getRectangle(); const r = { x: Math.min(q.x, q.x + q.width), y: Math.min(q.y, q.y + q.height), width: Math.abs(q.width), height: Math.abs(q.height) };   // manche Felder sind „auf dem Kopf“ hinterlegt
+    const num = /^[NT]\./.test(name); const size = 8;
+    if (name === 'F.1') { val.split('').forEach((c, i) => page.drawText(c, { x: r.x + (i + 0.35) * r.width / 13, y: r.y + 3, size, font: f })); continue; }
+    page.drawText(val, { x: num ? r.x + r.width - 3 - f.widthOfTextAtSize(val, size) : r.x + 3, y: r.y + 3.5, size, font: f });
+  }
+  fs.writeFileSync(file, await doc.save({ updateFieldAppearances: false }));
+}
+async function makeCerts(dir) {
+  fs.mkdirSync(dir, { recursive: true }); const p = (n) => path.join(dir, n); const forms = path.join(__dirname, 'fixtures', 'forms');
+  await staat(p('lohn_staat.pdf')); await overlay(p('lohn_overlay.pdf'));
+  await official(path.join(forms, '160f-2025.pdf'), p('lohn_160f_text.pdf'), false); await official(path.join(forms, '160d-2025.pdf'), p('lohn_160d_text.pdf'), false);
+  await official(path.join(forms, '160f-2025.pdf'), p('lohn_160_felder.pdf'), true);
+  return { staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
+}
+module.exports = { makeCerts };
+if (require.main === module) makeCerts(path.join(__dirname, 'out')).then((r) => console.log(r));
