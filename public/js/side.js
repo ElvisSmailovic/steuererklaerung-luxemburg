@@ -57,6 +57,21 @@
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
   const READER = 3;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
+  // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
+  function heal(s) {
+    const docOf = (id) => s.docs.find((d) => d.id === id) || {}; const isSP = (i) => i.type === 'salary' || i.type === 'pension'; const brut = (i) => +E.num(i.data && i.data.brut) || 0;
+    // 1) Beleg wurde schon von einer früheren Version rechnerisch geprüft, die Einträge standen damals aber grundsätzlich auf „prüfen“ → gelten jetzt als erledigt
+    s.docs.forEach((d) => { if (d.verified || d.prev || d.status !== 'fertig' || !/^Gelesen und rechnerisch geprüft/.test(d.summary || '')) return; d.verified = true; s.items.forEach((i) => { if (i.docId === d.id && i.status === 'review' && !i.prevYear) i.status = 'ok'; }); });
+    // 2) Rest einer unvollständigen Lesung: Lohn-/Renteneintrag ohne Brutto, obwohl dieselbe Person einen geprüften Eintrag hat → Arbeitsort übernehmen, Rest entfernen
+    const good = (i) => isSP(i) && !i.prevYear && !i.disabled && brut(i) > 0 && docOf(i.docId).verified;
+    s.items = s.items.filter((j) => {
+      if (!isSP(j) || j.prevYear || j.edited || !j.docId || brut(j) > 0) return true;
+      const g = s.items.find((i) => i !== j && i.type === j.type && i.person === j.person && good(i)); if (!g) return true;
+      if (j.data && j.data.lieu && !g.data.lieu) g.data.lieu = j.data.lieu; return false;
+    });
+    // 3) Derselbe Beleg steht zweimal in der Liste (alt und ohne Ergebnis, neu und geprüft) → den alten Listeneintrag entfernen
+    s.docs = s.docs.filter((d) => d.prev || d.verified || d.status === 'liest …' || s.items.some((i) => i.docId === d.id) || !s.docs.some((o) => o !== d && o.verified && o.name === d.name && (d.size === undefined || o.size === d.size)));
+  }
   function migrate(raw) {
     const s = Object.assign(defaultState(), raw || {}); const d = defaultState();
     for (let v = +s.v || 1; v < SCHEMA; v++) { if (MIGRATIONS[v]) MIGRATIONS[v](s); }
@@ -65,6 +80,7 @@
     ['children', 'items', 'docs'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
     if (!s.settings || typeof s.settings !== 'object') s.settings = d.settings;
     if (!s.wiz || typeof s.wiz !== 'object') s.wiz = d.wiz; if (!s.wiz.ans || typeof s.wiz.ans !== 'object') s.wiz.ans = {}; s.wiz.step = Math.max(0, Math.min(+s.wiz.step || 0, 13));
+    try { heal(s); } catch (e) { /* unerwarteter Stand: nichts anfassen */ }
     // Auslesen, das durch Schließen/Neuladen unterbrochen wurde
     s.docs.forEach((x) => { if (/^(liest|OCR)/.test(x.status || '')) { x.status = 'Fehler'; x.error = 'Das Auslesen wurde unterbrochen – bitte die Datei noch einmal hochladen.'; } });
     return s;
@@ -935,7 +951,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       list = rest; if (!list.length) return;
     }
     // höchstens 2 parallel
-    const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); const same = redo ? null : S.docs.find((d) => !d.prev && d.name === f.name && (d.size === undefined || d.size === f.size) && !/^(liest|OCR)/.test(d.status || '')); await processFile(f, redo && list.length === 1 ? redo : same ? same.id : null, same ? { step: st.k } : null); } };
+    const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); const sameAll = redo ? [] : S.docs.filter((d) => !d.prev && d.name === f.name && (d.size === undefined || d.size === f.size) && !/^(liest|OCR)/.test(d.status || '')); const same = sameAll[0] || null; sameAll.slice(1).forEach((d) => { detachItems(d.id); Files.del(d.id); S.docs = S.docs.filter((x) => x !== d); }); await processFile(f, redo && list.length === 1 ? redo : same ? same.id : null, same ? { step: st.k } : null); } };
     await Promise.all([run(), run()]);
   }
   // ---------- Vorjahreserklärung ----------
