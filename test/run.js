@@ -377,6 +377,16 @@ async function server(version) {
   { const yes = await c.$('[data-ans="yes"]'); if (yes) { await yes.click(); await c.waitForTimeout(300); } }
   await drop(certs.raten, () => APP.state().items.some((x) => x.type === 'consumerLoan'));
   { const h = await c.evaluate(() => { const it = APP.state().items.find((x) => x.type === 'consumerLoan'); return [it.status, it.data.interets, it.data.dette, APP.compute().out.AB.cases['N.1403']]; }); ok(JSON.stringify(h) === '["ok",187.87,3091.87,3091.87]', '27 Ratenkredit: Restschuld am 31.12.2025 aus Vertragsdaten berechnet (34 von 48 Raten), Probe über die Zinsen 2025', h); }
+  // 28) Kinderbetreuung: Rechnungen Chèque-Service Accueil – nur der Elternanteil zählt, je Monat höchstens 450 €, Rechnungen werden gesammelt, nichts doppelt
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
+  await c.evaluate(() => { const x = APP.state(); x.children = [{ prenom: 'Lea', nom: 'Muster', naissance: '2016-01-01', household: true, attributaire: 'A' }, { prenom: 'Tim', nom: 'Muster', naissance: '2019-02-02', household: true, attributaire: 'A' }]; APP.setState(x); const i = WIZ.steps().findIndex((y) => y.k === 'kids'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { const yes = await c.$('[data-ans="yes"]'); if (yes) { await yes.click(); await c.waitForTimeout(300); } }
+  await drop(certs.csa, () => APP.state().items.some((x) => x.type === 'childcare'));
+  const k28 = () => c.evaluate(() => { const s = APP.state(); const r = APP.compute().out.AB; const its = s.items.filter((x) => x.type === 'childcare'); const ln = r.lines.find((l) => /Kinderbetreuung/.test(l.label)); return { n: its.length, f: its[0] && its[0].data.factures.length, st: its[0] && its[0].status, cases: ['N.1718', 'N.1720', 'N.1722'].map((k) => r.cases[k]), abz: ln ? ln.amount : null }; });
+  let h28 = await k28();
+  ok(JSON.stringify(h28) === JSON.stringify({ n: 1, f: 3, st: 'ok', cases: [317.5, 2, 635], abz: -550 }), '28a Rechnungen Chèque-Service: Elternanteil je Rechnung (Probe gegen „Montant à régler“), ein Eintrag für alle Rechnungen, 2 Monate; Pauschale je Monat höchstens 450 € (März 535 € → 450 €)', h28);
+  await drop(certs.csa, () => true); h28 = await k28();
+  ok(h28.n === 1 && h28.f === 3 && h28.cases[2] === 635, '28b Dieselben Rechnungen noch einmal hochgeladen: nichts doppelt', h28);
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------

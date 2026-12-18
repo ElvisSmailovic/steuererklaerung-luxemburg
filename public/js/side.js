@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 12;
+  const READER = 13;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -497,7 +497,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
   const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
-  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src', 'alt'], prevoyance: ['no', 'src', 'alt'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
+  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src', 'alt'], prevoyance: ['no', 'src', 'alt'], childcare: ['factures'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
   const adrKey = (d) => nrm([d && d.adresse, d && d.cp].filter(Boolean).join(' '));
   function findRental(match) {
     const rs = S.items.filter((i) => i.type === 'rental' && !i.disabled); match = match || {};
@@ -523,6 +523,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function detachItems(docId) {
     // Ergänzungen an einem Mietobjekt zurücknehmen: vorherige Werte wiederherstellen
     S.items.forEach((it) => { const pv = it.patches && it.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete it.data[k]; else it.data[k] = pv[k]; if (it.tplYear && YEARLY.includes(k) && pv[k] !== null && !(it.stale || []).includes(k)) (it.stale = it.stale || []).push(k); }); delete it.patches[docId]; if (it.tplYear && hardStale(it).length) { it.prevYear = it.tplYear; it.status = 'review'; } });
+    S.items.forEach((it) => { if (it.type !== 'childcare' || !it.data || !Array.isArray(it.data.factures) || !it.data.factures.some((f) => f.doc === docId)) return; it.data.factures = it.data.factures.filter((f) => f.doc !== docId); csaTotals(it.data); if (it.data.factures.length && it.docId === docId) it.docId = it.data.factures[0].doc; });
+    S.items = S.items.filter((it) => { if (it.type === 'childcare' && it.data && Array.isArray(it.data.factures) && !it.data.factures.length) return false; return true; });
     S.items = S.items.filter((it) => {
       if (it.docId !== docId) return true;
       const t = it.tpl || legacyTpl(it); if (!t) return false;
@@ -594,7 +596,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (c) return certToResult(c, r.text || '');
       { const dl = readDividendList(r.text || ''); if (dl) return dl; }
       const pw = readPagewise(String(r.text || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())); if (pw) return pw;
-      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx);
+      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx) || readCsaInvoice(tx);
     } catch (e) { return null; }
   }
   // ---------- Zinsbescheinigung der Bank („Certificat … pour l'Administration des contributions directes“) ----------
@@ -812,7 +814,25 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const items = (ok ? rows : [{ name: 'Versicherungen laut Bescheinigung', no: '', prime: total }]).map((r) => ({ type: 'insurance', person, shareA: person === 'AB' ? 50 : undefined, data: Object.assign({ compagnie: comp || 'Versicherer', risque: r.name + (r.no ? ' · Vertrag ' + r.no : ''), prime: r.prime }, contractKey(r.no) ? { no: contractKey(r.no) } : {}), confidence: ok ? 0.97 : 0.6 }));
     return { docType: 'Prämienbescheinigung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} ${rows.length === 1 ? 'Vertrag' : 'Verträge'}, Prämien ${year} ${eur2(total)}${ok ? ' (Summe der Zeilen = Summenzeile)' : ''}. Abziehbar als Versicherungsprämien (Vordruck 100 Seite 14) bis zum Höchstbetrag.`, household: {}, items, warnings: ok ? [] : ['Die Zeilen ergeben nicht die Summenzeile – eingetragen ist die Summe; bitte vergleichen.'], _verified: ok };
   }
-  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readPremiumNotice(t) || readInsurance(t)); }
+  // ---------- Rechnung Chèque-Service Accueil (Maison relais / Crèche, über die Gemeinde): je Kind und Abrechnungszeitraum ----------
+  // Abziehbar ist nur, was die Eltern zahlen (Rundschreiben L.I.R. 127/1bis: Erstattungen Dritter abziehen – der Anteil des Staates zählt nicht). Probe: Elternanteile der Zeilen = „Montant à régler“, Staatsanteile = „Participation totale de l'État“.
+  function readCsaInvoice(text) {
+    const t = String(text || ''); if (!/ch[èe]que.?service accueil|chèque.service/i.test(t) || !/montant [àa] r[ée]gler|participation totale des parents/i.test(t)) return null;
+    const flat = t.replace(/\s+/g, ' '); const A = '(' + AMT2.source + ')'; const grab = (re) => { const m = flat.match(re); return m ? num2(m[1]) : null; };
+    const total = grab(new RegExp('montant [àa] r[ée]gler\\s*:?\\s*' + A, 'i')) ?? grab(new RegExp('participation totale des parents\\s*:?\\s*' + A, 'i')); if (total == null) return null;
+    const etat = grab(new RegExp("participation totale de l.?\\s?[ée]tat\\s*:?\\s*" + A, 'i'));
+    let par = 0, st = 0, rows = 0; t.split(/\n/).forEach((l) => { if (!/heures|repas/i.test(l) || /total|montant/i.test(l)) return; const m = l.match(new RegExp(AMT2.source + '(?=\\s*€)', 'g')); if (!m || m.length < 2) return; const v = m.map(num2); par += v[v.length - 2]; st += v[v.length - 1]; rows++; });
+    par = Math.round(par * 100) / 100; st = Math.round(st * 100) / 100; const ok = rows > 0 && Math.abs(par - total) < 0.011 && (etat == null || Math.abs(st - etat) < 0.011);
+    const kid = flat.match(/enfant\s*:?\s*([A-Za-zÀ-ÿ' -]{3,40}?)\s*\((\d{13})\)/i); const per = flat.match(/du\s*(\d{2})\/(\d{2})\/(\d{4})\s*au\s*(\d{2})\/(\d{2})\/(\d{4})/i); const no = (flat.match(/n[°o]\s*facture\s*:?\s*([\d.\/-]{4,20})/i) || [])[1] || '';
+    const sea = ((flat.match(/\b(SEA [A-Za-zÀ-ÿ' -]{2,40}?)\s*\(/) || flat.match(/\b(maison relais [A-Za-zÀ-ÿ' -]{2,30}|cr[èe]che [A-Za-zÀ-ÿ' -]{2,30})/i) || [])[1] || '').trim();
+    const du = per ? `${per[3]}-${per[2]}-${per[1]}` : '', au = per ? `${per[6]}-${per[5]}-${per[4]}` : ''; const year = per ? +per[3] : 2025;
+    const f = { no, enfant: kid ? kid[1].trim() : '', du, au, mois: du.slice(0, 7), parents: total, etat: etat ?? (ok ? st : null), sea };
+    return { docType: 'Rechnung Chèque-Service Accueil' + (sea ? ' · ' + sea : ''), issuer: sea, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen (bitte vergleichen)'}: ${f.enfant || 'Kind'}, ${per ? per[1] + '.' + per[2] + '.–' + per[4] + '.' + per[5] + '.' + per[6] : 'Zeitraum ?'}, von euch bezahlt ${eur2(total)}${etat != null ? ' (Anteil des Staates ' + eur2(etat) + ' zählt nicht)' : ''}.`, household: {}, items: [{ type: 'childcare', person: 'A', data: { prestataire: sea || 'Maison relais / Crèche', factures: [f] }, confidence: ok ? 0.95 : 0.6 }], warnings: ok ? [] : ['Die Zeilen der Rechnung ergeben nicht den Betrag „Montant à régler“ – bitte vergleichen.'], _verified: ok && !!per };
+  }
+  // Rechnungen sammeln: ein Eintrag Kinderbetreuung für den Haushalt, jede Rechnung einmal (gleiche Rechnungsnummer = ersetzt)
+  function csaTotals(d) { const fs = d.factures || []; const sum = Math.round(fs.reduce((a, f) => a + (+f.parents || 0), 0) * 100) / 100; const months = new Set(fs.map((f) => f.mois).filter(Boolean)); d.annuel = sum; d.mois = months.size || 1; d.mensuel = Math.round(sum / d.mois * 100) / 100; d.prestataire = Array.from(new Set(fs.map((f) => f.sea).filter(Boolean))).join(' / ') || d.prestataire || 'Maison relais / Crèche'; }
+  function mergeCsa(host, list, docId, okAll) { const d = host.data; d.factures = (d.factures || []).filter((f) => !list.some((g) => (g.no && g.no === f.no) || (!g.no && g.enfant === f.enfant && g.du === f.du))); list.forEach((g) => d.factures.push(Object.assign({ doc: docId }, g))); d.factures.sort((a, b) => String(a.du).localeCompare(String(b.du)) || String(a.enfant).localeCompare(String(b.enfant))); csaTotals(d); host.y2025 = true; if (!okAll) host.status = 'review'; }
+  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readPremiumNotice(t) || readInsurance(t) || readCsaInvoice(t)); }
   function readPagewise(pages) {
     if (!pages || pages.length < 2) return null; const hits = [], miss = [];
     pages.forEach((t, i) => { let r = null; try { r = readOnePage(t || ''); } catch (e) { r = null; } if (r) hits.push({ p: i + 1, r }); else if (String(t || '').replace(/\s/g, '').length > 40) miss.push(i + 1); });
@@ -907,6 +927,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       }
       if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data))) return;
       if (x.type === 'rental' && prev) { x._tplYear = res.year || 'Vorjahr'; x._stale = YEARLY.filter((k) => data[k] !== undefined); }
+      if (x.type === 'childcare' && Array.isArray(data.factures) && !prev) { let host = S.items.find((i) => i.type === 'childcare' && !i.disabled && Array.isArray(i.data && i.data.factures)); if (!host) { host = { id: uid(), type: 'childcare', person: 'A', data: { prestataire: data.prestataire, factures: [] }, docId: doc.id, status: sx, r: READER, y2025: true }; S.items.push(host); } mergeCsa(host, data.factures, doc.id, sx === 'ok'); return; }
       if (x.type === 'rental' && prev) vefaRule({ type: 'rental', data });
       S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : sx, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
@@ -1088,7 +1109,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { const dl = readDividendList(text); if (dl) return dl; }
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
-    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text); if (j) return j; }
+    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text) || readCsaInvoice(text); if (j) return j; }
     { const h = heuristic(text, hint, file.name); if (h) h._heur = true; return h; }
   }
   // ---------- Text anzeigen & zuweisen ----------
@@ -1593,6 +1614,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!(hh.adresse && hh.adresse.cp && hh.adresse.localite)) add(open, 'hh', 'Anschrift (Postleitzahl und Ort) fehlt.');
     S.items.filter((i) => i.type === 'consumerLoan' && !i.disabled && i.data && !(E.num(i.data.dette) > 0) && i.data.dette !== 0).forEach((i) => add(assume, 'ins', `Kredit ${i.data.creancier || ''}: Die Restschuld am 31.12.2025 steht nicht auf der Bescheinigung – Feld „Höhe der Schuld“ bleibt leer. Steht sie auf dem Kontoauszug oder Tilgungsplan, beim Eintrag nachtragen.`));
     S.items.filter((i) => i.type === 'volontaire' && !i.disabled && !isRef(i) && i.status === 'review').forEach((i) => add(open, 'vors', `Feld 1501 „Freiwillige Sozialbeiträge“ ${eur2(E.num(i.data && i.data.montant))} aus dem Vorjahr: nur für die gesetzliche Sozialversicherung (CNS, Pensionskasse) – war es die private Krankenversicherung, Eintrag löschen (sie steht schon auf Seite 14).`));
+    S.items.filter((i) => i.type === 'childcare' && !i.disabled && i.data && Array.isArray(i.data.factures) && i.data.factures.length).forEach((i) => { const ms = Array.from(new Set(i.data.factures.map((f) => f.mois))).sort(); const nm = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']; const lab = ms.map((m) => nm[+m.slice(5, 7) - 1] || m).join(', ');
+      add(assume, 'kids', `Kinderbetreuung: Rechnungen liegen für ${ms.length} ${ms.length === 1 ? 'Monat' : 'Monate'} vor (${lab}) – zusammen ${eur2(E.num(i.data.annuel))}, die ihr selbst bezahlt habt. Der Anteil des Staates (Chèque-Service) zählt nicht. ${ms.length < 12 ? 'Für die übrigen Monate 2025 die Rechnungen hochladen – abziehbar sind bis zu 450 € je Monat, nur für belegte Monate.' : ''}`); });
     { const av = S.items.filter((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !i.disabled && i.data && i.data.src === 'avis');
       if (av.length) { const who = Array.from(new Set(av.map((i) => nameOf(i.person)))).join(' und '); const pv = av.filter((i) => i.type === 'prevoyance');
         add(assume, av.some((i) => i.type === 'insurance') ? 'ins' : 'vors', `${av.length} ${av.length === 1 ? 'Vertrag' : 'Verträge'} von ${who} ${av.length === 1 ? 'stammt' : 'stammen'} aus Prämienrechnungen, nicht aus einer Steuerbescheinigung. Die Vertragsart steht dort nicht${pv.length ? ': Verträge mit lebenslanger Laufzeit sind als Altersvorsorge (Art. 111bis) angesetzt, die übrigen als Versicherungsprämien' : ''}. Für die Abgabe die Steuerbescheinigung des Versicherers für ${who} besorgen und hereinziehen – sie ersetzt diese Einträge.`); } }

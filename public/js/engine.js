@@ -392,9 +392,13 @@
     let abat = 0;
     // Kinderbetreuung / Haushaltshilfe: Pauschale
     let garde = 0, gardeReal = 0, gardeMonths = 0;
-    byType('childcare').forEach((it) => { const d = it.data || {}; const a = num(d.annuel) || num(d.mensuel) * num(d.mois || 12); gardeReal += a; gardeMonths = Math.max(gardeMonths, num(d.mois || 12)); });
+    /* Rechnungen je Monat (Chèque-Service): Pauschale höchstens 450 € je Monat und nie mehr als die in diesem Monat selbst bezahlten Kosten (Rundschreiben L.I.R. 127/1bis) */
+    const perMonth = {}; let gardeCap = 0;
+    byType('childcare').forEach((it) => { const d = it.data || {}; if (Array.isArray(d.factures) && d.factures.length) { d.factures.forEach((f) => { const m = f.mois || 'x'; perMonth[m] = (perMonth[m] || 0) + num(f.parents); gardeReal += num(f.parents); }); return; } const a = num(d.annuel) || num(d.mensuel) * num(d.mois || 12); gardeReal += a; gardeMonths = Math.max(gardeMonths, num(d.mois || 12)); gardeCap += Math.min(a, P.gardeMois * num(d.mois || 12)); });
+    { const ms = Object.keys(perMonth); if (ms.length) { gardeMonths = Math.max(gardeMonths, ms.length); ms.forEach((m) => { gardeCap += Math.min(perMonth[m], P.gardeMois); }); } }
+    gardeReal = r2(gardeReal);
     if (gardeReal) {
-      garde = Math.min(gardeReal, P.garde, P.gardeMois * gardeMonths);
+      garde = Math.min(gardeReal, P.garde, gardeCap);
       const it0 = byType('childcare')[0]; const d0 = it0.data || {};
       set('C.1715', true); set('A.1716', d0.prestataire || 'Maison relais / Crèche'); set('N.1718', r2(gardeReal / Math.max(1, gardeMonths))); set('N.1720', gardeMonths); set('N.1722', gardeReal);
       abat += garde; L('CE', `Kinderbetreuung/Haushaltshilfe: Kosten ${gardeReal.toFixed(2)} € → Pauschale (max. 450 €/Monat, 5.400 €/Jahr)`, -garde, 'Feld 1715–1723; nur Kinder < 14 J. am 1.1.2025');
