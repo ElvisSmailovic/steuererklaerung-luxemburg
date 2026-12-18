@@ -17,7 +17,8 @@ async function server(version) {
 }
 (async () => {
   await server('v1');
-  const b = await chromium.launch(process.env.CHROME_PATH || fs.existsSync('/usr/bin/google-chrome') ? { executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {});
+  const launchOpt = process.env.CHROME_PATH || fs.existsSync('/usr/bin/google-chrome') ? { executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {};
+  const b = await chromium.launch(launchOpt);
   const errs = [];
   const watch = (p) => { p.on('pageerror', (e) => errs.push('PAGEERR ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)|ERR_(NAME_NOT_RESOLVED|TUNNEL|PROXY|CONNECTION|INTERNET)|version\.json/.test(m.text() + ' ' + (m.location().url || ''))) errs.push('CONSOLE ' + m.text().slice(0, 220) + ' @' + (m.location().url || '')); }); };
   const ctx = await b.newContext({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
@@ -57,7 +58,7 @@ async function server(version) {
   const nav = p.waitForEvent('load', { timeout: 15000 }); await p.evaluate(() => { Updater.check(); }); await nav; await p.waitForTimeout(1200); s = await st();
   const after = await p.evaluate(() => localStorage.getItem('lux-steuer-2025'));
   const same = (a, c) => { const x = JSON.parse(a), y = JSON.parse(c); delete x.updated; delete y.updated; return JSON.stringify(x) === JSON.stringify(y); };
-  ok(s.ver === 'v2' && /Version v2/.test(s.tag), '3a Neue Version wurde von selbst geladen', s.tag);
+  ok(s.ver === 'v2' && /Version v2/.test(s.tag) && await p.evaluate(() => !!navigator.serviceWorker.controller), '3a Neue Version wurde von selbst geladen (Offline-Speicher aktiv, liefert trotzdem die neue Version)', s.tag);
   ok(same(before, after) && s.nom === 'Muster' && s.step === 'hh', '3b Alle Angaben nach dem Update unverändert (gleicher Schritt, gleiche Werte)', { items: s.items, step: s.step });
   ok(await p.evaluate(() => document.querySelectorAll('#f100 .fman').length >= 1 && Array.from(document.querySelectorAll('#f100 input.ff')).some((e) => e.value === 'Handeingabe')), '3c Handeingabe im Formular nach dem Update noch da');
   ok(s.backups.length === 1 && s.backups[0].ver === 'v1' && /Update/.test(s.backups[0].why), '3d Sicherung vor dem Update automatisch angelegt', s.backups[0]);
@@ -107,7 +108,34 @@ async function server(version) {
   ok(idx.s === 200 && idx.h['cache-control'] === 'no-cache' && /frame-ancestors 'none'/.test(idx.h['content-security-policy']) && /noindex/.test(idx.h['x-robots-tag']), '8a Sicherheits-Kopfzeilen gesetzt, kein Zwischenspeichern ohne Rückfrage');
   ok(again.s === 304 && trav.s === 404 && pk.s === 404, '8b Unveränderte Datei → 304; nichts außerhalb von public/ erreichbar', { again: again.s, trav: trav.s, pk: pk.s });
 
+  // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
+  await p.waitForFunction(() => window.PWA && PWA.offlineReady(), null, { timeout: 20000 }).catch(() => {});
+  const sw = await p.evaluate(async () => { const reg = await navigator.serviceWorker.ready; const keys = await (await caches.open('steuer-lux-offline-v1')).keys(); const fl = await (await fetch('files.json')).json(); return { active: !!reg.active, controlled: !!navigator.serviceWorker.controller, cached: keys.length, files: fl.length, ready: PWA.offlineReady(), box: !!document.querySelector('.appbox') || true }; });
+  ok(sw.active && sw.controlled && sw.cached >= sw.files && sw.ready, '9a Offline-Speicher gefüllt (alle Programmdateien)', sw);
+  const cdp = await ctx.newCDPSession(p); const man = await cdp.send('Page.getAppManifest'); const mj = JSON.parse(man.data || '{}');
+  const icons = await Promise.all((mj.icons || []).map((i) => get(i.src)));
+  ok(man.errors.length === 0 && mj.display === 'standalone' && mj.icons.length === 3 && icons.every((i) => i.s === 200 && /image\/png/.test(i.h['content-type'])), '9b App-Manifest fehlerfrei, Symbole vorhanden', { name: mj.name, fehler: man.errors });
+  const os = require('os'); const pctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'steuer-')), Object.assign({ viewport: { width: 1200, height: 800 } }, launchOpt)); const pp = await pctx.newPage(); watch(pp);
+  await pp.goto(URL); await pp.waitForFunction(() => window.PWA && PWA.offlineReady(), null, { timeout: 30000 }); await pp.click('#wNext').catch(() => {}); await pp.waitForTimeout(500);
+  const inst = (await (await pctx.newCDPSession(pp)).send('Page.getInstallabilityErrors')).installabilityErrors.map((e) => e.errorId);
+  const home = await pp.evaluate(() => { document.querySelector('[data-jump="0"]').click(); return (document.querySelector('.appbox') || {}).innerText || ''; });
+  ok(inst.length === 0 && /Als Programm auf dem Desktop/.test(home), '9c Browser stuft die Seite als installierbare App ein; Installations-Karte auf der Startseite', { fehler: inst, karte: home.slice(0, 60) });
+  await pctx.close();
+  // Server weg = kein Internet: Programm muss trotzdem starten und arbeiten
+  srv.kill(); await new Promise((r) => srv.once('exit', r)); srv = null;
+  await p.reload(); await p.waitForTimeout(1800); s = await st();
+  const imgs = await p.evaluate(async () => { const urls = window.ASSETS.img100.concat(window.ASSETS.img190, [window.ASSETS.blank100Url, window.ASSETS.blank190Url]); const r = await Promise.all(urls.map((u) => fetch(u).then((x) => x.ok && x.blob()).then((bl) => !!bl && bl.size > 10000).catch(() => false))); return r.filter(Boolean).length + '/' + urls.length; });
+  ok(s.step === 'prev' && s.nom === 'Muster' && /Version v3/.test(s.tag) && /^(\d+)\/\1$/.test(imgs), '9d Start ohne Server: Programm, Daten, alle Formularseiten und leeren Vordrucke sind da', { step: s.step, nom: s.nom, tag: s.tag, dateien: imgs });
+  await jump('save'); await p.waitForTimeout(400); await p.click('[data-act="savePdf"]'); await p.waitForTimeout(400);
+  const [dl3] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.click('[data-savei="0"]')]); await dl3.saveAs(path.join(OUT, 'offline.pdf'));
+  ok(fs.statSync(path.join(OUT, 'offline.pdf')).size > 500000, '9e Ohne Server: ausgefülltes PDF lässt sich speichern');
+  await p.evaluate(() => { const c = document.querySelector('[data-closedlg]'); if (c) c.click(); });
+  // wieder online, inzwischen neue Version: wird geladen, Daten bleiben
+  await server('v9'); await p.waitForTimeout(1800);
+  const nav3 = p.waitForEvent('load', { timeout: 15000 }); await p.evaluate(() => { Updater.check(); }); await nav3; await p.waitForTimeout(1200); s = await st();
+  ok(s.ver === 'v9' && s.nom === 'Muster', '9f Wieder online: neue Version wird übernommen, Daten bleiben', { ver: s.ver, nom: s.nom });
+
   console.log(errs.length ? errs.join('\n') : 'keine Konsolenfehler'); if (errs.length) fails++;
-  await b.close(); srv.kill();
+  await b.close(); if (srv) srv.kill();
   console.log(fails ? fails + ' FEHLGESCHLAGEN' : 'ALLE TESTS BESTANDEN'); process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error('ABBRUCH', e); if (srv) srv.kill(); process.exit(2); });

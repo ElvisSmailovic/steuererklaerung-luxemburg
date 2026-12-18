@@ -7,10 +7,10 @@ rd = lambda p, m='r': open(os.path.join(R, p), m, **({} if 'b' in m else {'encod
 b64 = lambda p: base64.b64encode(rd(p, 'rb')).decode()
 html = rd('index.html')
 html = html.replace('<link rel="stylesheet" href="css/app.css">', '<style>\n' + rd('css/app.css') + '</style>')
-html = re.sub(r'<link rel="icon"[^>]*>\n?', '', html)
+html = re.sub(r'<link rel="(icon|manifest)"[^>]*>\n?', '', html)
 def script(m):
     src = m.group(1)
-    if src in ('version.js', 'js/update.js'): return ''          # Updates/Versionen gibt es nur online
+    if src in ('version.js', 'js/update.js', 'js/pwa.js'): return ''   # Updates, Versionen und App-Installation gibt es nur online
     js = rd(src)
     if src == 'assets/forms-def.js':
         A = json.loads(js[js.index('window.ASSETS=') + 14:].rstrip().rstrip(';'))

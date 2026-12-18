@@ -254,3 +254,4 @@ body.dragging::after{content:attr(data-droplabel);position:fixed;inset:10px;z-in
 #updBar button{flex:none;border:0;border-radius:7px;padding:6px 12px;font:600 13.5px var(--body);background:var(--accent);color:#fff;cursor:pointer}
 #updToast{background:var(--good);color:#fff}
 @media print{ #updBar,#updToast{display:none!important} }
+.appbox{border-left:5px solid var(--accent)} .appbox p{margin:6px 0} .appbox .btnrow{margin:8px 0 4px;align-items:center}

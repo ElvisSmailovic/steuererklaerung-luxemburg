@@ -622,7 +622,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         <ol class="howto"><li><b>Unterlagen hochladen</b> oder Beträge eintippen</li><li><b>Prüfen</b>: gelb markierte Werte mit dem Beleg vergleichen</li><li><b>Weiter</b> zum nächsten Schritt – Fragen mit „Nein“ beantworten überspringt, was dich nicht betrifft</li><li>Am Ende: <b>ausgefülltes PDF speichern</b>, unterschreiben, über MyGuichet.lu abgeben (Frist 31.12.2026)</li></ol>
         <div class="need"><b>Am besten vorher bereitlegen</b><ul><li>Steuererklärung 2024 (PDF aus MyGuichet.lu)</li><li>Lohnbescheinigungen 2025</li><li>Zins- und Versicherungsbescheinigungen 2025</li><li>Abrechnungen Mietobjekt, Broker, Kinderbetreuung</li></ul></div>
         <p class="hint">${aiMode() === 'offline' ? 'Hinweis: Ohne KI-Schlüssel liest die Datei digitale PDFs per Textsuche und Fotos per Texterkennung. Zuverlässiger geht es mit einem Anthropic-API-Schlüssel unter ⚙ Einstellungen.' : 'Claude liest deine Dokumente aus.'} Deine Daten bleiben in diesem Browser gespeichert.${window.Updater ? ' Programm-Updates kommen von selbst – deine Angaben bleiben dabei erhalten.' : ''}</p>
-        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>${ownDocs()}`;
+        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>${appBox()}${ownDocs()}`;
       return h + `</section>` + navFooter(st);
     }
     if (st.opt && !S.wiz.ans[st.k] && !stepItems(st).length && !(st.k === 'prev' && S.docs.some((d) => d.prev))) {
@@ -666,6 +666,15 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (st.k === 'rent' && its.length) h += '<p class="hint">Rechts oben findest du für jedes Mietobjekt einen eigenen Reiter „Anlage 190/210“.</p>';
     return h + `</section>` + navFooter(st);
   }
+  function appBox() {
+    const P = window.PWA; if (!P || !P.supported()) return '';
+    const off = P.offlineReady() ? '<span class="pill good">Startet auch ohne Internet</span>' : '<span class="pill">Offline-Start wird vorbereitet …</span>';
+    if (P.standalone()) return `<div class="need appbox"><b>✓ Läuft als Programm</b><p>Updates kommen von selbst über das Internet, deine Angaben bleiben auf diesem Gerät. ${off}</p></div>`;
+    if (P.installed()) return `<div class="need appbox"><b>✓ Installiert</b><p>Du findest „Steuererklärung 2025“ jetzt auf dem Desktop und im Startmenü. Dieses Browserfenster kannst du schließen. ${off}</p></div>`;
+    return `<div class="need appbox"><b>Als Programm auf dem Desktop</b><p>Eigenes Fenster, Symbol auf dem Desktop und im Startmenü, startet auch ohne Internet. Updates und deine Angaben bleiben dieselben wie hier.</p>
+      <div class="btnrow">${P.canInstall() ? '<button class="btn primary" id="pwaInstall">Jetzt als Programm installieren</button>' : ''}${off}</div>
+      <p class="hint">${P.canInstall() ? 'Oder' : 'So geht’s'} in Edge oder Chrome: rechts in der Adressleiste auf das Symbol „App installieren“ klicken – oder Menü (⋯) → Apps → „Diese Website als App installieren“.</p></div>`;
+  }
   function dataBox() {
     const U = window.Updater; const fmt = (t) => { try { return new Date(t).toLocaleString('de-LU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return t || ''; } };
     const bs = U ? U.backups() : [];
@@ -678,7 +687,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function vSettings(r) {
     let key = '', model = 'claude-sonnet-5-5'; try { key = localStorage.getItem('lux-steuer-apikey') || ''; model = localStorage.getItem('lux-steuer-model') || model; } catch (e) { /* */ }
     const kiBox = CAP.native ? '<div class="card"><h3>KI</h3><p>Claude ist in dieser Ansicht direkt verfügbar – kein Schlüssel nötig.</p></div>' : `<div class="card"><h3>KI zum Auslesen (optional)</h3><p class="hint">Mit einem Anthropic-API-Schlüssel (console.anthropic.com → API Keys) liest Claude PDFs und Fotos zuverlässig aus. Der Schlüssel bleibt nur in diesem Browser gespeichert; Dokumente gehen direkt an die Anthropic-API. Ohne Schlüssel arbeitet die Datei mit Textsuche und OCR.</p><div class="grid"><label class="fld"><span>API-Schlüssel</span><input id="apiKey" type="password" value="${esc(key)}" placeholder="sk-ant-…" autocomplete="off"></label><label class="fld"><span>Modell</span><select id="apiModel">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (empfohlen)'], ['claude-opus-5-5', 'Claude Opus 5.5 (genauer)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (schnell)']].map(([k, l]) => `<option value="${k}" ${model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="btnrow"><button class="btn primary" id="saveKey">Speichern</button><button class="btn" id="testKey">Verbindung testen</button><span id="keyTest" class="hint"></span></div></div>`;
-    return `<section><div class="btnrow"><button class="btn" id="closeSettings">← Zurück zum Assistenten</button></div><h1>Einstellungen</h1></section>${dataBox()}${kiBox}${vRegeln(r)}`;
+    return `<section><div class="btnrow"><button class="btn" id="closeSettings">← Zurück zum Assistenten</button></div><h1>Einstellungen</h1></section>${appBox()}${dataBox()}${kiBox}${vRegeln(r)}`;
   }
 
   // ---------- Ereignisse ----------
@@ -725,6 +734,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'closeAssign': UI.assign = null; render(); break;
       case 'doAssign': doAssign(); break;
       case 'flashClose': UI.flash = null; render(); break;
+      case 'pwaInstall': if (window.PWA) window.PWA.install(); break;
       case 'checkUpdate': if (window.Updater) { const m = $('#updMsg'); if (m) m.textContent = 'prüfe …'; window.Updater.check(true).then((neu) => { const m2 = $('#updMsg'); if (m2 && !neu) m2.textContent = 'Du hast die aktuelle Version.'; }); } break;
       case 'openSettings': UI.settings = true; render(); break;
       case 'closeSettings': UI.settings = false; render(); break;

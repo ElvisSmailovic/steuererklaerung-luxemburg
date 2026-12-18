@@ -20,6 +20,14 @@ ob die Railway-App Zugriff auf dieses Repository hat. Von Hand auslösen: in Rai
 Die eingegebenen Daten bleiben dabei erhalten. Vor dem ersten Start jeder neuen Version legt das Programm
 automatisch eine Sicherung an (⚙ Einstellungen → „Deine Daten“ → Wiederherstellen).
 
+## Als Programm auf dem Desktop
+
+Die Seite ist eine installierbare App: in Edge oder Chrome öffnen → auf der Startseite „Jetzt als Programm installieren“
+(oder in der Adressleiste das Symbol „App installieren“). Danach gibt es ein Symbol auf dem Desktop und im Startmenü,
+das Programm läuft im eigenen Fenster und startet auch ohne Internet (Offline-Speicher über `public/sw.js`).
+Solange der Server erreichbar ist, kommt jede Datei von dort – das installierte Programm bekommt Updates also genauso
+von selbst wie der Browser-Tab. Die Angaben sind dieselben wie in dem Browser, mit dem installiert wurde.
+
 ## Wo die Daten liegen
 
 - Alle Angaben liegen **im Browser des Nutzers** (localStorage, Schlüssel `lux-steuer-2025`) – nicht auf dem Server
@@ -48,6 +56,7 @@ automatisch eine Sicherung an (⚙ Einstellungen → „Deine Daten“ → Wiede
 | `public/js/form.js`, `public/js/main.js` | Formular-Nachbau rechts, PDF speichern/öffnen/drucken |
 | `public/js/pdffill.js` | Schreibt die Werte in das offizielle PDF |
 | `public/js/update.js` | Versionsprüfung, automatisches Aktualisieren, Sicherungen |
+| `public/js/pwa.js`, `public/sw.js`, `public/manifest.webmanifest`, `public/icons/` | Installation als Desktop-Programm, Offline-Start |
 | `public/assets/` | Offizielle leere Vordrucke 2025 (ACD), Seitenbilder, Felddefinitionen (`forms-def.js`, erzeugt mit `tools/prep.py`) |
 | `public/vendor/` | pdf-lib 1.17.1, pdf.js 3.11.174 |
 | `test/run.js` | Regressionstest im Browser (Ablauf, Update ohne Datenverlust, Sicherungen, Server) |
