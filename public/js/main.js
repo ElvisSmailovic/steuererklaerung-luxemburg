@@ -90,10 +90,12 @@
   const b64bytes = (b64) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
   let blank100 = null, blank190 = null;
   async function loadBlank(k) { if (A[k]) return b64bytes(A[k]); const r = await fetch(A[k + 'Url'], { cache: 'no-cache' }); if (!r.ok) throw new Error('Leerer Vordruck konnte nicht geladen werden (' + r.status + ').'); return new Uint8Array(await r.arrayBuffer()); }
-  async function blankBytes(kind) { if (kind === '100') { blank100 = blank100 || await loadBlank('blank100'); return blank100; } blank190 = blank190 || await loadBlank('blank190'); return blank190; }
+  let blank180 = null;
+  async function blankBytes(kind) { if (kind === '180') { if (!blank180) { const r = await fetch('assets/180f-2025.pdf', { cache: 'no-cache' }); if (!r.ok) throw new Error('Leere Anlage 180 konnte nicht geladen werden (' + r.status + ').'); blank180 = new Uint8Array(await r.arrayBuffer()); } return blank180; } if (kind === '100') { blank100 = blank100 || await loadBlank('blank100'); return blank100; } blank190 = blank190 || await loadBlank('blank190'); return blank190; }
   function pdfFiles() {
     const S = stores(); const r = window.APP.compute(); const files = [];
     Object.keys(r.out).forEach((sc) => { const st = S.forms[sc]; if (!st) return; const nm = sc === 'B' ? S.hh.B : S.hh.A; files.push({ kind: '100', label: 'Vordruck 100' + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Vordruck100_2025_${(nm?.nom || st.v['A.0101'] || 'Erklaerung').replace(/[^\wÀ-ÿ-]+/g, '_')}${sc === 'B' ? '_' + (nm?.prenom || 'B') : ''}.pdf`, store: st }); });
+    Object.keys(r.out).forEach((sc) => { const sheets = window.TaxEngine.cases180(S, sc); sheets.forEach((cs, i) => files.push({ kind: '180', label: 'Anlage 180 – Kapitalerträge je Staat' + (sheets.length > 1 ? ` (Blatt ${i + 1} von ${sheets.length})` : '') + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Anlage180_2025${sc === 'AB' ? '' : '_' + sc}${sheets.length > 1 ? '_Blatt' + (i + 1) : ''}.pdf`, cases: cs })); });
     annexList().forEach((a, i) => files.push({ kind: '190', label: a.label, name: `Anlage190-210_2025_${i + 1}_${(a.item?.data?.adresse || a.extra?.label || 'Objekt').replace(/[^\wÀ-ÿ-]+/g, '_')}.pdf`, store: a.store }));
     return files;
   }
@@ -101,7 +103,7 @@
   async function savePdf(f, btn) {
     try {
       if (btn) btn.textContent = 'erstellt …';
-      const res = await window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), valuesOf(f.store, f.kind));
+      const res = await window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), f.cases || valuesOf(f.store, f.kind), f.kind === '180' ? { fontSize: 8 } : undefined);
       const ok = await window.APP.saveBlob(f.name, new Blob([res.bytes], { type: 'application/pdf' }));
       if (ok) { stores().savedPdf = new Date().toISOString(); window.APP.persist(); window.APP.render(); }
       if (btn) btn.textContent = ok ? `Gespeichert (${res.done.length} Felder)` : 'Abgebrochen';

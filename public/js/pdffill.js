@@ -17,6 +17,10 @@
           if (typeof v === 'number') v = (Math.round(v * 100) / 100).toFixed(name.startsWith('F.') ? 0 : 2);
           v = String(v ?? '');
           const ml = f.getMaxLength(); if (ml && v.length > ml) v = v.slice(0, ml);
+          if (opts.fontSize) {      // Vordruck ohne Schriftvorgabe (Anlage 180): feste Größe, und Feldrahmen mit vertauschten Ecken richtigstellen – sonst wird die Schrift winzig
+            f.acroField.getWidgets().forEach((w) => { const r = w.getRectangle(); if (r.width < 0 || r.height < 0) w.setRectangle({ x: Math.min(r.x, r.x + r.width), y: Math.min(r.y, r.y + r.height), width: Math.abs(r.width), height: Math.abs(r.height) }); try { w.dict.set(PDFName.of('F'), PDFLib.PDFNumber.of(4)); } catch (e) { /* Feld bleibt, wie es ist */ } });
+            try { f.setFontSize(opts.fontSize); } catch (e) { /* Größe bleibt automatisch */ }
+          }
           f.setText(v);
         } else if (f instanceof PDFCheckBox) { if (raw) f.check(); else f.uncheck(); }
         else if (f instanceof PDFRadioGroup) { const optsR = f.getOptions(); const val = optsR.find((o) => o === raw) || optsR.find((o) => o.normalize('NFD').replace(/[̀-ͯ]/g, '') === String(raw)); if (val) f.select(val); else { errors.push(name + ': Option ' + raw + ' fehlt'); continue; } }

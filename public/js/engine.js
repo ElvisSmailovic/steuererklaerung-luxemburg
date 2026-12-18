@@ -110,7 +110,36 @@
 
   // ---------- Hauptberechnung ----------
   // scope: 'AB' (Zusammenveranlagung) oder 'A' / 'B' (Einzelveranlagung)
-  function compute(state, scope) {
+  /* Aufteilung der ausländischen Quellensteuer (Rundschreiben L.I.R. 115/8 vom 15.12.2008): i = anrechenbar, d = als Werbungskosten abziehbar.
+     ded = Pauschale + Freibetrag, wird im Verhältnis der Erträge verteilt; t = Gesamtsteuersatz aus Schritt a). */
+  function foreignCredit(fx, ded, t) {
+    const H = pos(fx.rh / 2 - fx.bh / 2), F = pos(fx.rf - fx.bf), N = pos(fx.rn - fx.bn), all = H + F + N + pos(fx.lx); const sh = (x) => (all > 0 ? ded * x / all : 0);
+    const iH = Math.min(fx.bh, pos(t * (H - sh(H)) / (1 - t / 2))), iF = Math.min(fx.bf, pos(t * (F - sh(F)) / (1 - t))), iN = Math.min(fx.bn, pos(t * (N - sh(N)) / (1 - t)));
+    return { i: iH + iF + iN, d: (fx.bh - iH) / 2 + (fx.bf - iF) + (fx.bn - iN), iH, iF, iN };
+  }
+  /* Anlage 180 (Revenus nets provenant de capitaux mobiliers): eine Zeile je Staat, Ertragsart und Person; 12 Zeilen je Blatt */
+  const PAYS = { DE: 'Allemagne', FR: 'France', BE: 'Belgique', NL: 'Pays-Bas', US: 'États-Unis', GB: 'Royaume-Uni', IE: 'Irlande', IT: 'Italie', ES: 'Espagne', PT: 'Portugal', AT: 'Autriche', CH: 'Suisse', SE: 'Suède', NO: 'Norvège', DK: 'Danemark', FI: 'Finlande', JP: 'Japon', CA: 'Canada', LU: 'Luxembourg', JE: 'Jersey', GG: 'Guernesey', IM: 'Île de Man', TW: 'Taïwan', HK: 'Hong Kong', SG: 'Singapour', KR: 'Corée du Sud', CN: 'Chine', IN: 'Inde', GR: 'Grèce', PL: 'Pologne', CZ: 'Tchéquie', HU: 'Hongrie', IL: 'Israël', MX: 'Mexique', BR: 'Brésil', ZA: 'Afrique du Sud', BM: 'Bermudes', KY: 'Îles Caïmans', AU: 'Australie', LI: 'Liechtenstein', IS: 'Islande', CY: 'Chypre', MT: 'Malte' };
+  function cases180(state, scope) {
+    const collective = scope === 'AB'; const persons = collective ? ['A', 'B'] : [scope]; const hh = state.hh || {}; const lines = new Map();
+    const cells = { dtt_div: ['903', '904'], dtt_other: ['903', '904'], nondtt: ['907', '908'] }; const espece = { dtt_div: 'dividendes', dtt_other: 'fonds (OPC, ETF)', nondtt: 'sans convention' };
+    (state.items || []).filter((it) => it.type === 'capital' && !it.disabled && cells[(it.data || {}).kind]).forEach((it) => {
+      const d = it.data; const sh = { A: it.person === 'A' ? 1 : it.person === 'B' ? 0 : num(it.shareA === undefined ? 50 : it.shareA) / 100 }; sh.B = 1 - sh.A; if (!collective) { sh.A = it.person === 'A' || it.person === 'AB' ? sh.A : 0; sh.B = it.person === 'B' || it.person === 'AB' ? sh.B : 0; }
+      const rate = d.dttRate === undefined || d.dttRate === '' ? .15 : num(d.dttRate) / 100; const exo = d.kind === 'dtt_div';
+      const rows = Array.isArray(d.rows) && d.rows.length ? d.rows : [{ c: d.pays || '', g: num(d.gross), t: num(d.whtPaid) || num(d.whtForeign) }];
+      rows.forEach((r) => persons.forEach((p) => { const s = sh[p]; if (!s || !num(r.g)) return; const cc = String(r.c || (r.i || '').slice(0, 2) || '').toUpperCase(); const key = [p, cc, d.kind].join('|');
+        const L0 = lines.get(key) || { p, pays: PAYS[cc] || cc || 'divers', esp: espece[d.kind], cell: cells[d.kind][collective && p === 'B' ? 1 : 0], exo, g: 0, t: 0, ti: 0 }; const g = num(r.g) * s, t = num(r.t) * s;
+        L0.g += g; L0.t += t; L0.ti += d.kind === 'nondtt' ? t : Math.min(t, g * rate); lines.set(key, L0); }));
+    });
+    const all = Array.from(lines.values()).sort((a, b) => a.p.localeCompare(b.p) || a.cell.localeCompare(b.cell) || a.pays.localeCompare(b.pays)); const sheets = [];
+    const who = [hh.A && [hh.A.nom, hh.A.prenom].filter(Boolean).join(' '), collective && hh.B && [hh.B.nom, hh.B.prenom].filter(Boolean).join(' ')].filter(Boolean).join(' / ');
+    for (let i = 0; i < all.length; i += 12) {
+      const c = { 'A.p1nom contribuable': who }; if (hh.bureau) c['A.p1bi'] = String(hh.bureau); { const dn = String(hh.dossier || '').replace(/\D/g, ''); if (dn) c['F.1'] = dn.slice(0, 11); }
+      all.slice(i, i + 12).forEach((x, j) => { const n = j + 1; c['A.p1c1l' + n] = x.pays; c['A.p1c2l' + n] = x.esp; c['N.p1c3l' + n] = r2(x.g); if (x.exo) c['N.p1c4l' + n] = r2(x.g / 2); c['T.p1c6l' + n] = r2(x.exo ? x.g / 2 : x.g); c['S.p1c7l' + n] = x.cell; if (x.t) c['N.p1c8l' + n] = r2(x.t); if (x.ti) c['N.p1c9l' + n] = r2(x.ti); });
+      sheets.push(c);
+    }
+    return sheets;
+  }
+  function compute(state, scope, opt) {
     const hh = state.hh || {}; const items = state.items || []; const kids = state.children || [];
     const collective = scope === 'AB';
     const persons = collective ? ['A', 'B'] : [scope];
@@ -127,7 +156,7 @@
     };
     const rel = items.filter((it) => !it.disabled && persons.some((p) => shareOf(it, p) > 0));
     const byType = (t) => rel.filter((it) => it.type === t);
-    const per = {}; persons.forEach((p) => per[p] = { S: 0, P: 0, C: 0, A: 0, I: 0, CM: 0, L: 0, D: 0, exS: 0, exL: 0, exOther: 0, gross: 0, prof: false, rts: 0, rtsP: 0, cisB: 0, co2B: 0, cissmB: 0, cipB: 0, cimB: 0, whtLux: 0, foreign: 0, foreignCap: 0, avances: 0, cotis: 0, regC: 0, salaried: false, indep: 0 });
+    const per = {}; persons.forEach((p) => per[p] = { S: 0, P: 0, C: 0, A: 0, I: 0, CM: 0, L: 0, D: 0, exS: 0, exL: 0, exOther: 0, gross: 0, prof: false, rts: 0, rtsP: 0, cisB: 0, co2B: 0, cissmB: 0, cipB: 0, cimB: 0, whtLux: 0, foreign: 0, foreignCap: 0, foreignNon: 0, avances: 0, cotis: 0, regC: 0, salaried: false, indep: 0 });
     const kidsHH = kids.filter((k) => k.household !== false);
     const nKids = kidsHH.length;
 
@@ -189,23 +218,30 @@
     });
     // --- Kapitalvermögen (CM) ---
     const cmBox = { lux_div: ['0901', '0902', true], dtt_div: ['0903', '0904', true], dtt_other: ['0903', '0904', false], nondtt: ['0907', '0908', false], lux_fund: ['0911', '0912', false], interest: ['0915', '0916', false], other: ['0919', '0920', false] };
-    const cmNetRaw = {};
+    const cmNetRaw = {}, cmTot = {}, cmFees = {}, cmDed = {};
+    /* ausländische Quellensteuer: bh auf zur Hälfte befreite Dividenden (Bruttoerträge rh), bf auf voll steuerpflichtige Erträge aus Abkommensstaaten (rf), bn aus Staaten ohne Abkommen (rn); lx = übrige Kapitalerträge nach Befreiung */
+    const fx = { bh: 0, rh: 0, bf: 0, rf: 0, bn: 0, rn: 0, lx: 0 };
     persons.forEach((p) => {
       const cp = colOf(p); let tot = 0, fees = 0;
       byType('capital').forEach((it) => {
         const s = shareOf(it, p); if (!s) return; const d = it.data || {}; const k = cmBox[d.kind] ? d.kind : 'dtt_div'; const [a, b, exo50] = cmBox[k];
         const g = num(d.gross) * s; const v = exo50 ? g * .5 : g; add('N.' + col(cp, a, b), v); tot += v; fees += num(d.fees) * s;
-        per[p].whtLux += num(d.whtLux) * s; const fw = num(d.whtForeign) * s; per[p].foreign += fw; per[p].foreignCap += Math.min(fw, g * (d.dttRate === undefined || d.dttRate === '' ? .15 : num(d.dttRate) / 100));
+        per[p].whtLux += num(d.whtLux) * s; const fw = num(d.whtForeign) * s;
+        if (k === 'nondtt') { per[p].foreignNon += fw; fx.bn += fw; fx.rn += g; }
+        else if (k === 'dtt_div' || k === 'dtt_other') { const cap = Math.min(fw, g * (d.dttRate === undefined || d.dttRate === '' ? .15 : num(d.dttRate) / 100)); per[p].foreign += fw; per[p].foreignCap += cap; if (exo50) { fx.bh += cap; fx.rh += g; } else { fx.bf += cap; fx.rf += g; } }
+        else fx.lx += v;
       });
-      if (!tot) return; set('T.' + col(cp, '0923', '0924'), tot);
-      const fo = Math.max(collective ? P.cmForfait : P.cmForfait, fees); set('N.' + col(cp, '0927', '0928'), Math.min(fo, tot));
-      cmNetRaw[p] = pos(tot - Math.min(fo, tot));
+      if (tot) { cmTot[p] = tot; cmFees[p] = fees; }
     });
+    { /* Werbungskosten-Pauschale 25 €; bei Zusammenveranlagung verdoppelt (50 €), auch wenn nur einer der beiden Kapitalerträge hat (Art. 107 L.I.R., Vordruck 100 Seite 9) */
+      const have = persons.filter((p) => cmTot[p] !== undefined);
+      have.forEach((p) => { const cp = colOf(p); const tot = cmTot[p]; set('T.' + col(cp, '0923', '0924'), tot); const fo = Math.max(collective && have.length === 1 ? 2 * P.cmForfait : P.cmForfait, cmFees[p]); cmDed[p] = Math.min(fo, tot); set('N.' + col(cp, '0927', '0928'), cmDed[p]); cmNetRaw[p] = pos(tot - cmDed[p]); });
+    }
     { // Freibetrag 1.500 € (verdoppelt bei Zusammenveranlagung)
       const capTotal = collective ? 2 * P.cmExo : P.cmExo; let used = 0; const ex = {};
       persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; ex[p] = Math.min(cmNetRaw[p], P.cmExo); used += ex[p]; });
       persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; const extra = Math.min(cmNetRaw[p] - ex[p], capTotal - used); if (extra > 0) { ex[p] += extra; used += extra; } });
-      persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; const cp = colOf(p); set('N.' + col(cp, '0931', '0932'), ex[p]); per[p].CM = r2(cmNetRaw[p] - ex[p]); set('N.' + col(cp, '0935', '0936'), per[p].CM); L('CM', `Kapitaleinkünfte ${p} (nach 50 %-Befreiung, Pauschale, Freibetrag ${ex[p].toFixed(0)} €)`, per[p].CM, 'Vordruck 100 CM'); if (per[p].whtLux) set('N.' + col(cp, '1905', '1906'), per[p].whtLux); });
+      persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; const cp = colOf(p); set('N.' + col(cp, '0931', '0932'), ex[p]); cmDed[p] = (cmDed[p] || 0) + ex[p]; per[p].CM = r2(cmNetRaw[p] - ex[p]); set('N.' + col(cp, '0935', '0936'), per[p].CM); L('CM', `Kapitaleinkünfte ${p} (nach 50 %-Befreiung, Pauschale, Freibetrag ${ex[p].toFixed(0)} €)`, per[p].CM, 'Vordruck 100 CM'); if (per[p].whtLux) set('N.' + col(cp, '1905', '1906'), per[p].whtLux); });
     }
     // --- Vermietung (L) ---
     const rentals = [];
@@ -367,7 +403,19 @@
     L('TOT', 'Bereinigtes zu versteuerndes Einkommen (revenu imposable ajusté)', ria);
 
     // --- Steuer ---
-    const T = impot(ria, cls, exemptTotal);
+    /* Ausländische Quellensteuer nach Rundschreiben L.I.R. 115/8: angerechnet wird höchstens die Luxemburger Steuer, die auf diese Erträge entfällt; vom nicht anrechenbaren Rest ist bei zur Hälfte befreiten Dividenden die Hälfte, sonst alles als Werbungskosten abziehbar. Schritt a) (opt.pre) ermittelt den Gesamtsteuersatz. */
+    const fxB = fx.bh + fx.bf + fx.bn; let fxI = 0, fxD = 0, fxRate = 0;
+    if (fxB > 0) {
+      if (opt && opt.pre) fxD = fx.bh / 2 + fx.bf + fx.bn;
+      else {
+        fxRate = Math.min(.6, pos(compute(state, scope, { pre: true }).summary.fxRate));
+        const parts = foreignCredit(fx, persons.reduce((a, p) => a + (cmDed[p] || 0), 0), fxRate); fxI = parts.i; fxD = parts.d;
+      }
+    }
+    const riaTax = r2(pos(ria - fxD));
+    if (fxD && !(opt && opt.pre)) L('TOT', 'Nicht anrechenbare ausländische Quellensteuer, als Werbungskosten abziehbar (Rundschreiben L.I.R. 115/8)', -r2(fxD));
+    const T = impot(riaTax, cls, exemptTotal);
+    if (opt && opt.pre) fxRate = totalNet - fxD > 0 ? T.total / (totalNet - fxD) : 0;
     L('TAX', `Einkommensteuer Klasse ${cls}${exemptTotal ? ' (Progressionsvorbehalt ' + exemptTotal.toFixed(0) + ' €)' : ''} auf ${T.r} €`, T.base);
     L('TAX', `Beitrag Beschäftigungsfonds ${(T.feRate * 100).toFixed(0)} %`, T.fe);
     // Steuerkredite (rückzahlbar)
@@ -387,14 +435,13 @@
     const whtLux = r2(persons.reduce((s, p) => s + per[p].whtLux, 0));
     const cmNet = persons.reduce((s, p) => s + per[p].CM, 0);
     const avgRate = T.r > 0 ? T.total / T.r : 0;
-    let foreign = r2(persons.reduce((s, p) => s + per[p].foreignCap, 0));
-    const foreignLimit = r2(pos(cmNet) * avgRate * 1.0);
-    if (foreign > foreignLimit) { warn.push(`Anrechenbare ausländische Quellensteuer auf ${fmtE(foreignLimit)} begrenzt (anteilige Luxemburger Steuer auf diese Erträge).`); foreign = foreignLimit; }
-    persons.forEach((p) => { const cp = colOf(p); const share = persons.reduce((s, q) => s + per[q].foreignCap, 0); if (per[p].foreignCap && share) set('N.' + col(cp, '1907', '1908'), r2(foreign * per[p].foreignCap / share)); });
+    let foreign = r2(fxI);
+    { const paid = r2(persons.reduce((x, p) => x + per[p].foreignCap + per[p].foreignNon, 0)); if (paid > foreign + 0.005) warn.push(`Ausländische Quellensteuer: von ${fmtE(paid)} werden voraussichtlich ${fmtE(foreign)} angerechnet (höchstens die Luxemburger Steuer auf diese Erträge); vom Rest sind ${fmtE(r2(fxD))} als Werbungskosten abziehbar. Die genaue Rechnung macht das Steuerbüro.`); }
+    persons.forEach((p) => { const cp = colOf(p); if (per[p].foreignCap) set('N.' + col(cp, '1907', '1908'), r2(per[p].foreignCap)); if (per[p].foreignNon) set('N.' + col(cp, '1909', '1910'), r2(per[p].foreignNon)); });
     let avances = 0; byType('avance').forEach((it) => avances += num((it.data || {}).montant));
     if (rts) L('IMP', 'Einbehaltene Lohn-/Rentensteuer (RTS)', -rts);
     if (whtLux) L('IMP', 'Luxemburger Quellensteuer 15 % auf Dividenden', -whtLux);
-    if (foreign) L('IMP', 'Anrechenbare ausländische Quellensteuer (DBA, i. d. R. max. 15 %)', -foreign);
+    if (foreign) L('IMP', 'Anrechenbare ausländische Quellensteuer (begrenzt auf die Luxemburger Steuer auf diese Erträge)', -foreign);
     if (avances) L('IMP', 'Geleistete Steuervorauszahlungen', -avances);
     if (credPaid) L('IMP', 'Bereits ausgezahlte Steuerkredite (Rückrechnung)', credPaid);
     const solde = r2(taxNet - rts - whtLux - foreign - avances + credPaid);
@@ -426,7 +473,7 @@
     if (collective && hh.regime === 'partners') { set('C.0312', true); if (hh.partenariatDate) set('D.0313', fmtDate(hh.partenariatDate)); }
     set('R.1915', 'DAC6N');
 
-    const summary = { scope, cls, totalNet, dsTotal, revImp, abat, ria, impot: T.base, fe: T.fe, taxTotal: T.total, credDue: r2(credDue), credPaid: r2(credPaid), taxNet, rts, whtLux, foreign, avances, solde, cadep, soldeInklCadep: r2(solde + cadep), marginal: mr, avgRate: r2(avgRate), exemptTotal };
+    const summary = { scope, cls, totalNet, dsTotal, revImp, abat, ria, impot: T.base, fe: T.fe, taxTotal: T.total, credDue: r2(credDue), credPaid: r2(credPaid), taxNet, rts, whtLux, foreign, avances, solde, cadep, soldeInklCadep: r2(solde + cadep), marginal: mr, avgRate: r2(avgRate), exemptTotal, fxRate, fxCredit: r2(fxI), fxDeduct: r2(fxD) };
     return { cases: C, lines, summary, warn, tips: tipsV, rentals, per };
   }
   function fmtE(v) { return new Intl.NumberFormat('de-LU', { maximumFractionDigits: 0 }).format(v) + ' €'; }
@@ -468,6 +515,6 @@
     return C;
   }
 
-  const api = { P, tarif, tarif1a, impot, cisFor, cimFor, compute, rental, cases190, habitCap, suggestAmortRate, birthFromMatricule, ageAt, num, fmtDate };
+  const api = { cases180, foreignCredit, P, tarif, tarif1a, impot, cisFor, cimFor, compute, rental, cases190, habitCap, suggestAmortRate, birthFromMatricule, ageAt, num, fmtDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TaxEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

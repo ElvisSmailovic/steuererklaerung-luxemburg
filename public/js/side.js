@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 6;
+  const READER = 7;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -430,7 +430,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
   const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
-  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
+  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
   const adrKey = (d) => nrm([d && d.adresse, d && d.cp].filter(Boolean).join(' '));
   function findRental(match) {
     const rs = S.items.filter((i) => i.type === 'rental' && !i.disabled); match = match || {};
@@ -525,6 +525,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 30000); doc.pages = r.pages; }
       const c = viaFields || window.Cert160.parse(r.layout);
       if (c) return certToResult(c, r.text || '');
+      { const dl = readDividendList(r.text || ''); if (dl) return dl; }
       const pw = readPagewise(String(r.text || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())); if (pw) return pw;
       const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx);
     } catch (e) { return null; }
@@ -612,6 +613,55 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return { docType: 'Bausparvertrag · ' + caisse, issuer: caisse, year: 2025, summary: `${verified ? 'Gelesen und rechnerisch geprüft' : 'Gelesen (bitte vergleichen)'}: Bausparvertrag ${caisse}${no ? ' Nr. ' + no : ''}${holder ? ' (' + nice(holder) + ')' : ''}, steuerlich begünstigte Beiträge ${eur2(m)}.`, household: {}, items: [{ type: 'epargneLogement', target: best && bs >= 2 ? best.id : undefined, person, personFixed: true, data, confidence: verified ? 0.97 : 0.6, evidence: (who ? who + ' · ' : '') + (verified ? 'Jahresauszug ohne KI gelesen; Einzahlungen + Guthabenzinsen = begünstigter Betrag' : 'Jahresauszug ohne KI gelesen – Betrag bitte vergleichen') }], warnings, _verified: verified };
   }
   // ---------- Mehrere verschiedene Belege in einer Datei (ein Stapel als ein PDF gescannt): jede Seite für sich lesen ----------
+  // ---------- Dividendenliste: Tabelle je Wertpapier (ISIN, Netto, Brutto, Steuer) – Ertragsaufstellung der Bank, Depotauszug oder eigene Liste ----------
+  // Staaten, deren Doppelbesteuerungsabkommen mit Luxemburg 2025 anwendbar ist (Liste der Steuerverwaltung: impotsdirects.public.lu → Conventions)
+  const DTA = new Set('ZA DE AD SA AM AT AZ BH BB BE BW BR BN BG CA CN CY KR HR DK AE ES EE US ET FI FR GE GR GG HK HU IM IN ID IE IS IL IT JP JE KZ XK LA LV LI LT MK MY MT MA MU MX MD MC NO UZ PA NL PL PT QA RO GB RU RW SM SN RS SC SG SK SI LK SE CH TJ TW CZ TH TT TN TR UA UY VN'.split(' '));
+  function isinOk(x) {      // Prüfziffer (Luhn über die in Ziffern umgerechneten Zeichen)
+    const dg = String(x).toUpperCase().split('').map((ch) => (/\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55))).join(''); let sum = 0, dbl = false;
+    for (let i = dg.length - 1; i >= 0; i--) { let n = +dg[i]; if (dbl) { n *= 2; if (n > 9) n -= 9; } sum += n; dbl = !dbl; } return sum % 10 === 0;
+  }
+  const CAPKIND = { dtt_div: 'Aktien aus Staaten mit Abkommen (50 % steuerfrei)', dtt_other: 'Fonds/ETF aus Staaten mit Abkommen (voll steuerpflichtig)', lux_fund: 'Luxemburger Fonds/ETF', lux_div: 'Luxemburger Aktien (50 % steuerfrei)', nondtt: 'Staaten ohne Abkommen (voll steuerpflichtig)', unk: 'ohne ISIN – Sitzstaat unbekannt' };
+  function readDividendList(text) {
+    const t = String(text || ''); if (!/[A-Z]{2}[A-Z0-9]{9}\d/.test(t)) return null;
+    const A = "-?(?:\\d{1,3}(?:[.']\\d{3})+|\\d+),\\d{2}", CELL = '(' + A + '|[—–-])\\s*(?:€|EUR)?'; const ROW = new RegExp('^(?:(\\d{1,4})\\s+)?(.+?)\\s+' + CELL + '\\s+' + CELL + '\\s+' + CELL + '$');
+    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean); const val = (c) => (/\d/.test(c) ? num2(c) : undefined);
+    let order = null, sec = '', total = null; const rows = [];
+    lines.forEach((l) => {
+      if (/^--- Seite \d+ ---$/.test(l)) return; const lo = l.toLowerCase();
+      if (!/\d/.test(l) && l.length < 90) {      // Kopfzeile der Tabelle legt die Reihenfolge der Betragsspalten fest
+        const hN = lo.search(/\bnett?o?\b/), hG = lo.search(/\bbrutto\b|\bbrut\b|\bgross\b/), hT = lo.search(/steuer|\btax|imp[ôo]t|retenue|withh/);
+        if (hN >= 0 && hG >= 0 && hT >= 0) { order = [['n', hN], ['g', hG], ['t', hT]].sort((a, b) => a[1] - b[1]).map((x) => x[0]); return; }
+        if (/^(etfs?|fonds|funds?|opc|sicav)$/.test(lo)) { sec = 'fund'; return; } if (/^(aktien|actions|stocks|shares|equities)$/.test(lo)) { sec = 'share'; return; }
+      }
+      const m = l.match(ROW); if (!m) return; const c = [val(m[3]), val(m[4]), val(m[5])]; const o = order || ['n', 'g', 't']; const r = { sec }; o.forEach((k, i) => { r[k] = c[i]; });
+      if (!order) { const srt = c.filter((x) => x !== undefined).sort((a, b) => b - a); if (srt.length === 3) { r.g = srt[0]; r.n = srt[1]; r.t = srt[2]; } }
+      let name = m[2]; if (!m[1] && /^(gesamt|summe|total|somme)\b/i.test(name)) { total = r; return; }
+      const im = name.match(/(?:^|\s)([A-Z]{2}[A-Z0-9]{9}\d)$/); if (im && isinOk(im[1])) { r.isin = im[1]; name = name.slice(0, im.index).trim(); }
+      r.name = name.replace(/\s+/g, ' ').trim(); if (!r.name || (r.n === undefined && r.g === undefined)) return; rows.push(r);
+    });
+    if (rows.length < 3 || rows.filter((r) => r.isin).length < 2) return null;
+    const full = rows.filter((r) => r.n !== undefined && r.g !== undefined && r.t !== undefined), bad = full.filter((r) => Math.abs(r.n + r.t - r.g) > 0.02);
+    if (!order && !(/dividend/i.test(t) && !bad.length)) return null; if (bad.length > rows.length / 5) return null;
+    const miss = rows.filter((r) => r.g === undefined); miss.forEach((r) => { r.g = (r.n || 0) + (r.t || 0); r.est = true; }); rows.forEach((r) => { if (r.t === undefined) r.t = r.n !== undefined && !r.est ? Math.max(0, Math.round((r.g - r.n) * 100) / 100) : 0; });
+    const R2 = (x) => Math.round(x * 100) / 100, sum = (arr, k) => R2(arr.reduce((a, r) => a + (r[k] || 0), 0));
+    let totOk = false; if (total) totOk = (total.n === undefined || Math.abs(sum(rows, 'n') - total.n) < 0.06) && (total.t === undefined || Math.abs(sum(rows, 't') - total.t) < 0.06 || (total.g !== undefined && total.n !== undefined && Math.abs(total.g - total.n - total.t) < 0.06)) && (total.g === undefined || Math.abs(sum(rows.filter((r) => !r.est), 'g') - total.g) < 0.06);
+    const isFund = (r) => r.sec === 'fund' || /\bETFs?\b|UCITS|\bFonds\b|\bFund\b|SICAV|\bFCP\b/i.test(r.name);
+    rows.forEach((r) => { const cc = r.isin ? r.isin.slice(0, 2) : ''; r.c = cc; r.k = !cc ? 'unk' : isFund(r) ? (cc === 'LU' ? 'lux_fund' : DTA.has(cc) ? 'dtt_other' : 'nondtt') : (cc === 'LU' ? 'lux_div' : DTA.has(cc) ? 'dtt_div' : 'nondtt'); });
+    // US-ISIN mit untypischem Steuersatz: oft ein ADR einer Firma aus einem anderen Staat (dann zählt deren Sitz)
+    const adr = rows.filter((r) => r.k === 'dtt_div' && r.c === 'US' && r.g > 2 && Math.abs(r.t - 0.15 * r.g) > 0.05 && Math.abs(r.t / r.g - 0.15) > 0.02 && Math.abs(r.t / r.g - 0.30) > 0.02 && r.t > 0.005);
+    const ym = lines.slice(0, 4).join(' ').match(/\b(20\d\d)\b/); const year = ym ? +ym[1] : 2025; const verified = !!order && !bad.length && totOk;
+    const person = (S.hh && (S.hh.regime === 'married' || S.hh.regime === 'partners')) ? whoIs(null, t) || 'A' : 'A'; const nl = (arr, n) => arr.slice(0, n || 12).map((r) => r.name).join(', ') + (arr.length > (n || 12) ? ` und ${arr.length - (n || 12)} weitere` : '');
+    const items = []; const warnings = [];
+    ['dtt_div', 'dtt_other', 'lux_fund', 'lux_div', 'nondtt', 'unk'].forEach((k) => {
+      const rs = rows.filter((r) => r.k === k); if (!rs.length) return; const kind = k === 'unk' ? 'dtt_div' : k; const foreign = kind === 'dtt_div' || kind === 'dtt_other' || kind === 'nondtt';
+      const data = { broker: `Dividendenliste ${year}: ${rs.length} × ${CAPKIND[k]}`, kind, gross: sum(rs, 'g'), whtPaid: sum(rs, 't'), rows: rs.map((r) => ({ n: r.name, i: r.isin || '', c: r.c, g: r.g, t: r.t })) };
+      if (foreign) data.whtForeign = R2(rs.reduce((a, r) => a + (kind === 'nondtt' ? r.t : Math.min(r.t, 0.15 * r.g)), 0)); if (kind === 'lux_div') data.whtLux = sum(rs, 't');
+      const mg = rs.filter((r) => r.est); if (mg.length) data.missGross = mg.map((r) => r.name); if (k === 'unk') data.noIsin = rs.map((r) => r.name); if (k === 'nondtt') data.nonDta = rs.map((r) => `${r.name} (${r.c})`); { const ad = rs.filter((r) => adr.includes(r)); if (ad.length) data.adr = ad.map((r) => r.name); }
+      items.push({ type: 'capital', person, shareA: person === 'AB' ? 50 : undefined, data, confidence: verified ? 0.97 : 0.7, _v: verified && k !== 'unk' && !mg.length });
+    });
+    if (bad.length) warnings.push(`${bad.length} Zeile(n) rechnen nicht auf (Netto + Steuer ≠ Brutto): ${nl(bad, 6)}.`); if (total && !totOk) warnings.push('Die Summenzeile der Liste passt nicht zu den gelesenen Zeilen – bitte vergleichen.'); if (!total) warnings.push('Keine Summenzeile gefunden – bitte die Summen vergleichen.');
+    return { docType: 'Dividendenliste ' + year, issuer: '', year, summary: `${verified ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} Wertpapiere, brutto ${eur2(sum(rows, 'g'))}, Steuern ${eur2(sum(rows, 't'))}${verified ? ' (jede Zeile und die Summenzeile gehen auf)' : ''}. Aufgeteilt nach Sitzstaat laut ISIN in ${items.length} Einträge.`, household: {}, items, warnings, _verified: verified };
+  }
   function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t)); }
   function readPagewise(pages) {
     if (!pages || pages.length < 2) return null; const hits = [], miss = [];
@@ -767,12 +817,12 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   const toNum = (s) => { let t = String(s).replace(/[\u00a0 ']/g, ''); if (/,\d{2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, ''); return Math.round(parseFloat(t) * 100) / 100; };
   function findAmount(text, labels) {
     const lines = text.split(/\n/);
-    for (const re of labels) for (let i = 0; i < lines.length; i++) { if (!re.test(lines[i])) continue; const after = lines[i].split(re).slice(1).join(' ') + ' ' + (lines[i + 1] || ''); const m = after.match(NUMRE); if (m) return toNum(m[0]); }
+    for (const re of labels) for (let i = 0; i < lines.length; i++) { if (!re.test(lines[i])) continue; const after = (lines[i].split(re).slice(1).join(' ') + ' ' + (lines[i + 1] || '')).replace(/\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g, ' '); const m = after.match(NUMRE); if (m) return toNum(m[0]); }
     return undefined;
   }
   const INSURERS = ['Foyer', 'Lalux', 'La Luxembourgeoise', 'AXA', 'Baloise', 'Bâloise', 'Allianz', 'DKV', 'Cardif', 'Swiss Life', 'Generali', 'CMCM', 'Le Foyer', 'Mapfre', 'Zurich'];
   const BANKS = ['BHW', 'Spuerkeess', 'BCEE', 'BGL', 'BNP Paribas', 'BIL', 'ING', 'Raiffeisen', 'POST', 'Banque de Luxembourg', 'Société Générale', 'Wüstenrot', 'Bausparkasse Schwäbisch Hall', 'Degroof', 'Lombard', 'finanzen.net', 'Finanzen invest', 'Trade Republic', 'Scalable', 'DEGIRO', 'Interactive Brokers', 'Keytrade'];
-  const findName = (text, list) => list.find((n) => new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(text)) || '';
+  const findName = (text, list) => list.find((n) => new RegExp('(^|[^A-Za-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9]|$)', 'i').test(text)) || '';
   function guessType(text, hint) {
     if (hint && hint !== 'any') return hint; const t = text.toLowerCase();
     if (/certificat de r[ée]mun[ée]ration|lohnbescheinigung|salaire brut|r[ée]mun[ée]ration brute|retenue d.imp[oô]t sur traitements/.test(t)) return 'salary';
@@ -868,6 +918,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     else if (/text|csv/.test(file.type) || /\.(txt|csv)$/i.test(file.name)) text = await file.text();
     else throw new Error('Dateityp nicht unterstützt.');
     doc.text = text.slice(0, 30000);
+    { const dl = readDividendList(text); if (dl) return dl; }
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
     { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text); if (j) return j; }
@@ -934,6 +985,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!its.length) return 'todo';
     if (its.some((i) => i.status === 'review' || i.prevYear)) return 'review';
     if (st.k === 'salary' && !its.some((i) => +E.num(i.data?.brut) > 0)) return 'review';
+    if (its.some((i) => i.type === 'capital' && !(+E.num(i.data?.gross) > 0))) return 'review';
     return 'done';
   }
   function stepper() {
@@ -1301,10 +1353,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // Nach einem Programm-Update: Belege, die bisher nicht vollständig gelesen wurden und deren Datei auf dem Gerät liegt, mit den verbesserten Lesern neu lesen.
   // Nur ohne KI, und nur wenn danach alles rechnerisch aufgeht; von Hand bestätigte oder geänderte Einträge bleiben unberührt.
   async function autoReread() {
-    const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited)));
+    const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited) && !(i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0))));
     if (!todo.length) return; let n = 0;
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
-    const fromText = (t) => { UI.stepHintFor = null; return readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
+    const fromText = (t) => { UI.stepHintFor = null; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
     for (const d of todo) {
       const f = d.kept ? await Files.get(d.id) : null; d.reader = READER; if (d.kept && !f) d.kept = false;
       try { const tmp = { id: d.id }; const res = f ? ((await tryCert(f, tmp)) || (await offlineExtract(f, tmp, null))) : (d.text ? fromText(d.text) : null); if (res && res._verified) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
@@ -1325,6 +1377,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
       else if (sp && !(E.num(i.data?.brut) > 0)) { if (!stale.some((d) => d.id === i.docId)) li.push(`${T} für <b>${who}</b>: Der Bruttobetrag fehlt – so wird nichts ins Formular eingetragen. Bescheinigung hochladen oder Brutto unten eintragen.`); }
+      else if (i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0)) li.push(`Kapitalerträge „${esc((i.data && i.data.broker) || '—')}“: Der <b>Bruttoertrag fehlt</b> – so wird nichts ins Formular eingetragen. Bruttoertrag beim Eintrag eintragen oder den Eintrag löschen.`);
+      else if (i.status === 'review' && i.type === 'capital' && i.data && (i.data.noIsin || i.data.missGross)) {
+        if (i.data.noIsin) li.push(`<b>${i.data.noIsin.length} Wertpapiere ohne ISIN</b> (${esc(i.data.noIsin.join(', '))}): Der Sitzstaat ist nicht erkennbar. Sitzen alle in einem Staat mit Abkommen (EU, USA, Japan, Großbritannien …)? Dann beim Eintrag auf „Geprüft ✓“ klicken – sie sind als Aktien mit 50 % Befreiung angesetzt. Sonst die ISIN in der Liste ergänzen und die Datei neu hereinziehen.`);
+        if (i.data.missGross) li.push(`Bei <b>${esc(i.data.missGross.join(', '))}</b> fehlt in der Liste der Bruttobetrag. Angesetzt ist nur der ausgezahlte Betrag – zu erklären ist aber der Bruttobetrag vor Quellensteuer. Brutto in der Liste ergänzen und die Datei neu hereinziehen, oder den Bruttoertrag beim Eintrag „${esc(i.data.broker || '')}“ erhöhen und „Geprüft ✓“ klicken.`);
+      }
       else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. Eigene Wohnung → beim Eintrag auf „Geprüft ✓“ klicken. Mietobjekt → Eintrag löschen und die Zinsen beim Mietobjekt eintragen. Auto, Photovoltaik oder anderer Konsum → Eintrag löschen und im Schritt „Versicherungen & Konsumkredite“ eintragen.`);
       else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
@@ -1343,6 +1400,19 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!(hh.A && hh.A.nom) || dg(hh.A && hh.A.matricule).length !== 13) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) der ersten Person fehlt.');
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
     if (!(hh.adresse && hh.adresse.cp && hh.adresse.localite)) add(open, 'hh', 'Anschrift (Postleitzahl und Ort) fehlt.');
+    { const caps = S.items.filter((i) => i.type === 'capital' && !i.disabled);
+      caps.forEach((i) => { const d = i.data || {};
+        if (!(E.num(d.gross) > 0)) add(open, 'cap', `Kapitalerträge „${d.broker || '—'}“: Der Bruttoertrag fehlt – so wird nichts eingetragen.`);
+        if (i.status === 'review' && d.noIsin) add(open, 'cap', `${d.noIsin.length} Wertpapiere ohne ISIN (${d.noIsin.join(', ')}): Sitzstaat bestätigen (Schritt „Kapital“).`);
+        if (i.status === 'review' && d.missGross) add(open, 'cap', `Bruttobetrag fehlt bei ${d.missGross.join(', ')} – angesetzt ist nur der ausgezahlte Betrag.`);
+        if (d.nonDta) add(assume, 'cap', `Ohne Abkommen mit Luxemburg, deshalb voll steuerpflichtig (Feld 907/908, keine 50 %-Befreiung): ${d.nonDta.join(', ')}.`);
+        if (d.adr) add(assume, 'cap', `US-ISIN mit untypischem Steuersatz – vermutlich Hinterlegungsscheine (ADR) einer Firma aus einem anderen Staat: ${d.adr.join(', ')}. Es zählt der Sitz der Firma: liegt er in einem Staat ohne Abkommen (z. B. Kaimaninseln), gilt die 50 %-Befreiung nicht.`); });
+      if (caps.some((i) => Array.isArray(i.data && i.data.rows))) {
+        add(assume, 'cap', 'Wertpapiere wurden nach dem Länderkürzel der ISIN eingeordnet: Aktien aus Staaten mit Abkommen zu 50 % steuerfrei (Feld 903/904), Fonds und ETF voll steuerpflichtig, Luxemburger Fonds in Feld 911/912.');
+        add(assume, 'cap', 'Ausländische Quellensteuer ist je Wertpapier höchstens mit 15 % des Bruttobetrags angesetzt (Abkommenssatz, Feld 1907/1908). Was das Ausland darüber hinaus einbehalten hat, gibt es nur dort per Erstattungsantrag zurück.');
+        add(assume, 'cap', 'Zum Vordruck 100 gehört die <b>Anlage 180</b> (Kapitalerträge je Staat). Sie wird beim Speichern mit erzeugt.');
+        if (two && caps.some((i) => Array.isArray(i.data.rows) && i.person === 'A')) add(assume, 'cap', 'Das Depot ist der ersten Person zugeordnet. Gehört es beiden oder dem Partner, beim Eintrag die Person ändern – bei Zusammenveranlagung ändert das die Steuer nicht.');
+      } }
     { const hl = S.items.find((i) => i.type === 'homeLoan' && !i.disabled && i.data && (i.data.rue || i.data.annee)) || S.items.find((i) => i.type === 'homeLoan' && !i.disabled); const samePl = hl && hh.adresse && hh.adresse.rue && hl.data && hl.data.rue && String(hl.data.rue).toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(hh.adresse.rue).toLowerCase().replace(/[^a-z0-9]/g, '')); if (hl && !(hl.data && (hl.data.numero || /^\s*\d/.test(hl.data.rue || ''))) && !((samePl || !(hl.data && hl.data.rue)) && hh.adresse && hh.adresse.numero)) add(open, 'home', 'Die <b>Hausnummer</b> der selbst bewohnten Wohnung fehlt (Vordruck 100, Feld 1049). In keinem gelesenen Beleg steht sie vor dem Straßennamen. Im Schritt „Eigenheim“ den Kredit aufklappen und im Feld „Hausnummer“ eintragen.'); }
     WSTEPS.forEach((st) => {
       if (!st.types) return; const its = stepItems(st).filter((i) => !i.disabled);
