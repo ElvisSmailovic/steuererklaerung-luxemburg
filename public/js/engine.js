@@ -238,7 +238,12 @@
           if (base) { set('A.' + base, d.banque || ''); set('A.' + String(+base + 1).padStart(4, '0'), d.relation || 'Erwerb/Bau Eigenheim'); set('N.' + String(+base + 2).padStart(4, '0'), num(d.dette)); }
           lineNo++;
         });
-        if (gi === 0) { set('A.1048', d0.localite || ''); set('A.1050', d0.rue || ''); if (d0.annee) set('D.1051', `01/01/${d0.annee}`); }
+        if (gi === 0) {
+          // Die selbst bewohnte Wohnung ist die Anschrift des Haushalts: fehlende Teile (v. a. die Hausnummer) von dort übernehmen, wenn die Straße dieselbe ist
+          const ad = hh.adresse || {}; const nz = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const same = !d0.rue || (!!nz(ad.rue) && (nz(d0.rue).includes(nz(ad.rue)) || nz(ad.rue).includes(nz(d0.rue))));
+          set('A.1048', d0.localite || (same ? ad.localite : '') || ''); set('A.1049', d0.numero || (same ? ad.numero : '') || ''); set('A.1050', d0.rue || ad.rue || ''); if (d0.annee) set('D.1051', `01/01/${d0.annee}`);
+        }
         if (gi === 1) { set('A.1052', d0.localite || ''); set('A.1054', d0.rue || ''); if (d0.annee) set('D.1055', `01/01/${d0.annee}`); }
         L('L', `Eigenheim ${d0.habitation || ''}: Schuldzinsen ${intTotal.toFixed(2)} €, ${hc.label} × ${nPers} Personen`, -ded, intTotal > ded ? `nicht abziehbar: ${(intTotal - ded).toFixed(2)} €` : 'voll abgezogen');
       });
