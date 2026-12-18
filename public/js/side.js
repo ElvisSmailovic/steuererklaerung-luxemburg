@@ -74,6 +74,8 @@
       ['amortRate', 'amort2Rate'].forEach((k) => { const r = +E.num(d[k]) || 0; if (r > 0 && r < 1) { d[k] = Math.round(r * 1e6) / 1e4; d.tauxFraction = true; } });
       if (i.prevYear && !i.tplYear) i.tplYear = i.prevYear;
       if (i.prevYear && !Array.isArray(i.stale)) i.stale = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'].filter((k) => d[k] !== undefined && d[k] !== '' && d[k] !== null); });
+    // 2c) Mietobjekt, bei dem nur noch die Grundsteuer aus dem Vorjahr stammt und dessen Belege geprüft sind → erledigt
+    s.items.forEach((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.patches || !Object.keys(i.patches).length) return; if (i.stale.some((k) => k !== 'impotFoncier')) return; const ds = Object.keys(i.patches).map((id) => s.docs.find((d) => d.id === id)).filter(Boolean); if (!ds.length || !ds.every((d) => d.verified)) return; if (i.prevYear) i.prevYear = undefined; if (i.status === 'review') i.status = 'ok'; });
     // 3) Derselbe Beleg steht zweimal in der Liste (alt und ohne Ergebnis, neu und geprüft) → den alten Listeneintrag entfernen
     s.docs = s.docs.filter((d) => d.prev || d.verified || d.status === 'liest …' || s.items.some((i) => i.docId === d.id) || !s.docs.some((o) => o !== d && o.verified && o.name === d.name && (d.size === undefined || o.size === d.size)));
   }
@@ -404,9 +406,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return rs.length === 1 ? rs[0] : null;
   }
   // Vorlage aus dem Vorjahr gilt als aktualisiert, sobald kein Vorjahreswert mehr offen ist; erledigt ist sie, wenn alle ergänzenden Belege rechnerisch geprüft sind
+  const SOFT = ['impotFoncier'];      // fester Jahresbetrag, der sich selten ändert: bleibt als Hinweis stehen, hält den Schritt aber nicht auf
+  const hardStale = (it) => (it.stale || []).filter((k) => !SOFT.includes(k));
   function settleRental(it) {
-    if (it.prevYear && !(it.stale || []).length) it.prevYear = undefined;
-    if (!it.prevYear) { const ds = Object.keys(it.patches || {}).map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); if (ds.length && ds.every((d) => d.verified) && !it.edited) it.status = 'ok'; }
+    if (it.prevYear && !hardStale(it).length) it.prevYear = undefined;
+    if (!it.prevYear) { const ds = Object.keys(it.patches || {}).map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); if (ds.length && ds.every((d) => d.verified)) it.status = 'ok'; }      // eigene Änderungen des Nutzers gelten als geprüft
   }
   // Mietobjekt, dessen Vorjahres-Anlage noch von einer älteren Programmversion (ohne Kaufpreis-Block, zweite Abschreibung, Eigentümer) übernommen wurde
   const annexOld = (i) => i.type === 'rental' && !i.disabled && !!(i.prevYear || i.tplYear) && (i.r || 0) < 5 && !(i.data && i.data.form);
@@ -418,7 +422,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function detachItems(docId) {
     // Ergänzungen an einem Mietobjekt zurücknehmen: vorherige Werte wiederherstellen
-    S.items.forEach((it) => { const pv = it.patches && it.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete it.data[k]; else it.data[k] = pv[k]; if (it.tplYear && YEARLY.includes(k) && pv[k] !== null && !(it.stale || []).includes(k)) (it.stale = it.stale || []).push(k); }); delete it.patches[docId]; if (it.tplYear && (it.stale || []).length) { it.prevYear = it.tplYear; it.status = 'review'; } });
+    S.items.forEach((it) => { const pv = it.patches && it.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete it.data[k]; else it.data[k] = pv[k]; if (it.tplYear && YEARLY.includes(k) && pv[k] !== null && !(it.stale || []).includes(k)) (it.stale = it.stale || []).push(k); }); delete it.patches[docId]; if (it.tplYear && hardStale(it).length) { it.prevYear = it.tplYear; it.status = 'review'; } });
     S.items = S.items.filter((it) => {
       if (it.docId !== docId) return true;
       const t = it.tpl || legacyTpl(it); if (!t) return false;
@@ -587,7 +591,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           const fresh = YEARLY.filter((k) => t.data[k] !== undefined && t.data[k] !== '' && Array.isArray(t.stale) && !t.stale.includes(k));
           YEARLY.forEach((k) => { if (!fresh.includes(k)) delete t.data[k]; }); Object.keys(data).forEach((k) => { if (!fresh.includes(k)) t.data[k] = data[k]; });
           t.r = READER; t.stale = YEARLY.filter((k) => !fresh.includes(k) && t.data[k] !== undefined); if (!t.tplYear) t.tplYear = res.year || t.prevYear || 'Vorjahr'; if (!S.docs.some((d) => d.id === t.docId)) t.docId = doc.id; if (x.shareA !== undefined) t.shareA = x.shareA;
-          if (t.stale.length) { if (!t.prevYear) { t.prevYear = t.tplYear; t.status = 'review'; } } else settleRental(t);
+          if (hardStale(t).length) { if (!t.prevYear) { t.prevYear = t.tplYear; t.status = 'review'; } } else settleRental(t);
           return;
         }
       }
@@ -925,7 +929,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     // Belegschritte
     const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
-    h += openBox(st) + needBox(st) + uploadBox(st);
+    h += openBox(st) + noteBox(st) + needBox(st) + uploadBox(st);
     if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
     h += `<h3>Erfasste Angaben${its.length ? ` <small class="muted">(${its.length})</small>` : ''}</h3>${its.length ? its.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}
       <div class="btnrow addrow">${st.types.map((ty) => `<button class="btn sm" data-addtype="${ty}">+ ${esc(TYPES[ty].label)} selbst eintragen</button>`).join('')}</div>`;
@@ -960,7 +964,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function onInput(e) {
     const t = e.target;
     if (t.dataset.bind) { const v = t.type === 'checkbox' ? t.checked : t.value; deepSet(S, t.dataset.bind, v); if (t.dataset.bind === 'hh.regime') { if (v === 'married') { S.hh.etatCivil = 'marie'; S.hh.collective = true; } else if (v === 'partners') { S.hh.collective = true; } else { S.hh.collective = false; if (v === 'single') S.hh.etatCivil = S.hh.etatCivil === 'marie' ? 'celibataire' : S.hh.etatCivil; } touch(); render(); return; } if (/collective|settings\.lang|classeManuelle/.test(t.dataset.bind)) { touch(); render(); return; } touch(); return; }
-    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; it.edited = true; touch(); render(); return; } deepSet(it, f, v); it.edited = true; if (it.type === 'rental' && Array.isArray(it.stale)) { const k = f.replace(/^data\./, ''); if (it.stale.includes(k)) { it.stale = it.stale.filter((x) => x !== k); if (!it.stale.length) it.prevYear = undefined; } } touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
+    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; it.edited = true; touch(); render(); return; } deepSet(it, f, v); it.edited = true; if (it.type === 'rental' && Array.isArray(it.stale)) { const k = f.replace(/^data\./, ''); if (it.stale.includes(k)) it.stale = it.stale.filter((x) => x !== k); settleRental(it); } touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
   }
   function onClick(e) {
     const t = e.target.closest('button, a[data-tab], [data-toggle], [data-go], [data-jump]'); if (!t || t.closest('#forms')) return;
@@ -1230,11 +1234,6 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     its.forEach((i) => {
       const who = esc(nameOf(i.person)), T = esc(TYPES[i.type]?.label || i.type), sp = i.type === 'salary' || i.type === 'pension';
       if (annexOld(i)) li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: Die <b>Anlage 190/210 des Vorjahres</b> wurde von einer älteren Programmversion übernommen – ohne Kaufpreis-Block (Felder 200–208), zweite Abschreibung (z. B. Küche), Eigentümer und Aktennummer. Zieh die Datei noch einmal in dieses Fenster; bereits aktualisierte Werte für 2025 bleiben erhalten.`);
-      if (i.type === 'rental') {      // Kaufpreis-Block (Feld 208) und abgeschriebener Wert (Feld 353) müssen zusammenpassen
-        const vw = (S.annex && S.annex[i.id] && S.annex[i.id].v) || {}; const fm = (i.data && i.data.form) || {}; const g = (k) => +E.num(vw[k] !== undefined && vw[k] !== '' ? vw[k] : fm[k]) || 0;
-        const f208 = ['A.p2201', 'A.p2202', 'A.p2203', 'A.p2204', 'A.p2205', 'A.p2207'].reduce((x, k) => x + g(k), 0), base = +E.num(i.data.amortBase) || 0;
-        if (f208 > 0 && base > 0 && Math.abs(f208 - base) > 1) li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: Die AfA-Basis (${esc(eur2(base))}) passt nicht zum Kaufpreis-Block der Anlage, Feld 208 (${esc(eur2(f208))}) – Differenz ${esc(eur2(Math.abs(base - f208)))}. Entweder fehlt rechts auf Seite 2 ein Betrag (Zusätze in Feld 205, Anteil der Aktkosten in Feld 207), oder die AfA-Basis unten ist anzupassen.`);
-      }
       if (i.type === 'rental' && i.prevYear) { const sv = (i.stale || []).filter((k) => i.data[k] !== undefined && i.data[k] !== ''); li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: ${sv.length ? 'noch Werte aus ' + esc(i.prevYear) + ' – ' + sv.map((k) => esc(RLABEL[k] || k) + ' ' + esc(eur2(E.num(i.data[k])))).join(', ') + '. Beleg 2025 hierher ziehen oder unten ändern; stimmt der Wert weiterhin, unten auf „Geprüft“ klicken.' : 'Angaben aus ' + esc(i.prevYear) + ' – unten prüfen und auf „Geprüft“ klicken.'}`); return; }
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
@@ -1244,6 +1243,19 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (li.length) return `<div class="need warnbox openbox"><b>Noch offen in diesem Schritt</b><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></div>`;
     if (its.length && stepState(st) === 'done') return `<div class="need okbox"><b>✓ Schritt erledigt</b><p>${its.some((i) => i.docId) ? 'Die Belege sind gelesen und rechts im Formular eingetragen.' : 'Die Angaben sind rechts im Formular eingetragen.'} Hier ist nichts mehr zu tun – weiter zum nächsten Schritt.</p></div>`;
     return '';
+  }
+  // Hinweise, die den Schritt nicht aufhalten
+  function noteBox(st) {
+    const notes = [];
+    stepItems(st).filter((i) => !i.disabled && i.type === 'rental').forEach((i) => {
+      const nm = esc(i.data.adresse || '—');
+      // Kaufpreis-Block (Feld 208) und abgeschriebener Wert (Feld 353) sollten zusammenpassen
+      const vw = (S.annex && S.annex[i.id] && S.annex[i.id].v) || {}; const fm = (i.data && i.data.form) || {}; const g = (k) => +E.num(vw[k] !== undefined && vw[k] !== '' ? vw[k] : fm[k]) || 0;
+      const f208 = ['A.p2201', 'A.p2202', 'A.p2203', 'A.p2204', 'A.p2205', 'A.p2207'].reduce((x, k) => x + g(k), 0), base = +E.num(i.data.amortBase) || 0;
+      if (f208 > 0 && base > 0 && Math.abs(f208 - base) > 1) notes.push(`Mietobjekt „${nm}“: Die AfA-Basis (${esc(eur2(base))}) passt nicht zum Kaufpreis-Block der Anlage, Feld 208 (${esc(eur2(f208))}) – Differenz ${esc(eur2(Math.abs(base - f208)))}. Entweder fehlt rechts auf Seite 2 ein Betrag (Zusätze in Feld 205, Anteil der Aktkosten in Feld 207), oder die AfA-Basis unten ist anzupassen.`);
+      if (!i.prevYear) (i.stale || []).filter((k) => SOFT.includes(k) && i.data[k] !== undefined && i.data[k] !== '').forEach((k) => notes.push(`Mietobjekt „${nm}“: ${esc(RLABEL[k] || k)} ${esc(eur2(E.num(i.data[k])))} ist der Wert aus ${esc(i.tplYear || 'dem Vorjahr')} – für 2025 liegt kein Beleg vor. Hat sich der Betrag geändert, unten beim Mietobjekt anpassen.`));
+    });
+    return notes.length ? `<div class="need notebox"><b>Hinweise – kein Muss</b><ul>${notes.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '';
   }
   function init() {
     try { const ls = localStorage.getItem('lux-steuer-2025'); if (ls) S = migrate(JSON.parse(ls)); } catch (e) { /* kein localStorage */ }
