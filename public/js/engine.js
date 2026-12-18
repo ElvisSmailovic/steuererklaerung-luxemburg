@@ -224,25 +224,30 @@
       // Haushaltspersonen für Höchstbetrag
       const nPers = (collective ? 2 : 1) + nKids;
       const groups = {};
-      homes.forEach((it) => { const d = it.data || {}; const key = (d.habitation || 'Wohnung A') + '|' + (d.annee || ''); (groups[key] = groups[key] || []).push(it); });
+      // Alle Kredite für dieselbe Wohnung teilen sich EINEN Höchstbetrag. Kredite ohne eigene Angabe zu Wohnung/Jahr (z. B. frisch eingelesene Zinsbescheinigungen)
+      // gehören zur ersten Wohnung, statt eine zweite Gruppe mit eigenem Höchstbetrag zu bilden.
+      const ref = (homes.find((it) => it.data && it.data.annee) || homes[0]).data || {};
+      homes.forEach((it) => { const d = it.data || {}; const own = d.habitation && ref.habitation && d.habitation !== ref.habitation; const key = (d.habitation || ref.habitation || 'Wohnung A') + '|' + (d.annee || (own ? '' : ref.annee) || ''); (groups[key] = groups[key] || []).push(it); });
       let lineNo = 0;
       Object.entries(groups).forEach(([key, arr], gi) => {
-        const d0 = arr[0].data || {}; const hc = habitCap(d0.annee);
+        const d0 = (arr.find((it) => it.data && it.data.annee) || arr[0]).data || {}; const hc = habitCap(d0.annee);
         const capTotal = hc.cap === Infinity ? Infinity : hc.cap * nPers;
         let intTotal = 0; arr.forEach((it) => { const d = it.data || {}; intTotal += pos(num(d.interets) - num(d.subvention)) * persons.reduce((s, p) => s + shareOf(it, p), 0); });
         const ded = Math.min(intTotal, capTotal);
         const factor = intTotal ? ded / intTotal : 0;
+        let assigned = 0;
         arr.forEach((it) => {
           const d = it.data || {}; const base = ['1033', '1038', '1043'][lineNo];
-          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - num(d.subvention)) * s * factor); per[p].L -= v; add('N.' + col(cp, '1021', '1022'), -v); /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
+          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - num(d.subvention)) * s * factor); assigned += v; per[p].L -= v; add('N.' + col(cp, '1021', '1022'), -v); /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
           if (base) { set('A.' + base, d.banque || ''); set('A.' + String(+base + 1).padStart(4, '0'), d.relation || 'Erwerb/Bau Eigenheim'); set('N.' + String(+base + 2).padStart(4, '0'), num(d.dette)); }
           lineNo++;
         });
+        { const diff = r2(ded - assigned); if (diff && Math.abs(diff) < 0.05) { const p0 = persons[0]; per[p0].L -= diff; add('N.' + col(colOf(p0), '1021', '1022'), -diff); } }      // Rundungscent: Summe der Spalten = abziehbarer Betrag
         if (gi === 0) {
           // Die selbst bewohnte Wohnung ist die Anschrift des Haushalts: fehlende Teile (v. a. die Hausnummer) von dort übernehmen, wenn die Straße dieselbe ist
           const ad = hh.adresse || {}; const nz = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
           const same = !d0.rue || (!!nz(ad.rue) && (nz(d0.rue).includes(nz(ad.rue)) || nz(ad.rue).includes(nz(d0.rue))));
-          set('A.1048', d0.localite || (same ? ad.localite : '') || ''); set('A.1049', d0.numero || (same ? ad.numero : '') || ''); set('A.1050', d0.rue || ad.rue || ''); if (d0.annee) set('D.1051', `01/01/${d0.annee}`);
+          set('A.1048', d0.localite || (same ? ad.localite : '') || ''); { const lead = (x) => (String(x || '').match(/^\s*(\d+\s?[a-zA-Z]?)\s*[, ]\s*\D/) || [])[1] || ''; set('A.1049', d0.numero || lead(d0.rue) || (same ? (ad.numero || lead(ad.rue)) : '') || ''); } set('A.1050', d0.rue || ad.rue || ''); if (d0.annee) set('D.1051', `01/01/${d0.annee}`);
         }
         if (gi === 1) { set('A.1052', d0.localite || ''); set('A.1054', d0.rue || ''); if (d0.annee) set('D.1055', `01/01/${d0.annee}`); }
         L('L', `Eigenheim ${d0.habitation || ''}: Schuldzinsen ${intTotal.toFixed(2)} €, ${hc.label} × ${nPers} Personen`, -ded, intTotal > ded ? `nicht abziehbar: ${(intTotal - ded).toFixed(2)} €` : 'voll abgezogen');
