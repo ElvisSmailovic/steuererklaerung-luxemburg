@@ -87,6 +87,25 @@
     for (const d of todo) { try { const f = await Files.get(d.id); if (!f) continue; const r = await pdfToInputs(f, 0); if (r && r.text) { d.text = r.text.slice(0, 30000); n++; } } catch (e) { /* Beleg bleibt, wie er ist */ } }
     if (n) { learnHouseNo(S); touch(); render(); }
   }
+  // Konsumkredit: Vorlage aus dem Vorjahr und Bescheinigung 2025 desselben Kredits zusammenführen (sonst zählen die Zinsen doppelt).
+  // Derselbe Kredit, wenn (a) ein Namensteil des Kreditgebers der Vorlage im neuen Eintrag oder auf dem Beleg steht, oder (b) der Beleg sagt, dass der Kredit vor dem Steuerjahr gewährt wurde, es genau eine offene Vorlage gibt und die Zinsen nicht gestiegen sind.
+  function mergeLoanTemplates(s) {
+    const STOP = new Set(['credit', 'bank', 'banque', 'services', 'service', 'financial', 'finance', 'luxembourg', 'societe', 'anonyme', 'group', 'groupe', 'kredit', 'pret', 'konsumkredit']); const toks = (v) => nrm(v).split(' ').filter((w) => w.length >= 4 && !STOP.has(w));
+    const fromPrev = (i) => !!(i.prevYear || (i.docId && (s.docs.find((d) => d.id === i.docId) || {}).prev));      // Vorlage aus der Vorjahreserklärung – auch wenn sie schon mit „Geprüft“ bestätigt wurde
+    const tpls = () => s.items.filter((i) => i.type === 'consumerLoan' && fromPrev(i) && !i.disabled); const news = s.items.filter((i) => i.type === 'consumerLoan' && !fromPrev(i) && !i.disabled && i.docId);
+    news.forEach((n) => { const doc = s.docs.find((d) => d.id === n.docId) || {}; const hay = ' ' + nrm([n.data && n.data.creancier, doc.text || ''].join(' ')) + ' '; const all = tpls(); if (!all.length) return;
+      let t = all.find((x) => toks(x.data && x.data.creancier).some((w) => hay.includes(' ' + w + ' ')));
+      if (!t && all.length === 1) { const ym = String(doc.text || '').match(/(?:accord[ée]e?|gew[äa]hrt|abgeschlossen)[^.]{0,40}?(20\d\d)/i); const nI = +E.num(n.data && n.data.interets) || 0, tI = +E.num(all[0].data && all[0].data.interets) || 0; if (ym && +ym[1] < 2025 && nI > 0 && (!tI || nI <= tI * 1.05)) t = all[0]; }
+      if (!t) return; if (!(n.data.relation) && t.data && t.data.relation) n.data.relation = t.data.relation; if (t.person && n.person === 'A' && t.person !== 'A' && !n.edited) { n.person = t.person; if (t.shareA !== undefined) n.shareA = t.shareA; }
+      s.items = s.items.filter((i) => i !== t); });
+  }
+  // Versicherung / Altersvorsorge: Eintrag aus der Vorjahreserklärung (auch schon bestätigt), den eine Bescheinigung 2025 desselben Versicherers mit gleicher Prämie abdeckt, entfällt – sonst zählt der Vertrag doppelt.
+  // Deckt auch den Fall ab, dass die Altersvorsorge (Art. 111bis) im Vorjahr als gewöhnliche Versicherung geführt wurde.
+  function mergeInsuranceTemplates(s) {
+    const fromPrev = (i) => !!(i.prevYear || (i.docId && (s.docs.find((d) => d.id === i.docId) || {}).prev)); const amt = (i) => +E.num(i.data && (i.type === 'insurance' ? i.data.prime : i.data.montant)) || 0; const near = (a, b) => a > 0 && Math.abs(a - b) < 1.5;
+    const news = s.items.filter((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !fromPrev(i) && !i.disabled && i.docId && !(i.data && i.data.src === 'avis'));
+    news.forEach((n) => { const k = insKey(n.data && n.data.compagnie); if (!k) return; const t = s.items.find((x) => x !== n && fromPrev(x) && !x.edited && (x.type === 'insurance' || x.type === 'prevoyance') && insKey(x.data && x.data.compagnie) === k && near(amt(n), amt(x)) && (x.type === n.type || (n.type === 'prevoyance' && x.type === 'insurance')) && (x.type !== 'prevoyance' || x.person === n.person)); if (t) s.items = s.items.filter((i) => i !== t); });
+  }
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
     const docOf = (id) => s.docs.find((d) => d.id === id) || {}; const isSP = (i) => i.type === 'salary' || i.type === 'pension'; const brut = (i) => +E.num(i.data && i.data.brut) || 0;
@@ -108,7 +127,7 @@
     s.items.forEach((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.patches || !Object.keys(i.patches).length) return; if (i.stale.some((k) => k !== 'impotFoncier')) return; const ds = Object.keys(i.patches).map((id) => s.docs.find((d) => d.id === id)).filter(Boolean); if (!ds.length || !ds.every((d) => d.verified)) return; if (i.prevYear) i.prevYear = undefined; if (i.status === 'review') i.status = 'ok'; });
     // 2d) In einer älteren Version mit „Geprüft“ bestätigte Vorjahreswerte blieben als „Vorlage“ markiert (kein Knopf mehr, Schritt dauerhaft gelb) → gelten als bestätigt
     s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && !(i.type === 'rental' && Array.isArray(i.stale) && i.stale.some((k) => k !== 'impotFoncier'))) i.prevYear = undefined; });
-    learnHouseNo(s); s.items.forEach(vefaRule);
+    learnHouseNo(s); s.items.forEach(vefaRule); try { mergeLoanTemplates(s); mergeInsuranceTemplates(s); } catch (e) { /* Vorlagen bleiben stehen */ }
     // 2e) Bankkredit im Schritt „Versicherungen & Konsumkredite“ hochgeladen, von einer älteren Version aber als Eigenheim-Kredit angelegt → Konsumkredit; der Zweck wird noch erfragt
     s.items.forEach((i) => { if (i.type !== 'homeLoan' || i.edited || i.prevYear || i.tpl || i.tplYear || !i.docId || (i.data && (i.data.annee || i.data.rue))) return; const dc = docOf(i.docId); if (dc.step !== 'ins') return; const d = i.data || {};
       i.type = 'consumerLoan'; i.data = { creancier: d.banque || '', dette: d.dette, interets: Math.round(((+E.num(d.interets) || 0) - (+E.num(d.subvention) || 0)) * 100) / 100 }; i.status = 'review'; });
@@ -832,6 +851,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (x.type === 'rental' && prev) vefaRule({ type: 'rental', data });
       S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : sx, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
+    try { mergeLoanTemplates(S); mergeInsuranceTemplates(S); } catch (e) { /* Vorlagen bleiben stehen */ }
   }
   async function freeText() {
     const t = $('#freeText').value.trim(); if (!t || !CAP.sample) return;
