@@ -1,0 +1,13 @@
+{
+  "name": "steuererklaerung-luxemburg",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Geführter Assistent für die luxemburgische Einkommensteuererklärung 2025 (Vordruck 100)",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/run.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

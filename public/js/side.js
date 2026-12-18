@@ -1,0 +1,933 @@
+/* Steuererklärung Luxemburg 2025 – App */
+(function () {
+  'use strict';
+  const E = window.TaxEngine;
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const eur = (v, d) => (v === null || v === undefined || v === '' || isNaN(v)) ? '–' : new Intl.NumberFormat('de-LU', { minimumFractionDigits: d ?? 2, maximumFractionDigits: d ?? 2 }).format(v) + ' €';
+  const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  const deepGet = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
+  const deepSet = (o, p, v) => { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach((k) => { if (a[k] == null || typeof a[k] !== 'object') a[k] = {}; a = a[k]; }); a[ks[ks.length - 1]] = v; };
+
+  // ---------- Belegtypen ----------
+  const TYPES = {
+    salary: { label: 'Lohnbescheinigung', group: 'Einkünfte', icon: 'S', fields: [['employer', 'Arbeitgeber', 't'], ['brut', 'Bruttolohn gesamt (inkl. Sachbezüge, 13. Monat)', 'n'], ['cotis', 'Pflichtbeiträge Sozialversicherung', 'n'], ['rts', 'Einbehaltene Lohnsteuer (RTS)', 'n'], ['cis', 'Ausgezahlter CIS', 'n'], ['co2', 'Ausgezahlter CI-CO2', 'n'], ['cissm', 'Ausgezahlter CISSM', 'n'], ['fd', 'Fahrtkostenabzug FD (Steuerkarte, max. 2.574 €)', 'n'], ['heuresSupp', 'Steuerfreie Überstunden', 'n'], ['nuitDim', 'Zuschläge Nacht/Sonn-/Feiertag', 'n'], ['autresExo', 'Sonstige steuerfreie Bezüge', 'n'], ['regCompl', 'Eigenbeiträge Betriebsrente (max. 1.200 €)', 'n'], ['lieu', 'Arbeitsort (Gemeinde)', 't'], ['exempt', 'Lohn im Ausland steuerpflichtig (DBA)', 'b']] },
+    pension: { label: 'Rentenbescheinigung', group: 'Einkünfte', icon: 'P', fields: [['caisse', 'Rentenkasse', 't'], ['brut', 'Rente brutto', 'n'], ['cotis', 'Pflichtbeiträge', 'n'], ['rts', 'Einbehaltene Steuer', 'n'], ['cip', 'Ausgezahlter CIP', 'n']] },
+    liberal: { label: 'Freiberufliche Tätigkeit', group: 'Einkünfte', icon: 'I', fields: [['activite', 'Tätigkeit', 't'], ['recettes', 'Einnahmen 2025', 'n'], ['depenses', 'Betriebsausgaben 2025', 'n'], ['cotis', 'Sozialversicherungsbeiträge (Selbständige)', 'n']] },
+    commercial: { label: 'Gewerbebetrieb', group: 'Einkünfte', icon: 'C', fields: [['activite', 'Betrieb', 't'], ['recettes', 'Betriebseinnahmen', 'n'], ['depenses', 'Betriebsausgaben', 'n'], ['cotis', 'Sozialversicherungsbeiträge (Selbständige)', 'n']] },
+    capital: { label: 'Kapitalerträge', group: 'Einkünfte', icon: 'CM', fields: [['broker', 'Bank / Broker', 't'], ['kind', 'Art', 's', [['dtt_div', 'Dividenden Aktien aus DBA-Staat (50 % frei)'], ['lux_div', 'Dividenden Luxemburger AG (50 % frei, 15 % QSt)'], ['dtt_other', 'Fonds/ETF-Ausschüttungen aus DBA-Staat (voll)'], ['lux_fund', 'Ausschüttungen Luxemburger Fonds/SICAV'], ['nondtt', 'Erträge aus Nicht-DBA-Staaten'], ['interest', 'Zinsen (ohne 20 % RELIBI)'], ['other', 'Sonstige Kapitalerträge']]], ['gross', 'Bruttoertrag', 'n'], ['whtLux', 'Luxemburger Quellensteuer', 'n'], ['whtForeign', 'Ausländische Quellensteuer', 'n'], ['dttRate', 'Anrechenbarer DBA-Satz in % (Standard 15)', 'n'], ['fees', 'Depot-/Bankgebühren', 'n']] },
+    speculation: { label: 'Spekulationsgewinne (≤ 6 Monate)', group: 'Einkünfte', icon: 'D', fields: [['description', 'Beschreibung', 't'], ['gain', 'Netto-Gewinn (Verluste negativ)', 'n']] },
+    rental: { label: 'Vermietetes Objekt (190/210)', group: 'Immobilien', icon: 'L', fields: [['adresse', 'Straße + Hausnummer', 't'], ['cp', 'PLZ', 't'], ['localite', 'Ort', 't'], ['cadastre', 'Kataster / Urkunde', 't'], ['acheve', 'Fertigstellung', 'd'], ['achete', 'Kaufdatum', 'd'], ['premiereLocation', 'Erste Vermietung', 'd'], ['mois', 'Monate vermietet 2025', 'n'], ['loyers', 'Kaltmiete 2025 (ohne Nebenkosten)', 'n'], ['garages', 'Miete Garage/Stellplatz (separat)', 'n'], ['chargesLoc', 'Nebenkosten ohne Abrechnung an Mieter', 'n'], ['prix', 'Kaufpreis (Urkunde)', 'n'], ['fraisActe', 'Notarkosten', 'n'], ['terrain', 'Anteil Grundstück (oft 20 %)', 'n'], ['tvaRemb', 'Rückerstattete TVA', 'n'], ['amortBase', 'AfA-Basis (Gebäudeanteil)', 'n'], ['amortRate', 'AfA-Satz %', 'n'], ['entretienTotal', 'Instandhaltung/Reparaturen', 'n'], ['fraisDTotal', 'Nicht umgelegte Kosten (Versicherung, Strom, Fonds de travaux)', 'n'], ['banque', 'Kreditinstitut Mietobjekt', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Schuldzinsen 2025', 'n'], ['gerance', 'Verwaltungskosten (Gérance)', 'n'], ['impotFoncier', 'Grundsteuer, Kanal, Müll', 'n'], ['autresF', 'Sonstige Kosten', 'n'], ['forfait', 'Pauschale 35 % (nur Gebäude ≥ 15 Jahre)', 'b'], ['quotePart', 'Vermieteter Anteil % (Standard 100)', 'n'], ['exempt', 'Objekt im Ausland (DBA-befreit)', 'b']] },
+    homeLoan: { label: 'Kredit Eigenheim (Zinsen)', group: 'Immobilien', icon: 'L2', fields: [['banque', 'Kreditinstitut', 't'], ['relation', 'Zweck (Kauf, Bau, Renovierung)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Schuldzinsen 2025', 'n'], ['subvention', 'Zinszuschuss / Bonifikation', 'n'], ['habitation', 'Wohnung (Bezeichnung)', 't'], ['rue', 'Straße + Nr.', 't'], ['localite', 'Ort', 't'], ['annee', 'Jahr der Verfügbarkeit (Einzug/Fertigstellung)', 'n']] },
+    consumerLoan: { label: 'Konsumkredit (Zinsen)', group: 'Sonderausgaben', icon: 'DS', fields: [['creancier', 'Kreditgeber', 't'], ['relation', 'Zweck (Auto, PV-Anlage …)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Zinsen 2025', 'n']] },
+    insurance: { label: 'Versicherung', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Versicherer', 't'], ['risque', 'Risiko (Leben, Haftpflicht, Unfall, Kranken …)', 't'], ['prime', 'Prämie 2025 (inkl. Steuern)', 'n']] },
+    prevoyance: { label: 'Private Altersvorsorge (111bis)', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Anbieter', 't'], ['debut', 'Vertragsbeginn', 'd'], ['fin', 'Vertragsende', 'd'], ['montant', 'Einzahlung 2025', 'n']] },
+    epargneLogement: { label: 'Bausparvertrag', group: 'Sonderausgaben', icon: 'DS', fields: [['caisse', 'Bausparkasse', 't'], ['souscripteur', 'Kennnummer Unterzeichner', 't'], ['debut', 'Vertragsbeginn', 'd'], ['montant', 'Beiträge 2025', 'n']] },
+    regCompl: { label: 'Betriebsrente Eigenbeiträge', group: 'Sonderausgaben', icon: 'DS', fields: [['montant', 'Eigenbeiträge 2025', 'n']] },
+    volontaire: { label: 'Freiwillige Sozialbeiträge', group: 'Sonderausgaben', icon: 'DS', fields: [['montant', 'Beiträge 2025', 'n']] },
+    don: { label: 'Spende', group: 'Sonderausgaben', icon: 'DS', fields: [['beneficiaire', 'Empfänger (anerkannte Organisation)', 't'], ['montant', 'Betrag 2025', 'n']] },
+    childcare: { label: 'Kinderbetreuung / Haushaltshilfe', group: 'Belastungen', icon: 'CE', fields: [['prestataire', 'Einrichtung (Crèche, Maison relais, Tagesmutter)', 't'], ['annuel', 'Eigene Kosten 2025 (nach Chèque-Service)', 'n'], ['mensuel', 'oder: monatliche Kosten', 'n'], ['mois', 'Monate', 'n']] },
+    extraCharge: { label: 'Außergewöhnliche Belastung', group: 'Belastungen', icon: 'CE', fields: [['description', 'Art (z. B. Krankheitskosten)', 't'], ['montant', 'Selbst getragener Betrag', 'n']] },
+    childOutside: { label: 'Kind außerhalb des Haushalts', group: 'Belastungen', icon: 'CE', fields: [['nom', 'Name', 't'], ['prenom', 'Vorname', 't'], ['montant', 'Unterhalt 2025', 'n']] },
+    avance: { label: 'Steuervorauszahlung', group: 'Zahlungen', icon: 'RD', fields: [['description', 'Quartal / Bescheid', 't'], ['montant', 'Gezahlter Betrag', 'n']] },
+    pertes: { label: 'Verlustvortrag', group: 'Zahlungen', icon: 'DS', fields: [['montant', 'Vortragsfähiger Verlust', 'n']] },
+    note: { label: 'Info (nicht steuerrelevant)', group: 'Sonstiges', icon: 'i', fields: [['text', 'Notiz', 't']] }
+  };
+  const GROUPS = ['Einkünfte', 'Immobilien', 'Sonderausgaben', 'Belastungen', 'Zahlungen', 'Sonstiges'];
+
+  // Feldbezeichnungen für die Formularansicht (Spalte Steuerpflichtiger; +1 = Partner)
+  const LBL = { '0101': 'Name', '0103': 'Vorname', '0105': 'Matrikelnummer', '0107': 'Geburtsort', '0109': 'Aktennummer', '0110': 'Beruf', '0112': 'Telefon', '0114': 'E-Mail', '0116': 'Hausnummer – Straße', '0120': 'Postleitzahl', '0121': 'Ort', '0124': 'Land', '0201': 'Kind 1', '0202': 'Kind 1 Matrikel/Geburt', '0204': 'Kind 2', '0205': 'Kind 2 Matrikel/Geburt', '0207': 'Kind 3', '0208': 'Kind 3 Matrikel/Geburt', '0210': 'Kind 4', '0211': 'Kind 4 Matrikel/Geburt', '0228': 'Antrag CIM', '0301': 'Familienstand', '0312': 'Zusammenveranlagung Partner', '0313': 'Datum Partnerschaft', '0501': 'Gewinn Gewerbebetrieb', '0525': 'Summe Gewerbe', '0532': 'Gewinn Gewerbe → S. 20', '0605': 'Einnahmen freiberuflich', '0609': 'Betriebsausgaben', '0629': 'Summe A–D', '0641': 'Summe A–E', '0648': 'Gewinn freiberuflich → S. 20', '0701': 'Bruttolohn 1. Arbeitsverhältnis', '0703': 'Steuerfreier Lohn (DBA)', '0705': 'Bruttolohn 2. Arbeitsverhältnis', '0713': 'Sonstige (Bezeichnung)', '0714': 'Bruttolohn weitere', '0718': 'Summe A–D', '0726': 'Summe A–E', '0730': 'Überstunden (steuerfrei)', '0734': 'Nacht-/Sonntagszuschläge', '0738': 'Sonstige Befreiungen', '0742': 'Bezeichnung Befreiungen', '0743': 'Werbungskosten (Pauschale 540 €)', '0747': 'Fahrtkosten (99 €/Einheit, max. 2.574 €)', '0751': 'Arbeitsort', '0755': 'Summe Abzüge', '0759': 'Nettoeinkünfte Lohn → S. 20', '0761': 'Steuerfrei (DBA)', '0801': 'Rente brutto', '0805': 'Rente 2 brutto', '0809': 'Summe Renten', '0848': 'Summe A+B+C', '0852': 'Werbungskosten Rente (300 €)', '0856': 'Nettoeinkünfte Rente → S. 20', '0901': 'Dividenden LU (nach 50 %)', '0903': 'Erträge aus DBA-Staaten', '0907': 'Erträge Nicht-DBA', '0911': 'Erträge lux. Fonds', '0915': 'Zinsen', '0919': 'Sonstige Kapitalerträge', '0923': 'Summe B+C+D', '0927': 'Werbungskosten Kapital', '0931': 'Freibetrag (1.500 €)', '0935': 'Nettoeinkünfte Kapital → S. 20', '1001': 'Vermietung (lt. 190/210)', '1003': 'Vermietung steuerfrei (DBA)', '1021': 'Schuldzinsen Eigenheim (abzugsfähig)', '1029': 'Summe Vermietung → S. 20', '1033': 'Kreditinstitut 1', '1034': 'Zweck 1', '1035': 'Restschuld 1', '1036': 'Zinsen Kredit 1', '1038': 'Kreditinstitut 2', '1039': 'Zweck 2', '1040': 'Restschuld 2', '1041': 'Zinsen Kredit 2', '1043': 'Kreditinstitut 3', '1044': 'Zweck 3', '1045': 'Restschuld 3', '1046': 'Zinsen Kredit 3', '1048': 'Wohnung A in', '1050': 'Wohnung A Straße', '1051': 'Wohnung A verfügbar seit', '1052': 'Wohnung B in', '1054': 'Wohnung B Straße', '1055': 'Wohnung B verfügbar seit', '1109': 'Spekulationsgewinn', '1133': 'Sonstige Einkünfte → S. 20', '1401': 'Kreditgeber 1', '1402': 'Zweck 1', '1403': 'Restschuld 1', '1404': 'Zinsen 1', '1406': 'Kreditgeber 2', '1407': 'Zweck 2', '1408': 'Restschuld 2', '1409': 'Zinsen 2', '1411': 'Kreditgeber 3', '1412': 'Zweck 3', '1413': 'Restschuld 3', '1414': 'Zinsen 3', '1436': 'Versicherer 1', '1437': 'Risiko 1', '1438': 'Prämie 1', '1440': 'Versicherer 2', '1441': 'Risiko 2', '1442': 'Prämie 2', '1444': 'Versicherer 3', '1445': 'Risiko 3', '1446': 'Prämie 3', '1448': 'Versicherer 4', '1449': 'Risiko 4', '1450': 'Prämie 4', '1452': 'Versicherer 5', '1453': 'Risiko 5', '1454': 'Prämie 5', '1456': 'Versicherer 6', '1457': 'Risiko 6', '1458': 'Prämie 6', '1460': 'Versicherer 7', '1461': 'Risiko 7', '1462': 'Prämie 7', '1464': 'Versicherer 8', '1465': 'Risiko 8', '1466': 'Prämie 8', '1468': 'Summe Zinsen + Prämien', '1470': 'Höchstbetrag (672 € × Personen)', '1471': 'Abziehbar', '1501': 'Freiwillige Beiträge', '1503': 'Vorsorgevertrag 1', '1504': 'Beginn', '1505': 'Ende', '1506': 'Einzahlung 2025', '1508': 'Vorsorgevertrag 2', '1511': 'Einzahlung 2025', '1513': 'Summe Altersvorsorge', '1527': 'Abziehbar (max. 3.200 €)', '1529': 'Bausparkasse 1', '1530': 'Kennnummer', '1531': 'Beginn', '1532': 'Beiträge 2025', '1549': 'Summe Bausparen', '1551': 'Abziehbar Bausparen', '1553': 'Zwischensumme Sonderausgaben', '1554': 'Sonderausgaben (mind. Pauschale)', '1601': 'Pflichtbeiträge Sozialversicherung', '1605': 'Betriebsrente Eigenbeiträge', '1615': 'Spendenempfänger 1', '1616': 'Spende 1', '1633': 'Summe Spenden', '1635': 'Verlustvortrag', '1639': 'Sonderausgaben gesamt → S. 20', '1701': 'Antrag außergewöhnliche Belastungen', '1702': 'Belastungen gesamt', '1704': 'Erläuterung 1', '1705': 'Erläuterung 2', '1715': 'Antrag Haushaltshilfe / Kinderbetreuung', '1716': 'Einrichtung', '1718': 'Monatliche Kosten', '1720': 'Monate', '1722': 'Jahreskosten', '1724': 'Antrag Kinder außerhalb Haushalt', '1726': 'Unterhalt', '1901': 'Einbehaltene Lohnsteuer', '1903': 'Einbehaltene Rentensteuer', '1905': 'Quellensteuer Kapitalerträge LU', '1907': 'Anrechenbare ausländische Steuer', '1915': 'DAC6', '2001': 'Gewerbe', '2009': 'Freiberuf', '2013': 'Lohn', '2017': 'Renten', '2021': 'Kapital', '2025': 'Vermietung', '2029': 'Sonstige', '2033': 'Summe der Einkünfte', '2035': 'Steuerfreie Einkünfte', '2037': 'Sonderausgaben', '2038': 'Einkommen (revenu imposable)' };
+  const PAIRS = new Set(['0701', '0703', '0705', '0714', '0718', '0726', '0730', '0734', '0738', '0743', '0747', '0751', '0755', '0759', '0761', '0801', '0805', '0809', '0848', '0852', '0856', '0501', '0525', '0532', '0605', '0609', '0629', '0641', '0648', '0901', '0903', '0907', '0911', '0915', '0919', '0923', '0927', '0931', '0935', '1001', '1003', '1021', '1029', '1036', '1041', '1046', '1109', '1133', '1468', '1501', '1513', '1527', '1549', '1551', '1601', '1605', '1633', '1901', '1903', '1905', '1907', '2001', '2009', '2013', '2017', '2021', '2025', '2029', '2033', '2035', '0101', '0103', '0105', '0107', '0110', '0112', '0114']);
+  function labelOf(no) {
+    const n = no.replace(/[ab]$/, ''); if (LBL[n]) return LBL[n] + (/a$/.test(no) ? ' – Name' : /b$/.test(no) ? ' – Vorname' : '');
+    const prev = String(+n - 1).padStart(4, '0'); if (PAIRS.has(prev) && LBL[prev]) return LBL[prev] + ' (Partner/in)';
+    // Detailzeilen (Versicherung/Kredite) Partner-Spalte
+    const p2 = String(+n - 1).padStart(4, '0'); if (LBL[p2]) return LBL[p2] + ' (Partner/in)';
+    return 'Feld ' + n;
+  }
+  const SECTIONS = [['01', 'Personalien', 1], ['02', 'Kinder', 2], ['03', 'Familienstand', 3], ['05', 'Gewerbe (C/A)', 5], ['06', 'Freiberuf (I)', 6], ['07', 'Lohn (S)', 7], ['08', 'Renten (P)', 8], ['09', 'Kapitalvermögen (CM)', 9], ['10', 'Vermietung (L)', 10], ['11', 'Sonstige Einkünfte (D)', 11], ['13', 'Sonderausgaben (DS)', 13], ['14', 'Sonderausgaben (DS)', 14], ['15', 'Sonderausgaben (DS)', 15], ['16', 'Sonderausgaben (DS)', 16], ['17', 'Außergewöhnliche Belastungen (CE)', 17], ['18', 'Diverse Anträge (DD)', 18], ['19', 'Quellensteuern (RD)', 19], ['20', 'Einkommen', 20]];
+
+  // ---------- Zustand ----------
+  function defaultState() { return { v: 1, year: 2025, hh: { regime: 'single', collective: false, etatCivil: 'celibataire', classeManuelle: 'auto', A: {}, B: {}, adresse: { pays: 'Luxembourg' } }, children: [], items: [], docs: [], settings: { lang: 'D' }, wiz: { step: 0, ans: {} }, updated: null }; }
+  // Gespeicherte Stände älterer Programmversionen auf die aktuelle Struktur bringen.
+  // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
+  const SCHEMA = 1;
+  const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
+  function migrate(raw) {
+    const s = Object.assign(defaultState(), raw || {}); const d = defaultState();
+    for (let v = +s.v || 1; v < SCHEMA; v++) { if (MIGRATIONS[v]) MIGRATIONS[v](s); }
+    s.v = SCHEMA;
+    if (!s.hh || typeof s.hh !== 'object') s.hh = d.hh; ['A', 'B', 'adresse'].forEach((k) => { if (!s.hh[k] || typeof s.hh[k] !== 'object') s.hh[k] = d.hh[k]; });
+    ['children', 'items', 'docs'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
+    if (!s.settings || typeof s.settings !== 'object') s.settings = d.settings;
+    if (!s.wiz || typeof s.wiz !== 'object') s.wiz = d.wiz; if (!s.wiz.ans || typeof s.wiz.ans !== 'object') s.wiz.ans = {}; s.wiz.step = Math.max(0, Math.min(+s.wiz.step || 0, 13));
+    // Auslesen, das durch Schließen/Neuladen unterbrochen wurde
+    s.docs.forEach((x) => { if (/^(liest|OCR)/.test(x.status || '')) { x.status = 'Fehler'; x.error = 'Das Auslesen wurde unterbrochen – bitte die Datei noch einmal hochladen.'; } });
+    return s;
+  }
+  let S = defaultState();
+  const UI = { tab: 'wizard', settings: false, resultScope: null, open: {}, busy: 0, lastResult: null, saveState: 'lokal', review: null, forms: {} };
+  const CAP = { db: null, user: null, uid: null, sample: null, limits: null, downloads: null };
+
+  function scopes() { const hh = S.hh; if ((hh.regime === 'married' || hh.regime === 'partners') && hh.collective) return ['AB']; const s = ['A']; if (hasB()) s.push('B'); return s; }
+  function hasB() { return S.hh.regime !== 'single' && (S.hh.B?.prenom || S.hh.B?.nom || S.items.some((i) => i.person === 'B' || i.person === 'AB')); }
+  function nameOf(p) { if (p === 'A') return S.hh.A?.prenom || 'Person A'; if (p === 'B') return S.hh.B?.prenom || 'Person B'; return 'Gemeinsam'; }
+  function computeAll() {
+    const out = {}; for (const sc of scopes()) out[sc] = E.compute(S, sc);
+    let cmp = null;
+    if (S.hh.regime === 'married' || S.hh.regime === 'partners') {
+      const coll = E.compute(S, 'AB'); const sB = JSON.parse(JSON.stringify(S)); sB.hh.collective = false; const a = E.compute(sB, 'A'), b = E.compute(sB, 'B');
+      cmp = { coll: coll.summary, indiv: { A: a.summary, B: b.summary, total: a.summary.soldeInklCadep + b.summary.soldeInklCadep, tax: a.summary.taxTotal + b.summary.taxTotal } };
+    }
+    UI.lastResult = { out, cmp }; return UI.lastResult;
+  }
+
+  // ---------- Speichern ----------
+  let saveTimer = null, saving = false, saveAgain = false;
+  function touch() { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* ignorieren */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1200); setSaveState('ändert …'); refreshLive(); if (window.FormSync) window.FormSync(); }
+  async function saveRemote() {
+    if (!CAP.db || !CAP.uid) { setSaveState(CAP.dbTried ? 'nur in diesem Browser' : 'lokal'); return; }
+    if (saving) { saveAgain = true; return; }
+    saving = true; setSaveState('speichert …');
+    try { await CAP.db.collection('data/users/' + CAP.uid).doc('steuer2025').set({ json: JSON.stringify(S), updated: S.updated }); setSaveState('gespeichert'); }
+    catch (e) { setSaveState(e && e.code === 'quota_exceeded' ? 'Speicher voll – Sicherung exportieren' : 'nur in diesem Browser'); }
+    saving = false; if (saveAgain) { saveAgain = false; saveRemote(); }
+  }
+  function setSaveState(t) { UI.saveState = t; const el = $('#saveState'); if (el) el.textContent = t; }
+
+  // ---------- Rendering ----------
+  const TABS = [['start', 'Übersicht'], ['dokumente', 'Dokumente'], ['haushalt', 'Haushalt'], ['belege', 'Belege & Beträge'], ['berechnung', 'Berechnung'], ['formular', 'Formular & PDF'], ['regeln', 'Regeln & Quellen']];
+  function render() {
+    const r = computeAll();
+    $('#nav').innerHTML = stepper();
+    S.wiz = S.wiz || { step: 0, ans: {} }; S.wiz.ans = S.wiz.ans || {};
+    $('#side').innerHTML = previewNote() + (UI.settings ? vSettings(r) : UI.assign ? vAssign() : vStep(r));
+    refreshLive();
+    if (window.WIZ_onChange) window.WIZ_onChange();
+  }
+  function primary(r) { const k = Object.keys(r.out)[0]; return r.out[k]; }
+  function refreshLive() {
+    const r = computeAll(); const scs = Object.keys(r.out);
+    const total = scs.reduce((s, k) => s + r.out[k].summary.soldeInklCadep, 0);
+    const el = $('#live'); if (!el) return;
+    const refund = total < 0;
+    el.innerHTML = `<div class="live-k">${refund ? 'Voraussichtliche Erstattung' : total > 0 ? 'Voraussichtliche Nachzahlung' : 'Saldo'}</div><div class="live-v ${refund ? 'good' : total > 0 ? 'bad' : ''}">${eur(Math.abs(total), 0)}</div><div class="live-s">${scs.map((k) => `Klasse ${r.out[k].summary.cls}${scs.length > 1 ? ' (' + nameOf(k) + ')' : ''} · Steuer ${eur(r.out[k].summary.taxTotal, 0)}`).join('<br>')}</div><div class="live-save">Stand: <span id="saveState">${esc(UI.saveState)}</span></div>`;
+  }
+
+  function tile(k, v, sub, cls) { return `<div class="tile ${cls || ''}"><div class="tk">${k}</div><div class="tv">${v}</div>${sub ? `<div class="ts">${sub}</div>` : ''}</div>`; }
+  function vStart(r) {
+    const scs = Object.keys(r.out);
+    const docsTodo = checklist();
+    let h = `<section class="hero"><div><h1>Einkommensteuererklärung 2025</h1><p class="lead">Unterlagen hochladen oder fotografieren, Beträge prüfen, offiziellen Vordruck 100 ausgefüllt herunterladen. Abgabe bis <b>31.12.2026</b> über MyGuichet.lu (PDF-Upload) oder per Post.</p></div>
+      <div class="hero-act"><label class="btn primary" for="fileIn">Dokumente hinzufügen</label><label class="btn" for="prevIn">Vorjahreserklärung hochladen</label><button class="btn" data-go="haushalt">Haushalt erfassen</button></div></section>`;
+    for (const sc of scs) {
+      const s = r.out[sc].summary; const ref = s.soldeInklCadep < 0;
+      h += `<section><h2>${scs.length > 1 ? 'Erklärung ' + esc(nameOf(sc)) : sc === 'AB' ? 'Zusammenveranlagung ' + esc(nameOf('A')) + ' & ' + esc(nameOf('B')) : 'Ergebnis'}</h2><div class="tiles">
+        ${tile(ref ? 'Erstattung' : s.soldeInklCadep > 0 ? 'Nachzahlung' : 'Saldo', eur(Math.abs(s.soldeInklCadep), 0), s.totalNet ? 'inkl. Pflegeversicherung ' + eur(s.cadep, 0) : 'Noch keine Einkünfte erfasst', ref ? 'good' : s.soldeInklCadep > 0 ? 'bad' : '')}
+        ${tile('Steuer + Beschäftigungsfonds', eur(s.taxTotal, 0), 'Klasse ' + s.cls + ' · Ø ' + (s.avgRate * 100).toFixed(1) + ' %')}
+        ${tile('Bereinigtes Einkommen', eur(s.ria, 0), 'Einkünfte ' + eur(s.totalNet, 0))}
+        ${tile('Grenzsteuersatz', (s.marginal * 100).toFixed(1) + ' %', 'Wert jedes weiteren Abzugs je 100 €: ' + eur(s.marginal * 100, 0))}
+      </div></section>`;
+    }
+    if (r.cmp) {
+      const c = r.cmp; const better = c.coll.taxTotal <= c.indiv.tax ? 'coll' : 'indiv'; const diff = Math.abs(c.coll.taxTotal - c.indiv.tax);
+      h += `<section class="note-box"><h3>Zusammen- oder Einzelveranlagung?</h3><p>Zusammen (Klasse 2): <b>${eur(c.coll.taxTotal, 0)}</b> Steuer · Einzeln (Klasse 1, je eigene Einkünfte): <b>${eur(c.indiv.tax, 0)}</b>. ${better === 'coll' ? 'Die Zusammenveranlagung' : 'Die Einzelveranlagung'} ist um <b>${eur(diff, 0)}</b> günstiger. Umschalten unter „Haushalt“.</p></section>`;
+    }
+    const all = scs.flatMap((k) => r.out[k].warn.map((w) => [k, w])); const tips = scs.flatMap((k) => r.out[k].tips.map((t) => [k, t]));
+    const review = S.items.filter((i) => i.status === 'review').length;
+    h += `<section class="cols"><div><h3>Noch zu tun</h3><ul class="todo">${docsTodo.map((t) => `<li class="${t.ok ? 'ok' : ''}"><span class="chk">${t.ok ? '✓' : ''}</span><div><b>${esc(t.t)}</b><small>${esc(t.d)}</small></div></li>`).join('')}${review ? `<li><span class="chk warn">!</span><div><b>${review} ${review === 1 ? 'Position' : 'Positionen'} aus KI-Erkennung prüfen</b><small>Unter „Belege & Beträge“ gelb markiert.</small></div></li>` : ''}</ul></div>
+      <div><h3>Hinweise & Spartipps</h3><ul class="tips">${all.map(([k, w]) => `<li class="w">${esc(w)}</li>`).join('')}${tips.map(([k, t]) => `<li>${esc(t.text)}${t.saving ? ` <span class="pill good">bis ${eur(t.saving, 0)} Steuer</span>` : ''}</li>`).join('') || '<li class="muted">Noch keine Hinweise.</li>'}</ul>
+      <div class="ai-review"><button class="btn" id="aiReview">KI-Prüfung auf vergessene Abzüge</button><div id="aiReviewOut" class="ai-out">${UI.review ? md(UI.review) : ''}</div></div></div></section>`;
+    return h;
+  }
+  function checklist() {
+    const hasT = (t, p) => S.items.some((i) => i.type === t && (!p || i.person === p || i.person === 'AB'));
+    const hasPay = (p) => S.items.some((i) => (i.type === 'salary' || i.type === 'pension') && i.person === p && +E.num(i.data?.brut) > 0);
+    const L = [];
+    L.push({ t: 'Haushalt & Personalien', d: 'Namen, Matrikelnummern, Adresse, Familienstand, Kinder', ok: !!(S.hh.A?.nom && S.hh.A?.matricule && S.hh.adresse?.cp) });
+    L.push({ t: `Lohnbescheinigung 2025 ${nameOf('A')}`, d: 'Certificat de rémunération (Pflichtanlage)', ok: hasPay('A') });
+    if (S.hh.regime !== 'single') L.push({ t: `Lohnbescheinigung 2025 ${nameOf('B')}`, d: 'Certificat de rémunération / Gehaltsbescheinigung CGPO', ok: hasPay('B') });
+    L.push({ t: 'Kreditbescheinigungen', d: 'Zinsen 2025 + Restschuld 31.12. (Eigenheim, Mietobjekt, Konsumkredite)', ok: hasT('homeLoan') || hasT('consumerLoan') || S.items.some((i) => i.type === 'rental' && +i.data?.interets > 0) });
+    L.push({ t: 'Versicherungsbescheinigungen', d: 'Leben, Haftpflicht, Unfall, Zusatzkranken, Restschuld', ok: hasT('insurance') });
+    L.push({ t: 'Mietobjekt: Abrechnung der Verwaltung', d: 'Mieteinnahmen, Gérance, Nebenkosten, Kaufurkunde für AfA', ok: hasT('rental') });
+    L.push({ t: 'Kapitalerträge', d: 'Jahressteuerbescheinigung Broker: Dividenden, Quellensteuer', ok: hasT('capital') });
+    if (S.children.length) L.push({ t: 'Kinderbetreuung', d: 'Rechnungen Maison relais / Crèche (eigene Kosten nach Chèque-Service)', ok: hasT('childcare') });
+    return L;
+  }
+
+  function vDocs() {
+    const lim = CAP.limits; const canAI = !!CAP.sample;
+    let h = `<section><h1>Dokumente</h1><p class="lead">PDFs, Fotos oder Scans hochladen. Die KI erkennt die Belegart, liest die Beträge aus und legt Positionen an, die du anschließend prüfst. Bilder werden nicht gespeichert – nur die erkannten Werte.</p>
+      <label class="drop" id="drop" for="fileIn"><b>Dateien hierher ziehen oder auswählen</b><span>PDF, JPG, PNG, WebP · Lohnbescheinigungen, Kredit- und Versicherungsbescheinigungen, Verwalterabrechnung, Broker-Steuerbescheinigung, Rechnungen Kinderbetreuung …</span></label>
+      <div class="prevbox"><div><b>Vorjahreserklärung als Basis</b><span>Lade deine Erklärung 2024 (oder älter) bzw. den Steuerbescheid hoch. Übernommen werden Personalien, Matrikelnummern, Adresse, Aktennummer, Familienstand, Kinder sowie wiederkehrende Verträge (Kredite, Versicherungen, Vorsorge, Bausparen, Mietobjekt, Kinderbetreuung) als Vorlage. Am besten das ausgefüllte PDF aus MyGuichet.lu – das wird ohne KI exakt gelesen; Scans und Fotos liest die KI.</span></div><label class="btn primary" for="prevIn">Vorjahreserklärung hochladen</label></div>
+      ${canAI ? '' : '<p class="warnline">KI-Erkennung ist in dieser Ansicht nicht verfügbar. Beträge können unter „Belege & Beträge“ manuell eingetragen werden.</p>'}
+      <div class="textin"><label for="freeText"><b>Oder Angaben als Text eingeben</b> – z. B. „Lebensversicherung Foyer 1.240 € für Anna, Spende Caritas 150 €“</label><textarea id="freeText" rows="3" placeholder="Freitext …"></textarea><button class="btn" id="freeTextGo" ${canAI ? '' : 'disabled'}>Text auswerten</button></div>
+    </section>`;
+    h += `<section><h2>Verarbeitete Dokumente</h2>${S.docs.length ? '' : '<p class="muted">Noch keine Dokumente.</p>'}<div class="doclist">${S.docs.slice().reverse().map((d) => {
+      const its = S.items.filter((i) => i.docId === d.id);
+      return `<div class="doc ${d.status}"><div class="doc-h"><b>${esc(d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}">${esc(d.status)}</span></div>
+        ${d.prev ? '<div class="pill">Vorjahr · Basisdaten</div>' : ''}${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
+        ${(d.warnings || []).map((w) => `<p class="warnline">${esc(w)}</p>`).join('')}
+        ${its.length ? `<ul class="mini">${its.map((i) => `<li><span class="tag">${esc(TYPES[i.type]?.label || i.type)}</span> ${esc(nameOf(i.person))}: ${esc(itemHeadline(i))}</li>`).join('')}</ul>` : ''}
+        <div class="doc-a">${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="Datei erneut wählen und neu auslesen">Neu auslesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen (inkl. Positionen)</button></div></div>`;
+    }).join('')}</div></section>`;
+    return h;
+  }
+  function itemHeadline(i) { const d = i.data || {}; const n = (k) => (d[k] !== undefined && d[k] !== '' ? eur(+d[k]) : ''); const map = { salary: () => (n('brut') ? `${d.employer || ''} brutto ${n('brut')}` : 'Platzhalter – Lohnbescheinigung 2025 fehlt'), pension: () => `brutto ${n('brut')}`, capital: () => `${d.broker || ''} ${n('gross')}`, rental: () => `${d.adresse || ''} Miete ${n('loyers')}`, homeLoan: () => `${d.banque || ''} Zinsen ${n('interets')}`, consumerLoan: () => `${d.creancier || ''} Zinsen ${n('interets')}`, insurance: () => `${d.compagnie || ''} ${d.risque || ''} ${n('prime')}`, childcare: () => `${d.prestataire || ''} ${n('annuel') || n('mensuel')}`, liberal: () => `${d.activite || ''} ${n('recettes')}`, commercial: () => `${d.activite || ''} ${n('recettes')}` }; return (map[i.type] ? map[i.type]() : (d.description || d.beneficiaire || d.compagnie || d.caisse || '') + ' ' + (n('montant') || n('gain'))).trim(); }
+
+  function inp(path, label, type, opts) {
+    const v = deepGet(S, path); const id = 'f_' + path.replace(/\./g, '_');
+    if (type === 's') return `<label class="fld"><span>${label}</span><select id="${id}" data-bind="${path}">${opts.map(([k, l]) => `<option value="${k}" ${String(v ?? '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    if (type === 'b') return `<label class="chkfld"><input type="checkbox" id="${id}" data-bind="${path}" ${v ? 'checked' : ''}> <span>${label}</span></label>`;
+    return `<label class="fld"><span>${label}</span><input id="${id}" data-bind="${path}" type="${type === 'd' ? 'date' : 'text'}" value="${esc(v ?? '')}" ${type === 'n' ? 'inputmode="decimal"' : ''}></label>`;
+  }
+  function vHaushalt() {
+    const hh = S.hh; const pers = (p) => `<div class="card"><h3>${p === 'A' ? 'Steuerpflichtige/r' : 'Ehepartner/in / Partner/in'}</h3><div class="grid">${inp(`hh.${p}.nom`, 'Name', 't')}${inp(`hh.${p}.prenom`, 'Vorname', 't')}${inp(`hh.${p}.matricule`, 'Nationale Matrikelnummer (13 Ziffern)', 't')}${inp(`hh.${p}.lieuNaissance`, 'Geburtsort (Ort / Land)', 't')}${inp(`hh.${p}.profession`, 'Beruf', 't')}${inp(`hh.${p}.tel`, 'Telefon (tagsüber)', 't')}${inp(`hh.${p}.email`, 'E-Mail', 't')}</div></div>`;
+    let h = `<section><h1>Haushalt</h1><p class="lead">Diese Angaben bestimmen Steuerklasse, Höchstbeträge und die Kopfdaten des Vordrucks.</p>
+      <div class="card"><h3>Familienstand & Veranlagung</h3><div class="grid">
+        ${inp('hh.regime', 'Lebenssituation', 's', [['single', 'Alleinstehend'], ['married', 'Verheiratet'], ['partners', 'Eingetragene Partnerschaft (PACS)'], ['cohab', 'Unverheiratet zusammenlebend']])}
+        ${inp('hh.etatCivil', 'Familienstand (Formular)', 's', [['celibataire', 'Ledig'], ['marie', 'Verheiratet'], ['divorce', 'Geschieden'], ['veuf', 'Verwitwet']])}
+        ${(hh.regime === 'married' || hh.regime === 'partners') ? inp('hh.collective', 'Zusammenveranlagung (Klasse 2)', 'b') : ''}
+        ${hh.regime === 'partners' ? inp('hh.partenariatDate', 'Datum der Partnerschaftserklärung', 'd') : ''}
+        ${inp('hh.classeManuelle', 'Steuerklasse', 's', [['auto', 'automatisch ermitteln'], ['1', '1'], ['1a', '1a'], ['2', '2']])}
+        ${inp('hh.dossier', 'Aktennummer (falls vorhanden)', 't')}
+        ${inp('hh.bureau', 'Steuerbüro (bureau d’imposition)', 't')}
+        ${hh.regime === 'single' || hh.regime === 'cohab' ? inp('hh.cimDemande', 'CIM beantragen (alleinerziehend, anderer Elternteil wohnt nicht im Haushalt)', 'b') : ''}
+      </div>${hh.regime === 'partners' && hh.collective ? '<p class="hint">Partner: Zusammenveranlagung nur, wenn die Partnerschaft das ganze Jahr 2025 bestand und ein gemeinsamer Wohnsitz bestand. Beim ersten Mal Partnerschaftserklärung beilegen.</p>' : ''}${hh.regime === 'cohab' ? '<p class="hint">Unverheiratete Paare geben getrennte Erklärungen ab. Gemeinsame Kinder geben nur dem Elternteil, dem die Steuerermäßigung zusteht, die Klasse 1a.</p>' : ''}</div>
+      ${pers('A')}${hh.regime !== 'single' ? pers('B') : ''}
+      <div class="card"><h3>Wohnsitz</h3><div class="grid">${inp('hh.adresse.numero', 'Hausnummer', 't')}${inp('hh.adresse.rue', 'Straße', 't')}${inp('hh.adresse.cp', 'Postleitzahl', 't')}${inp('hh.adresse.localite', 'Ort', 't')}${inp('hh.adresse.pays', 'Land', 't')}</div></div>
+      <div class="card"><h3>Kinder</h3>${S.children.map((k, i) => `<div class="kid"><div class="grid">${inp(`children.${i}.nom`, 'Name', 't')}${inp(`children.${i}.prenom`, 'Vorname', 't')}${inp(`children.${i}.matricule`, 'Matrikelnummer', 't')}${inp(`children.${i}.naissance`, 'Geburtsdatum', 'd')}${inp(`children.${i}.household`, 'Lebt im Haushalt', 'b')}${hh.regime === 'cohab' ? inp(`children.${i}.attributaire`, 'Steuerermäßigung bei', 's', [['A', nameOf('A')], ['B', nameOf('B')]]) : ''}</div><button class="btn sm ghost" data-delkid="${i}">Kind entfernen</button></div>`).join('')}<button class="btn" id="addKid">Kind hinzufügen</button></div>
+    </section>`;
+    return h;
+  }
+  function personSel(it) {
+    const opts = S.hh.regime === 'single' ? [['A', nameOf('A')]] : [['A', nameOf('A')], ['B', nameOf('B')], ['AB', 'Gemeinsam']];
+    return `<label class="fld sm"><span>Person</span><select data-ip="${it.id}" data-f="person">${opts.map(([k, l]) => `<option value="${k}" ${it.person === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>${it.person === 'AB' ? `<label class="fld sm"><span>Anteil ${esc(nameOf('A'))} %</span><input data-ip="${it.id}" data-f="shareA" value="${esc(it.shareA ?? 50)}" inputmode="decimal"></label>` : ''}`;
+  }
+  function itemCard(it) {
+    const T = TYPES[it.type] || TYPES.note; const open = UI.open[it.id] ?? (it.status === 'review' || !it.docId);
+    const extra = it.type === 'rental' ? rentalInfo(it) : it.type === 'homeLoan' ? homeInfo(it) : '';
+    return `<div class="item ${it.status === 'review' ? 'review' : ''} ${it.disabled ? 'off' : ''}" id="it_${it.id}"><div class="item-h" data-toggle="${it.id}"><span class="badge">${T.icon}</span><div class="item-t"><b>${esc(T.label)}</b><small>${esc(nameOf(it.person))} · ${esc(itemHeadline(it) || '—')}</small></div>${it.prevYear ? `<span class="pill">Vorlage ${esc(it.prevYear)}</span>` : ''}${it.status === 'review' ? '<span class="pill warn">prüfen</span>' : it.docId ? '<span class="pill">aus Dokument</span>' : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
+      ${open ? `<div class="item-b"><div class="grid">${personSel(it)}${T.fields.map(([k, l, ty, op]) => fieldFor(it, k, l, ty, op)).join('')}</div>${it.prevYear && (it.type === 'salary' || it.type === 'pension') ? `<p class="warnline">Platzhalter aus ${esc(it.prevYear)} (Arbeitsort, Fahrtkosten). Lohnbescheinigung 2025 hochladen – sie ersetzt diesen Eintrag automatisch.</p>` : it.prevYear ? `<p class="warnline">Werte aus der Erklärung ${esc(it.prevYear)} übernommen – Beträge auf 2025 aktualisieren (neue Bescheinigung hochladen oder hier ändern). Vertrag beendet? „Nicht berücksichtigen“.</p>` : ''}${it.evidence ? `<p class="evi">Fundstelle: ${esc(it.evidence)}</p>` : ''}${extra}
+        <div class="item-a">${it.status === 'review' ? `<button class="btn sm primary" data-ok="${it.id}">Geprüft</button>` : ''}<button class="btn sm" data-dup="${it.id}">Duplizieren</button><button class="btn sm" data-dis="${it.id}">${it.disabled ? 'Aktivieren' : 'Nicht berücksichtigen'}</button><button class="btn sm ghost" data-del="${it.id}">Löschen</button></div></div>` : ''}</div>`;
+  }
+  function fieldFor(it, k, l, ty, op) {
+    const v = it.data?.[k];
+    if (ty === 's') return `<label class="fld"><span>${l}</span><select data-ip="${it.id}" data-f="data.${k}">${op.map(([a, b]) => `<option value="${a}" ${v === a ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
+    if (ty === 'b') return `<label class="chkfld"><input type="checkbox" data-ip="${it.id}" data-f="data.${k}" ${v ? 'checked' : ''}> <span>${l}</span></label>`;
+    return `<label class="fld"><span>${l}</span><input data-ip="${it.id}" data-f="data.${k}" type="${ty === 'd' ? 'date' : 'text'}" value="${esc(v ?? '')}" ${ty === 'n' ? 'inputmode="decimal"' : ''}></label>`;
+  }
+  function rentalInfo(it) {
+    const R = E.rental(it); const sug = E.suggestAmortRate(it.data?.acheve, it.data?.achete);
+    return `<div class="calcbox"><div>Mieteinnahmen <b>${eur(R.loyers)}</b></div><div>Werbungskosten ${R.forfait ? '(Pauschale)' : ''} <b>${eur(R.part402)}</b> + Zinsen/Sonstige <b>${eur(R.non)}</b></div><div>davon AfA <b>${eur(R.amort)}</b></div><div class="res">Einkünfte <b>${eur(R.net)}</b></div><p class="hint">AfA-Vorschlag: ${sug.rate} % – ${esc(sug.why)}.${!it.data?.amortBase && it.data?.prix ? ' AfA-Basis = (Kaufpreis + Notar − Grundstück − TVA-Rückerstattung).' : ''} ${R.hint ? esc(R.hint) : ''}</p>${(+it.data?.amortRate || 0) === 0 ? `<button class="btn sm" data-amort="${it.id}">AfA ${sug.rate} % und Basis übernehmen</button>` : ''}</div>`;
+  }
+  function homeInfo(it) { const c = E.habitCap(it.data?.annee); const n = ((S.hh.collective && (S.hh.regime === 'married' || S.hh.regime === 'partners')) ? 2 : 1) + S.children.filter((k) => k.household !== false).length; return `<div class="calcbox"><div>${esc(c.label)} × ${n} Personen = <b>${c.cap === Infinity ? 'unbegrenzt' : eur(c.cap * n, 0)}</b></div><p class="hint">Jahr der Verfügbarkeit = Jahr, ab dem die Wohnung selbst genutzt werden konnte (Festsetzung des Nutzungswerts). Der Nutzungswert beträgt 0 €.</p></div>`; }
+  function vBelege() {
+    let h = `<section><h1>Belege & Beträge</h1><p class="lead">Alle Positionen, die in die Berechnung eingehen. Gelb = von der KI erkannt, bitte gegen den Beleg prüfen.</p>
+      <div class="addbar"><select id="addType">${GROUPS.map((g) => `<optgroup label="${g}">${Object.entries(TYPES).filter(([, t]) => t.group === g).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn primary" id="addItem">Position hinzufügen</button>${S.items.some((i) => i.status === 'review') ? '<button class="btn" id="okAll">Alle als geprüft markieren</button>' : ''}</div></section>`;
+    for (const g of GROUPS) { const its = S.items.filter((i) => (TYPES[i.type] || TYPES.note).group === g); if (!its.length) continue; h += `<section><h2>${g}</h2>${its.map(itemCard).join('')}</section>`; }
+    if (!S.items.length) h += '<section><p class="muted">Noch keine Positionen. Lade Dokumente hoch oder füge Positionen manuell hinzu.</p></section>';
+    return h;
+  }
+  const SECN = { S: 'Lohn', P: 'Renten', C: 'Gewerbe', I: 'Freiberuf', CM: 'Kapital', L: 'Vermietung', D: 'Sonstige', DS: 'Sonderausgaben', TOT: 'Summen', CE: 'Abzüge vom Einkommen', TAX: 'Steuer', CRED: 'Steuerkredite', IMP: 'Anrechnung', CAD: 'Pflegeversicherung' };
+  function vCalc(r) {
+    let h = '<section><h1>Berechnung</h1><p class="lead">Jeder Schritt mit Rechtsgrundlage. Barème 2025 (Art. 118 L.I.R.), geprüft gegen die amtlichen Steuertabellen 2025.</p></section>';
+    for (const [sc, res] of Object.entries(r.out)) {
+      const s = res.summary;
+      h += `<section><h2>${sc === 'AB' ? 'Zusammenveranlagung' : 'Erklärung ' + esc(nameOf(sc))} · Klasse ${s.cls}</h2><table class="calc"><tbody>${res.lines.map((l) => `<tr class="${l.sec}"><td class="sec">${SECN[l.sec] || l.sec}</td><td>${esc(l.label)}${l.note ? `<small>${esc(l.note)}</small>` : ''}</td><td class="num">${l.amount === null ? '' : eur(l.amount)}</td></tr>`).join('')}
+        <tr class="final"><td class="sec">Ergebnis</td><td>${s.solde < 0 ? 'Erstattung' : 'Nachzahlung'} Einkommensteuer${s.cadep ? ' + Pflegeversicherung' : ''}</td><td class="num">${eur(Math.abs(s.soldeInklCadep))}</td></tr></tbody></table></section>`;
+    }
+    if (r.cmp) h += `<section class="note-box"><h3>Vergleich Zusammen- vs. Einzelveranlagung</h3><table class="calc"><tr><td>Zusammen (Klasse 2)</td><td class="num">${eur(r.cmp.coll.taxTotal)}</td></tr><tr><td>Einzeln ${esc(nameOf('A'))} (Klasse ${r.cmp.indiv.A.cls})</td><td class="num">${eur(r.cmp.indiv.A.taxTotal)}</td></tr><tr><td>Einzeln ${esc(nameOf('B'))} (Klasse ${r.cmp.indiv.B.cls})</td><td class="num">${eur(r.cmp.indiv.B.taxTotal)}</td></tr></table><p class="hint">Einzelveranlagung von Ehepaaren (Art. 3ter): reine Individualbesteuerung, gemeinsame Posten 50/50. Die Variante „mit Reallokation“ ist nicht simuliert.</p></section>`;
+    return h;
+  }
+  function vForm(r) {
+    let h = `<section><h1>Formular & PDF</h1><p class="lead">Die Werte werden in den offiziellen ACD-Vordruck 100 (und je Mietobjekt in die Anlage 190/210) eingetragen. Das PDF kann über MyGuichet.lu („ACD (Modèle 100) – dépôt PDF“) hochgeladen oder unterschrieben per Post geschickt werden.</p>
+      <div class="card"><div class="grid">${inp('settings.lang', 'Formularsprache', 's', [['D', 'Deutsch (Vordruck 100 D)'], ['F', 'Französisch (modèle 100 F)']])}</div>
+      <div class="pdfsrc" id="pdfsrc"></div>
+      <div class="btnrow" id="pdfBtns"></div><p class="hint">Vor dem Absenden: PDF öffnen, Seite 20 unterschreiben (beide Partner bei Zusammenveranlagung), Lohnbescheinigungen und ggf. Kreditbescheinigung beilegen. Summenfelder berechnet Acrobat beim Öffnen automatisch neu.</p></div></section>`;
+    for (const [sc, res] of Object.entries(r.out)) {
+      const groups = {}; Object.entries(res.cases).forEach(([k, v]) => { const no = k.split('.')[1]; if (!/^\d{4}/.test(no)) return; const sec = no.slice(0, 2); (groups[sec] = groups[sec] || []).push([no, k, v]); });
+      h += `<section><h2>Eingabehilfe ${sc === 'AB' ? '(gemeinsam)' : esc(nameOf(sc))} – Vordruck 100</h2><p class="hint">Gleiche Feldnummern wie im MyGuichet-Assistenten und im Papierformular.</p>`;
+      for (const [pre, title, page] of SECTIONS) { const g = groups[pre]; if (!g) continue; g.sort((a, b) => a[0].localeCompare(b[0])); h += `<h4>${title} <small>Seite ${page}</small></h4><table class="cases">${g.map(([no, k, v]) => `<tr><td><span class="box">${no.replace(/[ab]$/, '')}</span></td><td>${esc(labelOf(no))}</td><td class="num">${typeof v === 'number' ? eur(v) : v === true ? '☒' : esc(fmtRadio(v))}</td><td><button class="copy" data-copy="${typeof v === 'number' ? v.toFixed(2).replace('.', ',') : esc(String(v))}" title="Kopieren">⧉</button></td></tr>`).join('')}</table>`; }
+      res.rentals.forEach((rt) => { const c = E.cases190(rt.it, S, rt.R); h += `<h4>Anlage 190/210 – ${esc(rt.label)}</h4><table class="cases">${Object.entries(c).filter(([k]) => /\d/.test(k)).map(([k, v]) => `<tr><td><span class="box">${k.split('.')[1].replace(/^p\d/, '')}</span></td><td>${esc(k.split('.')[1])}</td><td class="num">${typeof v === 'number' ? eur(v) : esc(String(v))}</td><td></td></tr>`).join('')}</table>`; });
+      h += '</section>';
+    }
+    return h;
+  }
+  function fmtRadio(v) { return { marie: 'verheiratet', celibataire: 'ledig', divorce: 'geschieden', veuf: 'verwitwet', DAC6N: 'nein', oui: 'ja', non: 'nein' }[v] || v; }
+  function vRegeln() {
+    const P = E.P;
+    const rows = [['Steuertarif 2025', '0 % bis 13.230 €, 8–38 % in 2.205–2.295-€-Stufen, 39 % ab 54.090 €, 40 % ab 117.450 €, 41 % ab 176.160 €, 42 % ab 234.870 €', 'https://impotsdirects.public.lu/fr/az/t/tarif_pers.html'], ['Klasse 2', 'Splitting: 2 × Tarif(Einkommen/2)', 'https://impotsdirects.public.lu/fr/az/c/class_resid.html'], ['Klasse 1a', 'Tarif auf Einkommen minus ¼ der Differenz zu 79.380 €, Grenzsatz max. 39/40/41/42 % (Art. 120bis)', 'https://impotsdirects.public.lu/fr/az/c/class_resid.html'], ['Beschäftigungsfonds', '7 % der Steuer, 9 % ab 150.000 € (Kl. 1/1a) bzw. 300.000 € (Kl. 2)', 'https://impotsdirects.public.lu/fr/az/t/tarif_pers.html'], ['Werbungskosten Lohn', '540 € Pauschale je Arbeitnehmer; Fahrtkosten 99 €/Entfernungseinheit ab der 5., max. 2.574 €', 'https://impotsdirects.public.lu/fr/az/f/frais-deplacement-forfaitaires.html'], ['Sonderausgaben-Pauschale', '480 € (960 € bei Zusammenveranlagung, wenn beide Arbeitnehmer)', ''], ['Versicherungen + Konsumkreditzinsen', '672 € je Haushaltsmitglied (Erwachsene + Kinder)', 'https://impotsdirects.public.lu/fr/az/a/assurances.html'], ['Altersvorsorge 111bis', '3.200 € je Person', 'https://impotsdirects.public.lu/fr/az/p/prevoyance_vieillesse.html'], ['Bausparen', '672 € (1.344 € bei 18–40 Jahren am 1.1.2025), + 672 € je Kind', 'https://impotsdirects.public.lu/fr/az/c/cotis-epargne-logement.html'], ['Betriebsrente', 'Eigenbeiträge bis 1.200 €', ''], ['Spenden', 'mind. 120 €, max. 20 % der Einkünfte bzw. 1 Mio. €', ''], ['Eigenheim-Zinsen ab 2024', 'Einzugsjahr + 1 Folgejahr voll, dann 4.000 € (4 Jahre), 3.000 € (5 Jahre), danach 2.000 € – je Haushaltsmitglied', 'https://impotsdirects.public.lu/fr/az/h/habit_pers.html'], ['Vermietung', 'Abschreibung 2 % Regelsatz (4 %/6 % beschleunigt), Pauschale 35 % max. 2.700 € nur für Gebäude ≥ 15 Jahre', 'https://impotsdirects.public.lu/dam-assets/fr/formulaires/pers_physiques/2024/190-210-annexe-f.pdf'], ['Kapitalerträge', 'Dividenden voll steuerpflichtiger Gesellschaften 50 % frei; Freibetrag 1.500 € (3.000 € zusammen); Pauschale 25 €', ''], ['Kinderbetreuung/Haushaltshilfe', 'Pauschale bis 5.400 €/Jahr, max. 450 €/Monat, Kinder unter 14 Jahren', 'https://impotsdirects.public.lu/fr/az/a/abat_forf_dom.html'], ['Außergewöhnliche Belastungen', 'Abzug über der zumutbaren Belastung (0–10 % je Einkommen/Kinderzahl)', 'https://impotsdirects.public.lu/fr/az/c/charg_extra.html'], ['Abattement extra-professionnel', '4.500 €, wenn beide Partner berufstätig und zusammen veranlagt', 'https://impotsdirects.public.lu/fr/az/a/abat_extrapro.html'], ['CIS / CI-CO2 2025', 'CIS 600 € bei 11.266–40.000 € Bruttolohn, auslaufend bis 80.000 €; CI-CO2 192 €', 'https://impotsdirects.public.lu/fr/az/c/credit-impot-salaries/cis2025.html'], ['CIM 2025', '3.504 € bis 60.000 €, dann linear auf 750 € bei 105.000 €', 'https://impotsdirects.public.lu/fr/az/c/cim.html'], ['Pflegeversicherung', '1,4 % auf Kapital-, Miet- und sonstige Einkünfte', 'https://impotsdirects.public.lu/fr/az/a/assur_depen.html'], ['PV-Anlage', 'Bis 30 kWp gilt die Stromerzeugung als Liebhaberei – keine Angabe nötig', 'https://klima-agence.lu/de/steuerliche-behandlung-natuerlicher-personen-die-eine-photovoltaikanlage-betreiben'], ['Frist', 'Abgabe 7.4.2026 bis 31.12.2026', 'https://guichet.public.lu/de/citoyens/fiscalite/declaration-impot-decompte/activite-professionnelle/declaration-revenus/declaration-impot.html']];
+    return `<section><h1>Regeln & Quellen</h1><p class="lead">Rechenparameter Steuerjahr ${P.year}. Grundlage: L.I.R., ACD-Seiten, offizieller Vordruck 100 und Anlage 190/210 (Stand 2025).</p><table class="calc">${rows.map(([a, b, c]) => `<tr><td><b>${a}</b></td><td>${b}${c ? `<br><a href="${c}" target="_blank" rel="noopener">Quelle</a>` : ''}</td></tr>`).join('')}</table>
+      <h3>Nicht abgedeckt</h3><ul class="tips"><li>Außerordentliche Einkünfte (Abfindungen, Art. 131/132) – Sondersatz wird nicht berechnet.</li><li>Gewinnermittlung Gewerbe (Vordruck 110) und Gewerbesteuer – nur Gewinnübernahme.</li><li>Nichtansässige / Assimilation, Einzelveranlagung mit Reallokation.</li><li>Veräußerung von Immobilien (Vordruck 700) – nur Spekulationsgewinne aus Wertpapieren.</li></ul>
+      <h3>Datenschutz</h3><p>Bilder und PDFs bleiben in deinem Browser; zur Erkennung werden Seitenbilder bzw. -text einmalig an Claude geschickt. Gespeichert werden nur die erkannten Werte, in deinem privaten Bereich dieser Seite (für niemanden sonst lesbar) und lokal im Browser.</p>
+      <div class="btnrow"><button class="btn" id="exportJson">Sicherung exportieren (JSON)</button><label class="btn" for="importJson">Sicherung laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn ghost" id="resetAll">Alles zurücksetzen</button></div></section>`;
+  }
+
+  // ---------- PDF ----------
+  async function getFormBytes(kind) {
+    const lang = S.settings.lang === 'F' ? 'f' : 'd';
+    const file = kind === '100' ? `100${lang}-2025.pdf` : `190-210${lang}-2025.pdf`;
+    if (UI.forms[file]) return UI.forms[file];
+    try { const r = await fetch('forms/' + file); if (r.ok) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length > 10000) { UI.forms[file] = b; return b; } } } catch (e) { /* nicht gebündelt */ }
+    return null;
+  }
+  async function initFormTab() {
+    const box = $('#pdfsrc'), btns = $('#pdfBtns'); if (!box) return;
+    const b100 = await getFormBytes('100'); const b190 = await getFormBytes('190');
+    const lang = S.settings.lang === 'F' ? 'f' : 'd';
+    if (!b100 || (!b190 && S.items.some((i) => i.type === 'rental'))) {
+      box.innerHTML = `<p class="warnline">Leeres Formular-PDF fehlt. Bitte die offiziellen Vordrucke von der ACD laden und hier auswählen: <a href="https://impotsdirects.public.lu/fr/formulaires/pers_physiques.html" target="_blank" rel="noopener">impotsdirects.public.lu → Formulaires → Personnes physiques</a> (100${lang.toUpperCase()} 2025${S.items.some((i) => i.type === 'rental') ? `, 190-210${lang.toUpperCase()} 2025` : ''}).</p><label class="btn" for="formIn">Leere Formulare auswählen</label><input type="file" id="formIn" accept="application/pdf" multiple hidden>`;
+    } else box.innerHTML = '<p class="okline">Offizielle Vordrucke 2025 bereit.</p>';
+    const r = UI.lastResult || computeAll();
+    const parts = [];
+    for (const [sc] of Object.entries(r.out)) parts.push(`<button class="btn primary" data-pdf100="${sc}" ${b100 ? '' : 'disabled'}>Vordruck 100${sc === 'AB' ? '' : ' ' + esc(nameOf(sc))} als PDF</button>`);
+    S.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((it) => parts.push(`<button class="btn" data-pdf190="${it.id}" ${b190 ? '' : 'disabled'}>Anlage 190/210 ${esc(it.data?.adresse || '')}</button>`));
+    parts.push('<button class="btn ghost" id="copyAll">Alle Werte als Text kopieren</button>');
+    btns.innerHTML = parts.join('') + '<div id="pdfMsg" class="hint"></div>';
+  }
+  async function makePdf(kind, ref) {
+    const msg = $('#pdfMsg'); const set = (t) => { if (msg) msg.textContent = t; };
+    if (!window.PDFLib) { set('PDF-Bibliothek nicht geladen.'); return; }
+    const bytes = await getFormBytes(kind); if (!bytes) { set('Leeres Formular fehlt.'); return; }
+    set('PDF wird erstellt …');
+    let cases, name;
+    const r = computeAll();
+    if (kind === '100') { cases = r.out[ref].cases; name = `Modele100_2025_${(ref === 'B' ? S.hh.B?.nom : S.hh.A?.nom) || 'Erklaerung'}${ref === 'B' ? '_' + (S.hh.B?.prenom || '') : ''}.pdf`; }
+    else { const it = S.items.find((i) => i.id === ref); cases = E.cases190(it, S, E.rental(it)); name = `Anlage190-210_2025_${(it.data?.adresse || 'Objekt').replace(/[^\w]+/g, '_')}.pdf`; }
+    try {
+      const res = await window.PdfFill.fillPdf(window.PDFLib, bytes.slice(0), cases);
+      if (!CAP.downloads) { set(`Erstellt (${res.done.length} Felder), aber Download ist in dieser Ansicht nicht verfügbar. Werte über „Alle Werte als Text kopieren“ übernehmen.`); return; }
+      await CAP.downloads.save({ filename: name, data: new Blob([res.bytes], { type: 'application/pdf' }) });
+      set(`${res.done.length} Felder eingetragen.${res.errors.length ? ' Nicht übernommen: ' + res.errors.join('; ') : ''}`);
+    } catch (e) { set(e && e.code === 'declined' ? 'Download abgebrochen.' : 'Fehler: ' + (e.message || e.code || e)); }
+  }
+
+  // ---------- KI-Erkennung ----------
+  const SCHEMA_TXT = Object.entries(TYPES).filter(([k]) => k !== 'note').map(([k, t]) => `- ${k} (${t.label}): ${t.fields.map(([f, l, ty, op]) => `${f}${ty === 'n' ? ':Zahl' : ty === 'd' ? ':YYYY-MM-DD' : ty === 'b' ? ':bool' : ''}${op ? ' [' + op.map((o) => o[0]).join('|') + ']' : ''}`).join(', ')}`).join('\n');
+  function householdCtx() {
+    const k = S.children.map((c) => `${c.prenom || ''} ${c.nom || ''}`.trim()).filter(Boolean).join(', ');
+    const props = S.items.filter((i) => i.type === 'rental').map((i) => `Mietobjekt: ${i.data?.adresse || ''} ${i.data?.localite || ''}`).concat(S.items.filter((i) => i.type === 'homeLoan').map((i) => `Eigenheim: ${i.data?.rue || ''} ${i.data?.localite || ''}`));
+    return `Person A = ${[S.hh.A?.prenom, S.hh.A?.nom].filter(Boolean).join(' ') || '(unbekannt)'}; Person B = ${[S.hh.B?.prenom, S.hh.B?.nom].filter(Boolean).join(' ') || '(keine/unbekannt)'}; Lebenssituation: ${S.hh.regime}; Wohnadresse: ${[S.hh.adresse?.rue, S.hh.adresse?.localite].filter(Boolean).join(' ') || '(unbekannt)'}; Kinder: ${k || 'keine erfasst'}. ${props.join('; ')}`;
+  }
+  function extractionPrompt(name, text) {
+    return `Du bist Experte für luxemburgische Einkommensteuer (Steuerjahr 2025, Vordruck/modèle 100). Lies das folgende Dokument (Bilder${text ? ' und extrahierter Text' : ''}) und extrahiere alle für die Steuererklärung 2025 relevanten Angaben.
+
+Haushalt: ${householdCtx()}
+Dateiname: ${name}
+${text ? 'Extrahierter PDF-Text (kann unvollständig sein):\n"""\n' + text.slice(0, 24000) + '\n"""\n' : ''}
+Positionstypen und Felder (data):
+${SCHEMA_TXT}
+
+Regeln:
+- Beträge als Zahl in EUR (Punkt als Dezimaltrenner, ohne Tausendertrennzeichen). Nur Werte für das Jahr 2025. Felder weglassen, die nicht im Dokument stehen – nichts erfinden.
+- person: "A", "B" oder "AB" (gemeinsam, dann shareA in %), anhand der Namen im Dokument. Unklar → "A" und in warnings vermerken.
+- Certificat de rémunération / Lohnbescheinigung: brut = Rémunération brute (Bruttolohn gesamt inkl. Sachbezüge), cotis = Cotisations sociales (Kranken-, Renten-, Pflegeversicherung), rts = Retenue d'impôt, cis/co2/cissm = bonifiés, fd = Frais de déplacement (FD), heuresSupp/nuitDim = steuerfreie Anteile. Gehaltsbescheinigung Staatsbeamte (CGPO) analog.
+- Kreditbescheinigung (certificat d'intérêts): Eigenheim (Wohnadresse) → homeLoan; Mietobjekt → Werte in rental (banque, dette, interets) nur wenn das Objekt eindeutig ist, sonst homeLoan mit warning; Auto/PV/sonstige → consumerLoan.
+- Versicherungen: nur Leben, Tod, Unfall, Invalidität, Krankheit, Haftpflicht (bei Kfz NUR Haftpflichtanteil). Hausrat, Feuer, Diebstahl, Kasko, Glasbruch NICHT aufnehmen. Restschuldversicherung (assurance solde restant dû) als insurance mit risque "Restschuld".
+- Verwalterabrechnung (z. B. décompte de gérance) → rental mit loyers, garages, gerance, impotFoncier, fraisDTotal (nicht vom Mieter erstattete Kosten), entretienTotal.
+- Broker-/Bank-Steuerbescheinigung → capital, aggregiert je Art (kind): Aktiendividenden aus DBA-Staaten (USA, Kanada, Japan, EU …) = dtt_div; Fonds/ETF-Ausschüttungen = dtt_other bzw. lux_fund; Zinsen mit 20 % RELIBI weglassen. Verkäufe mit Haltedauer ≤ 6 Monate → speculation.
+- Rechnungen Maison relais/Crèche → childcare (annuel = vom Haushalt selbst bezahlter Betrag 2025).
+- Bescheinigung Vorsorgevertrag (Art. 111bis) → prevoyance; Bausparkasse → epargneLogement; Steuervorauszahlungen/Avances → avance.
+- Steuerbescheid oder Steuerkarte: household-Angaben (Matrikelnummer, Aktennummer, Adresse) übernehmen, fd aus der Steuerkarte als Hinweis.
+- PV-Einspeiseabrechnung (≤ 30 kWp) → note (steuerfrei).
+
+Antworte ausschließlich mit JSON in dieser Form:
+{"docType":"kurze deutsche Bezeichnung","issuer":"Aussteller","year":2025,"summary":"1–2 Sätze auf Deutsch","household":{"A":{"nom":"","prenom":"","matricule":""},"B":{},"adresse":{"numero":"","rue":"","cp":"","localite":""},"dossier":""},"items":[{"type":"salary","person":"A","shareA":null,"data":{"employer":"…","brut":0},"confidence":0.9,"evidence":"wo im Dokument"}],"warnings":["…"]}
+household nur mit Werten befüllen, die im Dokument stehen.`;
+  }
+  async function pdfToInputs(file, maxImg) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const pdf = await window.pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+    let text = ''; const imgs = [];
+    const n = Math.min(pdf.numPages, 12);
+    for (let p = 1; p <= n; p++) {
+      const page = await pdf.getPage(p);
+      try { const tc = await page.getTextContent(); text += `\n--- Seite ${p} ---\n` + tc.items.map((i) => i.str + (i.hasEOL ? '\n' : ' ')).join(''); } catch (e) { /* kein Text */ }
+      if (imgs.length < maxImg) { const vp = page.getViewport({ scale: 1 }); const scale = Math.min(2, 1700 / Math.max(vp.width, vp.height)); const v2 = page.getViewport({ scale }); const c = document.createElement('canvas'); c.width = v2.width; c.height = v2.height; await page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise; imgs.push(await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82))); }
+    }
+    return { text: text.replace(/[ \t]+/g, ' ').trim(), imgs, pages: pdf.numPages };
+  }
+  async function imageToBlob(file) {
+    const okTypes = CAP.limits?.images?.mediaTypes || ['image/jpeg', 'image/png', 'image/webp'];
+    const max = CAP.limits?.images?.maxInputBytes || 5e6;
+    if (okTypes.includes(file.type) && file.size <= max) return file;
+    const bmp = await createImageBitmap(file); const sc = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = bmp.width * sc; c.height = bmp.height * sc; c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+  }
+  async function processFile(file, existingId) {
+    const doc = existingId ? S.docs.find((d) => d.id === existingId) : { id: uid(), name: file.name, size: file.size, added: new Date().toISOString(), step: UI.stepForFile || wStep().k };
+    if (!existingId) S.docs.push(doc); else S.items = S.items.filter((i) => i.docId !== doc.id);
+    Object.assign(doc, { status: 'liest …', error: '', summary: '', docType: '', warnings: [] }); touch(); render();
+    try {
+      const hint = UI.stepHintFor || null;
+      if (!CAP.sample) { const res = await offlineExtract(file, doc, hint); applyExtraction(doc, res); doc.offline = true; touch(); render(); return; }
+      const maxImg = CAP.limits?.images?.maxCount || 0;
+      if (CAP.sample.pdfNative && (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) && file.size < 25e6) { const res = await CAP.sample.json(extractionPrompt(file.name, '') + hintText(hint), { pdf: file }); applyExtraction(doc, res); touch(); render(); return; }
+      let text = '', imgs = [];
+      if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) { const r = await pdfToInputs(file, Math.min(maxImg, 6)); text = r.text; imgs = r.imgs; doc.pages = r.pages; if (text.length > 400 && imgs.length > 2) imgs = imgs.slice(0, 2); }
+      else if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|gif|heic)$/i.test(file.name)) { if (/heic/i.test(file.type + file.name)) throw new Error('HEIC wird nicht unterstützt – bitte als JPG exportieren.'); if (!maxImg) throw new Error('Bilder können in dieser Ansicht nicht ausgewertet werden.'); imgs = [await imageToBlob(file)]; }
+      else if (/text|csv/.test(file.type) || /\.(txt|csv)$/i.test(file.name)) text = await file.text();
+      else throw new Error('Dateityp nicht unterstützt.');
+      const opts = { modelTier: 'complex' }; if (imgs.length) opts.images = imgs;
+      const res = await CAP.sample.json(extractionPrompt(file.name, text) + hintText(hint), opts);
+      applyExtraction(doc, res);
+    } catch (e) {
+      doc.status = 'Fehler'; doc.error = errText(e);
+    }
+    touch(); render();
+  }
+  function hintText(h) { if (!h) return ''; const T = TYPES[h]; return T ? `\n\nHinweis: Der Nutzer hat dieses Dokument im Schritt „${T.label}“ hochgeladen – erwartete Belegart, andere Angaben trotzdem übernehmen.` : ''; }
+  function errText(e) { const c = e && e.code; return { not_granted: 'KI-Nutzung wurde nicht erlaubt.', auth: 'API-Schlüssel ungültig – unter Einstellungen prüfen.', rate_limited: 'Zu viele Anfragen – bitte später erneut versuchen.', image_rejected: 'Bild wurde abgelehnt (Format/Größe).', invalid_json: 'Antwort nicht lesbar – bitte „Neu auslesen“.', refused: 'Dokument wurde nicht verarbeitet.', prompt_too_large: 'Dokument zu groß – bitte einzelne Seiten hochladen.', images_unavailable: 'Bilder können hier nicht gesendet werden.' }[c] || (e && e.message) || String(e); }
+  function cleanNum(v) { if (typeof v === 'number') return v; if (typeof v === 'string' && /\d/.test(v)) { const n = E.num(v); return isFinite(n) ? n : v; } return v; }
+  function applyExtraction(doc, res, prev) {
+    if (!res || typeof res !== 'object') throw new Error('Leere Antwort.');
+    doc.status = 'fertig'; doc.docType = String(res.docType || ''); doc.issuer = String(res.issuer || ''); doc.summary = String(res.summary || ''); doc.warnings = Array.isArray(res.warnings) ? res.warnings.map(String).slice(0, 6) : [];
+    if (res.year && +res.year !== 2025 && !prev) doc.warnings.unshift(`Dokument betrifft das Jahr ${res.year}, nicht 2025.`);
+    if (prev) { doc.prev = true; doc.prevYear = res.year || ''; }
+    // Haushaltsdaten nur ergänzen, nie überschreiben
+    const hh = res.household || {};
+    mergeHousehold(hh, doc);
+    (Array.isArray(res.items) ? res.items : []).forEach((x) => {
+      if (!x || !TYPES[x.type]) return; const data = {}; const allowed = new Set(TYPES[x.type].fields.map((f) => f[0]));
+      Object.entries(x.data || {}).forEach(([k, v]) => { if (allowed.has(k) && v !== null && v !== '') { const ty = TYPES[x.type].fields.find((f) => f[0] === k)[2]; data[k] = ty === 'n' ? cleanNum(v) : ty === 'b' ? !!v : v; } });
+      const person = ['A', 'B', 'AB'].includes(x.person) ? x.person : 'A';
+      const dup = S.items.find((i) => i.type === x.type && i.person === person && JSON.stringify(i.data) === JSON.stringify(data));
+      if (dup) return;
+      if ((x.type === 'salary' || x.type === 'pension') && data.brut && S.items.some((i) => i.type === x.type && i.person === person && !i.prevYear && Math.abs(E.num(i.data?.brut) - E.num(data.brut)) < 1)) { doc.warnings.push(`${TYPES[x.type].label} mit ${data.brut} € brutto ist bereits erfasst – nicht doppelt übernommen.`); return; }
+      if (prev && !PREV_TYPES.has(x.type)) return;
+      if (prev && (x.type === 'salary' || x.type === 'pension')) Object.keys(data).forEach((k) => { if (!['employer', 'lieu', 'fd', 'caisse'].includes(k)) delete data[k]; });
+      if (!prev) { const tpl = S.items.find((i) => i.prevYear && i.type === x.type && (sameContract(i.data, data) || ((x.type === 'salary' || x.type === 'pension') && i.person === person))); if (tpl) { if (tpl.data && tpl.data.employer === 'Arbeitgeber (Vorjahr)') delete tpl.data.employer; tpl.data = Object.assign({}, tpl.data, data); tpl.prevYear = undefined; tpl.docId = doc.id; tpl.status = 'review'; return; } }
+      if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data))) return;
+      S.items.push({ id: uid(), type: x.type, person: S.hh.regime === 'single' ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: 'review', prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
+    });
+  }
+  async function freeText() {
+    const t = $('#freeText').value.trim(); if (!t || !CAP.sample) return;
+    const doc = { id: uid(), name: 'Texteingabe: ' + t.slice(0, 40) + (t.length > 40 ? '…' : ''), added: new Date().toISOString(), status: 'liest …', step: wStep().k }; S.docs.push(doc); render();
+    try { const res = await CAP.sample.json(extractionPrompt('Freitext des Nutzers', 'Der Nutzer beschreibt folgende Angaben selbst:\n' + t), { modelTier: 'default' }); applyExtraction(doc, res); doc.docType = 'Eigene Angaben'; }
+    catch (e) { doc.status = 'Fehler'; doc.error = errText(e); }
+    touch(); render();
+  }
+  async function aiReview() {
+    const out = $('#aiReviewOut'); if (!CAP.sample) { out.textContent = 'KI ist in dieser Ansicht nicht verfügbar.'; return; }
+    const r = computeAll();
+    const anon = { regime: S.hh.regime, collective: S.hh.collective, kinder: S.children.map((c) => ({ alter: E.ageAt(c.naissance || E.birthFromMatricule(c.matricule), 2025, 1, 1), imHaushalt: c.household !== false })), positionen: S.items.filter((i) => !i.disabled).map((i) => ({ typ: TYPES[i.type]?.label, person: i.person, daten: Object.fromEntries(Object.entries(i.data || {}).filter(([k]) => !/matricule|souscripteur/.test(k))) })), ergebnis: Object.fromEntries(Object.entries(r.out).map(([k, v]) => [k, v.summary])) };
+    out.innerHTML = '<p class="muted">Denke nach …</p>';
+    try {
+      const { text } = await CAP.sample(`Du bist Steuerberater in Luxemburg. Prüfe diese Einkommensteuererklärung 2025 (Vordruck 100) eines Haushalts auf vergessene Abzüge, Unstimmigkeiten und Risiken. Regeln 2025: Versicherungen+Konsumkreditzinsen 672 €/Person, Altersvorsorge 111bis 3.200 €/Person, Bausparen 672/1.344 €, Betriebsrente 1.200 €, Kinderbetreuung bis 5.400 €, Eigenheimzinsen gestaffelt 4.000/3.000/2.000 € je Haushaltsmitglied, Vermietung AfA 2 %, Fahrtkosten max. 2.574 €, PV ≤ 30 kWp steuerfrei. Antworte auf Deutsch, knapp, als Markdown-Liste mit höchstens 8 Punkten, jeweils mit geschätzter Steuerwirkung, wenn möglich. Keine Einleitung.\n\nDaten (JSON):\n${JSON.stringify(anon).slice(0, 60000)}`, { modelTier: 'default', onText: ({ text }) => { out.innerHTML = md(text); } });
+      UI.review = text; out.innerHTML = md(text);
+    } catch (e) { out.textContent = errText(e); }
+  }
+  function md(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n').map((l) => /^\s*[-*] /.test(l) ? `<li>${l.replace(/^\s*[-*] /, '')}</li>` : l.trim() ? `<p>${l}</p>` : '').join('').replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`); }
+
+  // ---------- Speichern (Datei) ----------
+  async function saveBlob(name, blob) {
+    if (CAP.downloads) { try { await CAP.downloads.save({ filename: name, data: blob }); return true; } catch (e) { return false; } }
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1500); return true;
+  }
+  // ---------- KI über eigenen API-Schlüssel ----------
+  const b64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+  function tolerantJson(t) { try { return JSON.parse(t); } catch (e) { /* weiter */ } const m = t.match(/```(?:json)?\s*([\s\S]*?)```/); if (m) { try { return JSON.parse(m[1]); } catch (e) { /* weiter */ } } const i = t.search(/[[{]/), j = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); if (i >= 0 && j > i) { try { return JSON.parse(t.slice(i, j + 1)); } catch (e) { /* */ } } const err = { code: 'invalid_json', message: 'Keine JSON-Antwort', text: t }; throw err; }
+  function apiProvider(key, model) {
+    const call = async (input, opts) => {
+      opts = opts || {}; const content = [];
+      if (opts.pdf) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await b64(opts.pdf) } });
+      for (const im of [].concat(opts.images || [])) content.push({ type: 'image', source: { type: 'base64', media_type: im.type && /image\/(jpeg|png|webp|gif)/.test(im.type) ? im.type : 'image/jpeg', data: await b64(im) } });
+      content.push({ type: 'text', text: typeof input === 'string' ? input : input.map((m) => m.content).join('\n\n') });
+      let r;
+      try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body: JSON.stringify({ model, max_tokens: 8000, messages: [{ role: 'user', content }] }) }); }
+      catch (e) { const er = { code: 'upstream_error', message: 'Keine Verbindung zur Anthropic-API (Internet/Firewall?).' }; throw er; }
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const er = { code: r.status === 401 ? 'auth' : r.status === 429 ? 'rate_limited' : 'upstream_error', message: (j.error && j.error.message) || ('HTTP ' + r.status) }; throw er; }
+      const text = (j.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+      if (opts.onText) try { opts.onText({ text, delta: text }); } catch (e) { /* */ }
+      return { text, truncated: j.stop_reason === 'max_tokens' };
+    };
+    call.json = async (input, opts) => tolerantJson((await call(input, opts)).text);
+    call.limits = async () => ({ maxPromptBytes: 900000, images: { maxCount: 8, maxInputBytes: 5e6, mediaTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] } });
+    call.pdfNative = true; call.provider = 'api';
+    return call;
+  }
+  function setupApi() {
+    if (CAP.native) return; let k = '', m = 'claude-sonnet-5-5';
+    try { k = localStorage.getItem('lux-steuer-apikey') || ''; m = localStorage.getItem('lux-steuer-model') || m; } catch (e) { /* */ }
+    if (k) { CAP.sample = apiProvider(k, m); CAP.limits = { images: { maxCount: 8, maxInputBytes: 5e6, mediaTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] } }; }
+    else { CAP.sample = null; CAP.limits = null; }
+  }
+  async function testApi() { const out = $('#keyTest'); if (!CAP.sample) { out.textContent = 'Kein Schlüssel gespeichert.'; return; } out.textContent = 'Teste …'; try { const { text } = await CAP.sample('Antworte nur mit: OK'); out.textContent = 'Verbindung funktioniert: ' + text.slice(0, 40); } catch (e) { out.textContent = 'Fehler: ' + (e.message || e.code); } }
+  function aiMode() { return CAP.native ? 'claude' : CAP.sample ? 'api' : 'offline'; }
+
+  // ---------- Erkennung ohne KI: Text/OCR + Regeln ----------
+  const NUMRE = /-?\d{1,3}(?:[.\u00a0 ']\d{3})*,\d{2}|-?\d+,\d{2}|-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2}/g;
+  const toNum = (s) => { let t = String(s).replace(/[\u00a0 ']/g, ''); if (/,\d{2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, ''); return Math.round(parseFloat(t) * 100) / 100; };
+  function findAmount(text, labels) {
+    const lines = text.split(/\n/);
+    for (const re of labels) for (let i = 0; i < lines.length; i++) { if (!re.test(lines[i])) continue; const after = lines[i].split(re).slice(1).join(' ') + ' ' + (lines[i + 1] || ''); const m = after.match(NUMRE); if (m) return toNum(m[0]); }
+    return undefined;
+  }
+  const INSURERS = ['Foyer', 'Lalux', 'La Luxembourgeoise', 'AXA', 'Baloise', 'Bâloise', 'Allianz', 'DKV', 'Cardif', 'Swiss Life', 'Generali', 'CMCM', 'Le Foyer', 'Mapfre', 'Zurich'];
+  const BANKS = ['Spuerkeess', 'BCEE', 'BGL', 'BNP Paribas', 'BIL', 'ING', 'Raiffeisen', 'POST', 'Banque de Luxembourg', 'Société Générale', 'Wüstenrot', 'Bausparkasse Schwäbisch Hall', 'Degroof', 'Lombard', 'finanzen.net', 'Finanzen invest', 'Trade Republic', 'Scalable', 'DEGIRO', 'Interactive Brokers', 'Keytrade'];
+  const findName = (text, list) => list.find((n) => new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(text)) || '';
+  function guessType(text, hint) {
+    if (hint && hint !== 'any') return hint; const t = text.toLowerCase();
+    if (/certificat de r[ée]mun[ée]ration|lohnbescheinigung|salaire brut|r[ée]mun[ée]ration brute|retenue d.imp[oô]t sur traitements/.test(t)) return 'salary';
+    if (/pension|rente|caisse nationale d.assurance pension/.test(t) && /brut/.test(t)) return 'pension';
+    if (/pr[ée]voyance.vieillesse|111bis/.test(t)) return 'prevoyance';
+    if (/[ée]pargne.logement|bauspar/.test(t)) return 'epargneLogement';
+    if (/maison relais|cr[èe]che|foyer de jour|ch[èe]que.service|assistant parental/.test(t)) return 'childcare';
+    if (/dividend|retenue [àa] la source|quellensteuer|withholding/.test(t)) return 'capital';
+    if (/int[ée]r[êe]ts|zinsen|pr[êe]t|darlehen|kredit/.test(t)) return /hypoth|logement|habitation|immobilier|wohn/.test(t) ? 'homeLoan' : 'consumerLoan';
+    if (/prime|assurance|versicherung|police/.test(t)) return 'insurance';
+    if (/don |spende|libéralit/.test(t)) return 'don';
+    if (/loyer|g[ée]rance|d[ée]compte locataire|mieteinnahmen/.test(t)) return 'rental';
+    return 'note';
+  }
+  function heuristic(text, hint, name) {
+    const type = guessType(text, hint); const d = {}; const items = [];
+    if (type === 'salary') { d.employer = (text.split('\n').find((l) => /s\.?a\.?r?\.?l?\.?|s\.a\.|sa$|gmbh|administration|état/i.test(l)) || '').trim().slice(0, 60); d.brut = findAmount(text, [/r[ée]mun[ée]ration\s+brute|salaire\s+brut|brut\s+total|total\s+brut|bruttolohn|traitement brut/i]); d.cotis = findAmount(text, [/cotisations?\s+sociales|retenues?\s+sociales|sozialversicherung/i]); d.rts = findAmount(text, [/retenue\s+d.imp[oô]t|imp[oô]t\s+retenu|lohnsteuer|\bRTS\b/i]); d.cis = findAmount(text, [/\bCIS\b|cr[ée]dit d.imp[oô]t salari/i]); d.co2 = findAmount(text, [/CI[- ]?CO2/i]); d.cissm = findAmount(text, [/CISSM/i]); d.fd = findAmount(text, [/frais de d[ée]placement|\bFD\b/i]); }
+    else if (type === 'pension') { d.brut = findAmount(text, [/pension brute|montant brut|brut/i]); d.rts = findAmount(text, [/retenue d.imp[oô]t|imp[oô]t retenu/i]); d.cotis = findAmount(text, [/cotisations/i]); }
+    else if (type === 'homeLoan' || type === 'consumerLoan') { const k = type === 'homeLoan' ? 'banque' : 'creancier'; d[k] = findName(text, BANKS); d.interets = findAmount(text, [/int[ée]r[êe]ts\s+(d[ée]biteurs|pay[ée]s|factur[ée]s|d[ée]bit)|total des int[ée]r[êe]ts|int[ée]r[êe]ts|zinsen/i]); d.dette = findAmount(text, [/solde\s+(au|restant)|capital\s+restant|encours|restschuld|solde/i]); }
+    else if (type === 'insurance') { d.compagnie = findName(text, INSURERS); d.prime = findAmount(text, [/prime\s+(annuelle|totale|pay[ée]e)|montant\s+(de la prime|pay[ée])|prime|beitrag|prämie/i]); d.risque = /vie|d[ée]c[èe]s|leben/i.test(text) ? 'Leben' : /solde restant/i.test(text) ? 'Restschuld' : /accident|unfall/i.test(text) ? 'Unfall' : /responsabilit|haftpflicht|\bRC\b/i.test(text) ? 'Haftpflicht' : /sant[ée]|maladie|kranken|hospitali/i.test(text) ? 'Krankheit' : ''; }
+    else if (type === 'prevoyance') { d.compagnie = findName(text, INSURERS.concat(BANKS)); d.montant = findAmount(text, [/primes?\s+vers[ée]es|montant\s+vers[ée]|cotisations?|prime/i]); }
+    else if (type === 'epargneLogement') { d.caisse = findName(text, BANKS); d.montant = findAmount(text, [/versements?|cotisations?|beitr[äa]ge|epargne/i]); }
+    else if (type === 'childcare') { d.prestataire = (text.match(/maison relais[^\n]{0,40}|cr[èe]che[^\n]{0,40}/i) || [''])[0].trim(); d.annuel = findAmount(text, [/total\s+(pay[ée]|annuel|factur)|participation\s+parentale|montant\s+total|total/i]); d.mois = 12; }
+    else if (type === 'capital') { d.broker = findName(text, BANKS); d.kind = 'dtt_div'; d.gross = findAmount(text, [/dividendes?\s+bruts?|montant\s+brut|bruttoertr[äa]ge|gross/i]); d.whtForeign = findAmount(text, [/retenue\s+[àa]\s+la\s+source|quellensteuer|withholding/i]); }
+    else if (type === 'don') { d.beneficiaire = (text.split('\n').find((l) => /asbl|fondation|caritas|croix|unicef|stiftung/i.test(l)) || '').trim().slice(0, 60); d.montant = findAmount(text, [/montant|don|spende|betrag/i]); }
+    else if (type === 'rental') { d.loyers = findAmount(text, [/loyers?\s+(per[çc]us|encaiss)|total\s+loyers|mieteinnahmen|loyer/i]); d.gerance = findAmount(text, [/honoraires|frais de g[ée]rance|g[ée]rance/i]); }
+    else if (type === 'avance') { d.montant = findAmount(text, [/avance|vorauszahlung|montant/i]); }
+    else if (type === 'liberal') { d.recettes = findAmount(text, [/honoraires?|montant\s+total|total|betrag/i]); }
+    Object.keys(d).forEach((k) => (d[k] === undefined || d[k] === '' || (typeof d[k] === 'number' && isNaN(d[k]))) && delete d[k]);
+    const amounts = Object.keys(d).filter((k) => typeof d[k] === 'number').length;
+    if (TYPES[type] && type !== 'note' && amounts) items.push({ type, person: 'A', data: d, confidence: 0.4, evidence: 'Automatisch ohne KI erkannt (Textsuche) – bitte genau prüfen' });
+    const ym = text.match(/\b(202[3-6])\b/);
+    return { docType: (TYPES[type] || TYPES.note).label + ' (ohne KI erkannt)', issuer: '', year: ym ? +ym[1] : 2025, summary: amounts ? `${amounts} Beträge über Textsuche gefunden. Fehlendes über „Text anzeigen & zuweisen“ ergänzen.` : 'Keine Beträge automatisch gefunden – bitte über „Text anzeigen & zuweisen“ übernehmen.', household: {}, items, warnings: [] };
+  }
+  async function ocrBlob(blob, doc) {
+    if (!window.Tesseract) { await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload = res; s.onerror = () => rej(new Error('Texterkennung (OCR) konnte nicht geladen werden – Internetverbindung prüfen.')); document.head.appendChild(s); }); }
+    const r = await window.Tesseract.recognize(blob, 'fra+deu+eng', { logger: (m) => { if (doc && m.status === 'recognizing text') { doc.status = 'OCR ' + Math.round((m.progress || 0) * 100) + ' %'; const el = document.querySelector(`[data-docstatus="${doc.id}"]`); if (el) el.textContent = doc.status; } } });
+    return r.data.text || '';
+  }
+  async function offlineExtract(file, doc, hint) {
+    let text = '';
+    const isPdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
+    if (isPdf) { const r = await pdfToInputs(file, 3); text = r.text; doc.pages = r.pages; if (text.replace(/\s|-+|Seite \d+/g, '').length < 80) { text = ''; for (const im of r.imgs) text += (await ocrBlob(im, doc)) + '\n'; doc.ocr = true; } }
+    else if (/^image\//.test(file.type) || /\.(jpe?g|png|webp|gif)$/i.test(file.name)) { text = await ocrBlob(await imageToBlob(file), doc); doc.ocr = true; }
+    else if (/text|csv/.test(file.type) || /\.(txt|csv)$/i.test(file.name)) text = await file.text();
+    else throw new Error('Dateityp nicht unterstützt.');
+    doc.text = text.slice(0, 30000);
+    return heuristic(text, hint, file.name);
+  }
+  // ---------- Text anzeigen & zuweisen ----------
+  const ASSIGN = [['salary', 'brut'], ['salary', 'cotis'], ['salary', 'rts'], ['salary', 'cis'], ['salary', 'co2'], ['salary', 'cissm'], ['salary', 'fd'], ['pension', 'brut'], ['pension', 'rts'], ['homeLoan', 'interets'], ['homeLoan', 'dette'], ['consumerLoan', 'interets'], ['consumerLoan', 'dette'], ['insurance', 'prime'], ['prevoyance', 'montant'], ['epargneLogement', 'montant'], ['regCompl', 'montant'], ['rental', 'loyers'], ['rental', 'garages'], ['rental', 'gerance'], ['rental', 'impotFoncier'], ['rental', 'fraisDTotal'], ['rental', 'interets'], ['rental', 'prix'], ['capital', 'gross'], ['capital', 'whtForeign'], ['capital', 'whtLux'], ['childcare', 'annuel'], ['don', 'montant'], ['extraCharge', 'montant'], ['liberal', 'recettes'], ['liberal', 'depenses'], ['avance', 'montant'], ['speculation', 'gain']];
+  function vAssign() {
+    const a = UI.assign; const doc = S.docs.find((d) => d.id === a.doc); if (!doc) { UI.assign = null; return vStep(computeAll()); }
+    const parts = esc(doc.text || '').split(/(-?\d{1,3}(?:[.\u00a0 ']\d{3})*,\d{2}|-?\d+,\d{2}|-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2})/g);
+    const html = parts.map((p, i) => i % 2 ? `<button class="numchip ${a.val === p ? 'on' : ''}" data-num="${p}">${p}</button>` : p).join('');
+    const st = wStep(); const pref = ASSIGN.filter(([t]) => (st.types || []).includes(t)).concat(ASSIGN.filter(([t]) => !(st.types || []).includes(t)));
+    const tsel = pref.map(([t, f]) => { const lab = TYPES[t].fields.find((x) => x[0] === f)?.[1] || f; return `<option value="${t}|${f}">${TYPES[t].label}: ${lab}</option>`; }).join('');
+    const psel = S.hh.regime === 'single' ? '' : `<select id="asPers"><option value="A">${esc(nameOf('A'))}</option><option value="B">${esc(nameOf('B'))}</option><option value="AB">Gemeinsam</option></select>`;
+    return `<div class="assign"><div class="assign-h"><b>Text: ${esc(doc.name)}</b><button class="btn sm" id="closeAssign">Fertig – zurück zum Schritt</button></div><p class="hint">1. Betrag im Text anklicken · 2. Ziel wählen · 3. „Übernehmen“. Die Position wird mit diesem Dokument verknüpft.</p>
+      <div class="assign-bar"><span class="pill">${a.val ? esc(a.val) + ' €' : 'kein Betrag gewählt'}</span><select id="asTarget">${tsel}</select>${psel}<button class="btn sm primary" id="doAssign" ${a.val ? '' : 'disabled'}>Übernehmen</button></div><pre class="doctext">${html}</pre></div>`;
+  }
+  function doAssign() {
+    const a = UI.assign; if (!a || !a.val) return; const [t, f] = $('#asTarget').value.split('|'); const p = $('#asPers') ? $('#asPers').value : 'A';
+    let it = S.items.find((i) => i.docId === a.doc && i.type === t && i.person === p && !i.data?.[f]);
+    if (!it) { it = { id: uid(), type: t, person: p, shareA: p === 'AB' ? 50 : undefined, data: t === 'capital' ? { kind: 'dtt_div' } : t === 'childcare' ? { mois: 12 } : t === 'rental' ? { mois: 12, quotePart: 100 } : {}, docId: a.doc, status: 'review' }; S.items.push(it); }
+    it.data[f] = toNum(a.val); a.val = null; touch(); render();
+  }
+
+  // ================= Geführter Assistent =================
+  const WSTEPS = [
+    { k: 'start', t: 'Willkommen', s: 'Start', pages: [1] },
+    { k: 'prev', t: 'Vorjahreserklärung als Grundlage', s: 'Vorjahr', opt: true, pages: [1, 2, 3], q: 'Hast du deine Steuererklärung vom Vorjahr (oder den Steuerbescheid) zur Hand?',
+      need: ['Ausgefüllte Erklärung 2024 als PDF – in MyGuichet.lu unter „Meine Vorgänge“ herunterladbar (am genauesten)', 'oder Scan/Foto der Erklärung bzw. des Steuerbescheids 2024', 'Anlage 190/210 des Vorjahres, falls du vermietest'], when: 'Sofort – hast du bereits' },
+    { k: 'hh', t: 'Persönliche Angaben & Familie', s: 'Familie', pages: [1, 2, 3],
+      need: ['Nationale Matrikelnummer (13 Ziffern) von dir, deinem Partner und den Kindern – steht auf der CNS-Karte', 'Aktennummer der Steuerverwaltung (falls vorhanden, steht auf dem letzten Bescheid)', 'Datum der Heirat bzw. Partnerschaftserklärung'], when: 'Direkt jetzt' },
+    { k: 'salary', t: 'Lohn- und Rentenbescheinigungen 2025', s: 'Lohn', types: ['salary', 'pension'], hint: 'salary', pages: [7, 8, 16, 19],
+      need: ['Certificat de rémunération 2025 von jedem Arbeitgeber – für dich und deinen Partner', 'Staatsbeamte: Bescheinigung des CGPO', 'Rentner: Rentenbescheinigung der Pensionskasse'], when: 'Bis Ende Februar 2026 vom Arbeitgeber (Post oder Lohnportal)', req: true },
+    { k: 'self', t: 'Selbständige Nebentätigkeit', s: 'Neben\u00adjob', opt: true, types: ['liberal', 'commercial'], hint: 'liberal', pages: [5, 6], q: 'Hattest du 2025 Einnahmen aus selbständiger Tätigkeit – z. B. Lehraufträge, Honorare, Vorträge oder ein Gewerbe?',
+      need: ['Summe der Honorare/Einnahmen 2025 (Rechnungen oder Kontoauszüge)', 'Betriebsausgaben 2025 (Material, Software, Fahrtkosten …)', 'Beiträge zur Sozialversicherung als Selbständiger (CCSS)'], when: 'Nach Jahresende – aus deinen eigenen Unterlagen' },
+    { k: 'rent', t: 'Vermietete Immobilien', s: 'Vermie\u00adtung', opt: true, types: ['rental'], hint: 'rental', pages: [10], annex: true, q: 'Vermietest du eine Wohnung, ein Haus, einen Stellplatz oder eine Garage?',
+      need: ['Kaufurkunde (einmalig: Kaufpreis, Notarkosten, Grundstücksanteil → Abschreibung)', 'Jahresabrechnung der Verwaltung 2025 (Mieten, Verwaltungskosten, nicht umgelegte Nebenkosten)', 'Zinsbescheinigung des Kredits für das Mietobjekt', 'Grundsteuer- und Reparaturrechnungen'], when: 'Verwalterabrechnung meist März–Mai 2026' },
+    { k: 'home', t: 'Kredit für dein Eigenheim', s: 'Eigenheim', opt: true, types: ['homeLoan'], hint: 'homeLoan', pages: [10], q: 'Wohnst du in deinem eigenen Haus/deiner eigenen Wohnung und zahlst dafür einen Kredit ab?',
+      need: ['Zinsbescheinigung 2025 der Bank (gezahlte Zinsen und Restschuld am 31.12.2025)', 'Jahr, ab dem ihr die Wohnung bewohnen konntet (bestimmt den Höchstbetrag)'], when: 'Januar–Februar 2026 (Postfach/Online-Banking)' },
+    { k: 'cap', t: 'Kapitalerträge', s: 'Kapital', opt: true, types: ['capital', 'speculation'], hint: 'capital', pages: [9, 11, 19], q: 'Hast du 2025 Dividenden, Fondsausschüttungen oder Zinsen erhalten (Zinsen mit 20 % Abgeltung zählen nicht)?',
+      need: ['Jahressteuerbescheinigung bzw. Erträgnisaufstellung 2025 deines Brokers/deiner Bank', 'Liste der Verkäufe mit Haltedauer unter 6 Monaten (falls vorhanden)'], when: 'Februar–März 2026' },
+    { k: 'ins', t: 'Versicherungen & Konsumkredite', s: 'Versiche\u00adrung', opt: true, types: ['insurance', 'consumerLoan'], hint: 'insurance', pages: [14], q: 'Hast du Lebens-, Restschuld-, Unfall-, Haftpflicht- oder Zusatzkrankenversicherungen oder einen Konsumkredit (Auto, PV-Anlage …)?',
+      need: ['Steuerbescheinigungen (attestation fiscale) der Versicherer 2025', 'Kfz: nur der Haftpflichtanteil (steht meist auf der Bescheinigung)', 'Zinsbescheinigung für Konsumkredite'], when: 'Januar–März 2026; Hausrat, Feuer und Kasko sind nicht abziehbar' },
+    { k: 'vors', t: 'Altersvorsorge, Bausparen & Spenden', s: 'Vorsorge', opt: true, types: ['prevoyance', 'epargneLogement', 'regCompl', 'volontaire', 'don'], hint: 'prevoyance', pages: [15, 16], q: 'Zahlst du in einen Vorsorgevertrag (Art. 111bis), einen Bausparvertrag oder eine Betriebsrente ein – oder hast du gespendet?',
+      need: ['Bescheinigung Vorsorgevertrag 111bis (bis 3.200 € je Person abziehbar)', 'Bescheinigung der Bausparkasse', 'Spendenquittungen anerkannter Organisationen (zusammen mindestens 120 €)'], when: 'Januar–Februar 2026' },
+    { k: 'kids', t: 'Kinderbetreuung & besondere Belastungen', s: 'Kinder', opt: true, types: ['childcare', 'extraCharge', 'childOutside'], hint: 'childcare', pages: [17], q: 'Hattest du Kosten für Kinderbetreuung (Maison relais, Crèche, Tagesmutter), eine Haushaltshilfe, Unterhalt für Kinder außerhalb des Haushalts oder hohe Krankheitskosten?',
+      need: ['Jahresaufstellung bzw. Rechnungen der Betreuung – dein Eigenanteil nach Chèque-Service-Accueil', 'Belege selbst getragener Krankheitskosten', 'Nachweis Unterhaltszahlungen'], when: 'Jederzeit sammeln' },
+    { k: 'adv', t: 'Vorauszahlungen', s: 'Voraus\u00adzahlung', opt: true, types: ['avance', 'pertes'], hint: 'avance', pages: [19], q: 'Hast du 2025 Steuervorauszahlungen an die Steuerverwaltung geleistet?',
+      need: ['Vorauszahlungsbescheid 2025', 'Zahlungsbelege (Kontoauszug)'], when: 'Falls vorhanden' },
+    { k: 'check', t: 'Prüfen', s: 'Prüfen', pages: 'all' },
+    { k: 'save', t: 'Speichern & abgeben', s: 'Abgeben', pages: [20] }
+  ];
+  function wStep() { const i = Math.max(0, Math.min(WSTEPS.length - 1, (S.wiz && S.wiz.step) || 0)); return WSTEPS[i]; }
+  function stepItems(st) { return S.items.filter((i) => (st.types || []).includes(i.type)); }
+  function stepState(st) {
+    const ans = S.wiz.ans[st.k];
+    if (st.k === 'start') return S.wiz.step > 0 ? 'done' : 'todo';
+    if (st.k === 'prev') return ans === 'no' ? 'skip' : S.docs.some((d) => d.prev && d.status === 'fertig') ? 'done' : 'todo';
+    if (st.k === 'hh') return S.hh.A?.nom && S.hh.A?.matricule && S.hh.adresse?.cp ? 'done' : 'todo';
+    if (st.k === 'check') return S.items.length && !S.items.some((i) => i.status === 'review' || i.prevYear) ? 'done' : 'todo';
+    if (st.k === 'save') return S.savedPdf ? 'done' : 'todo';
+    const its = stepItems(st).filter((i) => !i.disabled);
+    if (st.opt && ans === 'no' && !its.length) return 'skip';
+    if (!its.length) return 'todo';
+    if (its.some((i) => i.status === 'review' || i.prevYear)) return 'review';
+    if (st.k === 'salary' && !its.some((i) => +E.num(i.data?.brut) > 0)) return 'review';
+    return 'done';
+  }
+  function stepper() {
+    const cur = S.wiz.step;
+    return `<div class="stepper">${WSTEPS.map((st, i) => { const s = stepState(st); return `<a href="#" data-jump="${i}" class="stp ${i === cur ? 'cur' : ''} ${s}" title="${esc(st.t)}"><span class="stp-n">${s === 'done' ? '✓' : s === 'skip' ? '–' : i}</span><span class="stp-l">${esc(st.s)}</span></a>`; }).join('')}</div><button class="btn sm ghost gear" id="openSettings" title="Einstellungen, KI-Schlüssel, Sicherung">⚙ Einstellungen</button>`;
+  }
+  function wizGo(i, force) {
+    i = Math.max(0, Math.min(WSTEPS.length - 1, i));
+    const cur = wStep();
+    if (!force && i > S.wiz.step && cur.req && stepState(cur) === 'todo') { UI.warnNext = cur.k; render(); return; }
+    UI.warnNext = null; UI.assign = null; UI.settings = false; UI.flash = null; S.wiz.step = i; touch(); render();
+    const sd = $('#side'); if (sd) sd.scrollTop = 0;
+  }
+  function docCard(d) {
+    const its = S.items.filter((i) => i.docId === d.id);
+    return `<div class="doc ${esc(d.status)}"><div class="doc-h"><b>${esc(d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}" data-docstatus="${d.id}">${esc(d.status)}</span></div>
+      ${d.prev ? '<div class="pill">Vorjahr · Basisdaten</div>' : ''}${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
+      ${(d.warnings || []).map((w) => `<p class="warnline">${esc(w)}</p>`).join('')}
+      ${its.length ? `<ul class="mini">${its.map((i) => { const si = WSTEPS.findIndex((s) => (s.types || []).includes(i.type)); const other = si >= 0 && si !== S.wiz.step; return `<li><span class="tag">${esc(TYPES[i.type]?.label || i.type)}</span> ${esc(nameOf(i.person))}: ${esc(itemHeadline(i))}${other ? ` <a href="#" data-jump="${si}" class="mini-link">→ Schritt ${si}</a>` : ''}</li>`; }).join('')}</ul>` : ''}
+      <div class="doc-a">${d.text ? `<button class="btn sm primary" data-showtext="${d.id}">Text anzeigen & zuweisen</button>` : ''}${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="Datei erneut wählen und neu auslesen">Neu auslesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen</button></div></div>`;
+  }
+  function navFooter(st) {
+    const i = S.wiz.step; const last = i === WSTEPS.length - 1; const s = stepState(st);
+    const warn = UI.warnNext === st.k ? `<p class="warnline">Ohne ${st.k === 'salary' ? 'Lohn- oder Rentenbescheinigung' : 'diese Angaben'} wird die Berechnung falsch. Trotzdem weiter? <button class="btn sm" id="wNext" data-force="1">Ja, später nachreichen</button></p>` : '';
+    const msg = s === 'review' ? '<span class="pill warn">Gelb markierte Einträge noch prüfen</span>' : s === 'done' ? '<span class="pill good">Schritt erledigt</span>' : s === 'skip' ? '<span class="pill">Übersprungen</span>' : '';
+    return `${warn}<div class="wfoot">${i > 0 ? '<button class="btn" id="wPrev">← Zurück</button>' : '<span></span>'}${msg}${last ? '' : `<button class="btn primary" id="wNext">${i === 0 ? 'Los geht’s →' : 'Weiter →'}</button>`}</div>`;
+  }
+  function head(st) { const i = S.wiz.step; return `<div class="wnum">Schritt ${i} von ${WSTEPS.length - 1}</div><h1>${esc(st.t)}</h1>`; }
+  function needBox(st) { return st.need ? `<div class="need"><b>Das brauchst du</b><ul>${st.need.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${st.when ? `<small>Wann: ${esc(st.when)}</small>` : ''}</div>` : ''; }
+  function uploadBox(st) {
+    const mode = aiMode();
+    return `<button class="drop" data-upstep="${st.hint || 'any'}"><b>Dokumente hierher ziehen oder klicken</b><span>PDF, Foto oder Scan für diesen Schritt – mehrere Dateien auf einmal möglich. Ziehen geht überall in diesem Fenster.</span><span class="mode">${mode === 'offline' ? 'Auslesen ohne KI (Textsuche/OCR) – danach Beträge prüfen' : 'Claude liest die Beträge aus'}</span></button>
+      ${CAP.sample ? `<details class="textin"><summary>Oder Angaben als Text beschreiben</summary><textarea id="freeText" rows="3" placeholder="z. B. Lebensversicherung Foyer 1.240 € für Anna"></textarea><button class="btn sm" id="freeTextGo">Text auswerten</button></details>` : ''}`;
+  }
+  function vStep(r) {
+    const st = wStep(); let h = `<section class="wstep">${head(st)}${flashBox()}`;
+    const ownDocs = () => { const ds = S.docs.filter((d) => d.step === st.k && !d.prev); return ds.length ? `<h3>Hochgeladen</h3><div class="doclist">${ds.slice().reverse().map(docCard).join('')}</div>` : ''; };
+    if (st.k === 'start') {
+      const has = S.items.length || S.docs.length || S.hh.A?.nom;
+      h += `<p class="lead">Dieser Assistent führt dich Schritt für Schritt durch die Einkommensteuererklärung 2025. In jedem Schritt steht, welche Unterlagen du brauchst und wann sie kommen. Du lädst sie hoch, prüfst die erkannten Beträge – rechts füllt sich dabei der offizielle Vordruck 100 von selbst.</p>
+        <ol class="howto"><li><b>Unterlagen hochladen</b> oder Beträge eintippen</li><li><b>Prüfen</b>: gelb markierte Werte mit dem Beleg vergleichen</li><li><b>Weiter</b> zum nächsten Schritt – Fragen mit „Nein“ beantworten überspringt, was dich nicht betrifft</li><li>Am Ende: <b>ausgefülltes PDF speichern</b>, unterschreiben, über MyGuichet.lu abgeben (Frist 31.12.2026)</li></ol>
+        <div class="need"><b>Am besten vorher bereitlegen</b><ul><li>Steuererklärung 2024 (PDF aus MyGuichet.lu)</li><li>Lohnbescheinigungen 2025</li><li>Zins- und Versicherungsbescheinigungen 2025</li><li>Abrechnungen Mietobjekt, Broker, Kinderbetreuung</li></ul></div>
+        <p class="hint">${aiMode() === 'offline' ? 'Hinweis: Ohne KI-Schlüssel liest die Datei digitale PDFs per Textsuche und Fotos per Texterkennung. Zuverlässiger geht es mit einem Anthropic-API-Schlüssel unter ⚙ Einstellungen.' : 'Claude liest deine Dokumente aus.'} Deine Daten bleiben in diesem Browser gespeichert.</p>
+        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>${ownDocs()}`;
+      return h + `</section>` + navFooter(st);
+    }
+    if (st.opt && !S.wiz.ans[st.k] && !stepItems(st).length && !(st.k === 'prev' && S.docs.some((d) => d.prev))) {
+      h += `<div class="question"><p>${esc(st.q)}</p><div class="btnrow"><button class="btn primary" data-ans="yes">Ja</button><button class="btn" data-ans="no">Nein, betrifft mich nicht</button></div></div>${needBox(st)}`;
+      return h + `</section>` + navFooter(st);
+    }
+    if (st.opt && S.wiz.ans[st.k] === 'no' && !stepItems(st).length) {
+      h += `<div class="question skip"><p>Betrifft dich nicht – dieser Schritt wird übersprungen.</p><button class="btn sm" data-ans="yes">Doch, betrifft mich</button></div>`;
+      return h + `</section>` + navFooter(st);
+    }
+    if (st.k === 'prev') {
+      const docs = S.docs.filter((d) => d.prev);
+      h += `${needBox(st)}<label class="drop" for="prevIn"><b>Vorjahreserklärung hierher ziehen oder klicken</b><span>Du kannst die Datei irgendwo in dieses Fenster ziehen. Ausgefülltes PDF aus MyGuichet wird exakt gelesen, Scans/Fotos per KI. Übernommen werden Personalien, Kinder, Adresse, Aktennummer und alle wiederkehrenden Verträge – als Vorlage zum Aktualisieren.</span></label>
+        <div class="doclist">${docs.map(docCard).join('')}</div>${docs.length ? '<p class="hint">Die übernommenen Verträge findest du in den folgenden Schritten mit dem Vermerk „Vorlage“. Dort lädst du jeweils die neue Bescheinigung 2025 hoch – sie ersetzt die Vorlage.</p>' : ''}`;
+      return h + `</section>` + navFooter(st);
+    }
+    if (st.k === 'hh') { h += needBox(st) + ownDocs() + vHaushalt(r).replace(/<section><h1>Haushalt<\/h1>/, '<section>'); return h + `</section>` + navFooter(st); }
+    if (st.k === 'check') {
+      const rev = S.items.filter((i) => (i.status === 'review' || i.prevYear) && !i.disabled);
+      h += `<p class="lead">Kontrolliere hier das Ergebnis. Rechts siehst du alle Seiten des Vordrucks – blättere sie einmal durch.</p>`;
+      if (rev.length) h += `<div class="need warnbox"><b>${rev.length} ${rev.length === 1 ? 'Eintrag ist' : 'Einträge sind'} noch zu prüfen</b><ul>${rev.map((i) => { const si = WSTEPS.findIndex((s) => (s.types || []).includes(i.type)); return `<li>${esc(TYPES[i.type]?.label || i.type)}: ${esc(itemHeadline(i) || '—')} ${i.prevYear ? '(Vorlage Vorjahr)' : ''} <a href="#" data-jump="${si}">→ Schritt ${si}</a></li>`; }).join('')}</ul></div>`;
+      const skipped = WSTEPS.filter((s) => s.req && stepState(s) === 'todo'); if (skipped.length) h += `<p class="warnline">Noch offen: ${skipped.map((s) => esc(s.t)).join(', ')}</p>`;
+      h += ownDocs() + vStart(r).replace(/<section class="hero">[\s\S]*?<\/section>/, '') + `<details class="calcdetails"><summary>Rechenweg im Detail</summary>${vCalc(r)}</details>`;
+      return h + `</section>` + navFooter(st);
+    }
+    if (st.k === 'save') {
+      const atts = []; if (S.items.some((i) => i.type === 'salary' || i.type === 'pension')) atts.push('Lohn- bzw. Rentenbescheinigungen 2025'); if (S.items.some((i) => ['homeLoan', 'consumerLoan'].includes(i.type) || (i.type === 'rental' && +E.num(i.data?.interets) > 0))) atts.push('Zinsbescheinigungen der Banken'); if (S.items.some((i) => i.type === 'rental')) atts.push('Anlage(n) 190/210 (werden mit gespeichert)'); if (S.items.some((i) => i.type === 'capital')) atts.push('Steuerbescheinigung des Brokers (bei Anrechnung von Quellensteuer)'); if (S.items.some((i) => i.type === 'childcare')) atts.push('Belege Kinderbetreuung');
+      h += `<ol class="howto"><li><b>Ausgefülltes PDF speichern</b> – Vordruck 100 und je Mietobjekt die Anlage 190/210 als eigene Datei.<div class="btnrow"><button class="btn primary" data-act="savePdf">Ausgefüllte PDFs speichern</button><button class="btn" id="exportJson">Projekt sichern (für Änderungen später)</button></div></li>
+        <li><b>Öffnen und kontrollieren</b> – in Acrobat Reader oder im Browser. Summenfelder rechnet Acrobat beim Öffnen nach.</li>
+        <li><b>Unterschreiben</b> – Seite 20; bei Zusammenveranlagung beide Partner.</li>
+        <li><b>Abgeben</b> – MyGuichet.lu mit LuxTrust/eID anmelden → „Einkommensteuererklärung (Vordruck 100)“ → PDF hochladen und Belege anhängen. Oder ausdrucken und per Post an dein Steuerbüro.${atts.length ? `<div class="need"><b>Beilegen</b><ul>${atts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</li>
+        <li><b>Frist</b>: 31.12.2026.</li></ol>${ownDocs()}`;
+      return h + `</section>` + navFooter(st);
+    }
+    // Belegschritte
+    const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
+    h += needBox(st) + uploadBox(st);
+    if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
+    h += `<h3>Erfasste Angaben${its.length ? ` <small class="muted">(${its.length})</small>` : ''}</h3>${its.length ? its.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}
+      <div class="btnrow addrow">${st.types.map((ty) => `<button class="btn sm" data-addtype="${ty}">+ ${esc(TYPES[ty].label)} selbst eintragen</button>`).join('')}</div>`;
+    if (st.k === 'rent' && its.length) h += '<p class="hint">Rechts oben findest du für jedes Mietobjekt einen eigenen Reiter „Anlage 190/210“.</p>';
+    return h + `</section>` + navFooter(st);
+  }
+  function dataBox() {
+    const U = window.Updater; const fmt = (t) => { try { return new Date(t).toLocaleString('de-LU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return t || ''; } };
+    const bs = U ? U.backups() : [];
+    return `<div class="card"><h3>Deine Daten</h3>
+      <p class="hint">${U ? 'Deine Angaben liegen in diesem Browser auf diesem Gerät – nicht auf dem Server. Programm-Updates ändern daran nichts; vor jedem Update wird automatisch eine Sicherung angelegt.' : 'Deine Angaben liegen in diesem Browser auf diesem Gerät.'} Für ein anderes Gerät oder einen anderen Browser: Projekt als Datei sichern und dort laden.</p>
+      <div class="btnrow"><button class="btn primary" id="exportJson">Projekt als Datei sichern</button><label class="btn" for="importJson">Projektdatei laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
+      ${bs.length ? `<h4>Automatische Sicherungen</h4><ul class="backups">${bs.map((b, i) => `<li><span><b>${esc(fmt(b.at))}</b> · ${esc(b.why || '')}${b.ver ? ' (Version ' + esc(b.ver) + ')' : ''} · ${b.items} ${b.items === 1 ? 'Eintrag' : 'Einträge'}</span><button class="btn sm" data-restore="${i}">Wiederherstellen</button></li>`).join('')}</ul>` : ''}
+      ${U ? `<p class="hint">Programmversion <b>${esc(U.version.v)}</b>${U.version.t ? ' vom ' + esc(fmt(U.version.t)) : ''}. <button class="btn sm ghost" id="checkUpdate">Nach Update suchen</button> <span id="updMsg"></span></p>` : ''}</div>`;
+  }
+  function vSettings(r) {
+    let key = '', model = 'claude-sonnet-5-5'; try { key = localStorage.getItem('lux-steuer-apikey') || ''; model = localStorage.getItem('lux-steuer-model') || model; } catch (e) { /* */ }
+    const kiBox = CAP.native ? '<div class="card"><h3>KI</h3><p>Claude ist in dieser Ansicht direkt verfügbar – kein Schlüssel nötig.</p></div>' : `<div class="card"><h3>KI zum Auslesen (optional)</h3><p class="hint">Mit einem Anthropic-API-Schlüssel (console.anthropic.com → API Keys) liest Claude PDFs und Fotos zuverlässig aus. Der Schlüssel bleibt nur in diesem Browser gespeichert; Dokumente gehen direkt an die Anthropic-API. Ohne Schlüssel arbeitet die Datei mit Textsuche und OCR.</p><div class="grid"><label class="fld"><span>API-Schlüssel</span><input id="apiKey" type="password" value="${esc(key)}" placeholder="sk-ant-…" autocomplete="off"></label><label class="fld"><span>Modell</span><select id="apiModel">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (empfohlen)'], ['claude-opus-5-5', 'Claude Opus 5.5 (genauer)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (schnell)']].map(([k, l]) => `<option value="${k}" ${model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="btnrow"><button class="btn primary" id="saveKey">Speichern</button><button class="btn" id="testKey">Verbindung testen</button><span id="keyTest" class="hint"></span></div></div>`;
+    return `<section><div class="btnrow"><button class="btn" id="closeSettings">← Zurück zum Assistenten</button></div><h1>Einstellungen</h1></section>${dataBox()}${kiBox}${vRegeln(r)}`;
+  }
+
+  // ---------- Ereignisse ----------
+  function onInput(e) {
+    const t = e.target;
+    if (t.dataset.bind) { const v = t.type === 'checkbox' ? t.checked : t.value; deepSet(S, t.dataset.bind, v); if (t.dataset.bind === 'hh.regime') { if (v === 'married') { S.hh.etatCivil = 'marie'; S.hh.collective = true; } else if (v === 'partners') { S.hh.collective = true; } else { S.hh.collective = false; if (v === 'single') S.hh.etatCivil = S.hh.etatCivil === 'marie' ? 'celibataire' : S.hh.etatCivil; } touch(); render(); return; } if (/collective|settings\.lang|classeManuelle/.test(t.dataset.bind)) { touch(); render(); return; } touch(); return; }
+    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; touch(); render(); return; } deepSet(it, f, v); touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
+  }
+  function onClick(e) {
+    const t = e.target.closest('button, a[data-tab], [data-toggle], [data-go], [data-jump]'); if (!t || t.closest('#forms')) return;
+    const d = t.dataset;
+    if (d.tab) { e.preventDefault(); go(d.tab); return; }
+    if (d.go) { go(d.go); return; }
+    if (d.toggle) { UI.open[d.toggle] = !(UI.open[d.toggle] ?? $('#it_' + d.toggle).querySelector('.item-b')); render(); return; }
+    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; UI.open[it.id] = false; touch(); render(); return; }
+    if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
+    if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
+    if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
+    if (d.amort) { const it = S.items.find((i) => i.id === d.amort); const dd = it.data; const sug = E.suggestAmortRate(dd.acheve, dd.achete); dd.amortRate = sug.rate; if (!+dd.amortBase && +dd.prix) { const glob = E.num(dd.prix) + E.num(dd.fraisActe); const terr = +dd.terrain ? E.num(dd.terrain) : glob * 0.2; if (!+dd.terrain) dd.terrain = Math.round(terr * 100) / 100; dd.amortBase = Math.round((glob - terr - E.num(dd.tvaRemb)) * 100) / 100; } touch(); render(); return; }
+    if (d.deldoc) { S.docs = S.docs.filter((x) => x.id !== d.deldoc); S.items = S.items.filter((i) => i.docId !== d.deldoc); touch(); render(); return; }
+    if (d.redo) { UI.redo = d.redo; $('#fileIn').click(); return; }
+    if (d.delkid) { S.children.splice(+d.delkid, 1); touch(); render(); return; }
+    if (d.jump !== undefined) { e.preventDefault(); wizGo(+d.jump, true); return; }
+    if (d.restore !== undefined && window.Updater) { if (t.dataset.confirm) { const raw = window.Updater.restore(+d.restore); if (raw) { S = migrate(raw); UI.settings = false; UI.flash = { text: 'Sicherung wiederhergestellt. Der Stand von eben wurde vorher ebenfalls gesichert.', kind: 'info' }; touch(); render(); } } else { t.dataset.confirm = '1'; t.textContent = 'Wirklich? Nochmal klicken'; } return; }
+    if (d.ans) { S.wiz.ans[wStep().k] = d.ans; touch(); render(); return; }
+    if (d.upstep) { UI.stepHint = d.upstep; $('#fileIn').click(); return; }
+    if (d.addtype) { const ty = d.addtype; const it = { id: uid(), type: ty, person: 'A', data: ty === 'rental' ? { mois: 12, quotePart: 100 } : ty === 'childcare' ? { mois: 12 } : ty === 'capital' ? { kind: 'dtt_div' } : {}, status: 'ok' }; S.items.push(it); UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; }
+    if (d.act === 'savePdf') { if (window.FormSave) window.FormSave(); return; }
+    if (d.num) { UI.assign.val = d.num; render(); return; }
+    if (d.showtext) { UI.assign = { doc: d.showtext, val: null }; render(); return; }
+    if (d.pdf100) { makePdf('100', d.pdf100); return; }
+    if (d.pdf190) { makePdf('190', d.pdf190); return; }
+    if (d.copy !== undefined) { navigator.clipboard?.writeText(d.copy).then(() => { t.textContent = '✓'; setTimeout(() => (t.textContent = '⧉'), 900); }).catch(() => {}); return; }
+    switch (t.id) {
+      case 'addKid': S.children.push({ household: true, attributaire: 'A' }); touch(); render(); break;
+      case 'addItem': { const ty = $('#addType').value; const it = { id: uid(), type: ty, person: 'A', data: ty === 'rental' ? { mois: 12, quotePart: 100 } : ty === 'childcare' ? { mois: 12 } : ty === 'capital' ? { kind: 'dtt_div' } : {}, status: 'ok' }; S.items.push(it); UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); break; }
+      case 'okAll': S.items.forEach((i) => { if (i.status === 'review') i.status = 'ok'; }); touch(); render(); break;
+      case 'freeTextGo': freeText(); break;
+      case 'aiReview': aiReview(); break;
+      case 'copyAll': { const r = computeAll(); const txt = Object.entries(r.out).map(([sc, res]) => `== ${sc} ==\n` + Object.entries(res.cases).filter(([k]) => /\.\d{4}/.test(k)).sort().map(([k, v]) => `${k.split('.')[1]}\t${labelOf(k.split('.')[1])}\t${typeof v === 'number' ? v.toFixed(2).replace('.', ',') : v}`).join('\n')).join('\n\n'); navigator.clipboard?.writeText(txt).then(() => { $('#pdfMsg').textContent = 'Alle Werte kopiert.'; }).catch(() => { $('#pdfMsg').textContent = 'Kopieren nicht möglich.'; }); break; }
+      case 'exportJson': saveBlob('Steuererklaerung2025_Projekt.json', new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); break;
+      case 'saveKey': { const k = $('#apiKey').value.trim(); const m = $('#apiModel').value; try { localStorage.setItem('lux-steuer-apikey', k); localStorage.setItem('lux-steuer-model', m); } catch (er) { /* */ } setupApi(); render(); break; }
+      case 'testKey': testApi(); break;
+      case 'closeAssign': UI.assign = null; render(); break;
+      case 'doAssign': doAssign(); break;
+      case 'flashClose': UI.flash = null; render(); break;
+      case 'checkUpdate': if (window.Updater) { const m = $('#updMsg'); if (m) m.textContent = 'prüfe …'; window.Updater.check(true).then((neu) => { const m2 = $('#updMsg'); if (m2 && !neu) m2.textContent = 'Du hast die aktuelle Version.'; }); } break;
+      case 'openSettings': UI.settings = true; render(); break;
+      case 'closeSettings': UI.settings = false; render(); break;
+      case 'wNext': wizGo(S.wiz.step + 1, t.dataset.force === '1'); break;
+      case 'wPrev': wizGo(S.wiz.step - 1, true); break;
+      case 'resetAll': if (t.dataset.confirm) { if (window.Updater) window.Updater.backup('vor „Alles zurücksetzen“'); S = defaultState(); UI.review = null; touch(); render(); } else { t.dataset.confirm = '1'; t.textContent = 'Wirklich alles löschen? Nochmal klicken'; } break;
+    }
+  }
+  const isPdfFile = (f) => /pdf$/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
+  async function isDeclaration(file) {
+    if (!isPdfFile(file) || file.size > 40e6) return false;
+    try { const v = await readFormFields(new Uint8Array(await file.arrayBuffer())); if (!v) return false; const ks = Object.keys(v); return ks.length >= 8 && ks.some((k) => /^(A\.0101|F\.0105|A\.0103)$|^A\.p1101|^A\.p2209|^A\.p2218/.test(k)); } catch (e) { return false; }
+  }
+  // Eingebettete Vorschau (z. B. in einer App) statt eigenem Browserfenster: dort kommen abgelegte Dateien oft nicht an
+  function previewNote() { return UI.preview ? '<div class="flash warn preview"><span><b>Du siehst die Datei in einer Vorschau.</b> Hineinziehen von Dateien, Zwischenspeichern und das Speichern des PDFs funktionieren hier nicht zuverlässig. Lade die Datei herunter und öffne sie per Doppelklick in Chrome oder Edge. Hier geht höchstens: auf das gestrichelte Feld klicken und die Datei auswählen.</span></div>' : ''; }
+  function flash(text, kind) { UI.flash = text ? { text, kind: kind || 'info' } : null; render(); }
+  function flashBox() { const f = UI.flash; return f ? `<div class="flash ${esc(f.kind)}"><span>${f.text}</span><button class="btn sm ghost" id="flashClose" title="Hinweis schließen">×</button></div>` : ''; }
+  // Abgelegte oder ausgewählte Dateien dem aktuellen Schritt zuordnen
+  async function dropFiles(files) {
+    const list = Array.from(files || []).filter(Boolean); if (!list.length) return;
+    const st = wStep(); UI.settings = false; UI.assign = null; UI.flash = null;
+    if (st.k === 'prev') { S.wiz.ans.prev = 'yes'; touch(); return onPrevFiles(list); }
+    if (st.opt && st.types && S.wiz.ans[st.k] !== 'yes') { S.wiz.ans[st.k] = 'yes'; touch(); }
+    return onFiles(list);
+  }
+  async function onFiles(files) {
+    let list = Array.from(files || []); if (!list.length) return;
+    const redo = UI.redo; UI.redo = null; const st = wStep(); UI.stepHintFor = UI.stepHint || st.hint || null; UI.stepHint = null; UI.stepForFile = st.k;
+    if (!redo) {
+      const decl = [], rest = []; for (const f of list) ((await isDeclaration(f)) ? decl : rest).push(f);
+      if (decl.length) {
+        const pi = WSTEPS.findIndex((x) => x.k === 'prev'); S.wiz.ans.prev = 'yes';
+        if (!rest.length && st.k !== 'prev') { S.wiz.step = pi; UI.flash = { text: 'Das ist eine ausgefüllte Steuererklärung – sie wird hier als Vorjahres-Grundlage übernommen.', kind: 'info' }; }
+        else if (st.k !== 'prev') UI.flash = { text: `Ausgefüllte Steuererklärung erkannt (${decl.map((f) => esc(f.name)).join(', ')}) – als Vorjahres-Grundlage übernommen. <a href="#" data-jump="${pi}">→ Schritt ${pi} ansehen</a>`, kind: 'info' };
+        touch(); await onPrevFiles(decl);
+      }
+      list = rest; if (!list.length) return;
+    }
+    // höchstens 2 parallel
+    const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); await processFile(f, redo && list.length === 1 ? redo : null); } };
+    await Promise.all([run(), run()]);
+  }
+  // ---------- Vorjahreserklärung ----------
+  const PREV_TYPES = new Set(['rental', 'homeLoan', 'consumerLoan', 'insurance', 'prevoyance', 'epargneLogement', 'regCompl', 'volontaire', 'don', 'childcare', 'childOutside', 'liberal', 'commercial', 'salary', 'pension', 'note']);
+  const keyOf = (d) => String(d.banque || d.creancier || d.compagnie || d.caisse || d.beneficiaire || d.prestataire || d.adresse || d.employer || d.activite || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+  function sameContract(a, b) { const ka = keyOf(a || {}), kb = keyOf(b || {}); return ka && ka === kb && String((a || {}).risque || (a || {}).relation || '').toLowerCase() === String((b || {}).risque || (b || {}).relation || '').toLowerCase(); }
+  function isoDate(s) { const m = String(s || '').match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; const m2 = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : ''; }
+  function mergeHousehold(hh, doc) {
+    if (!hh || typeof hh !== 'object') return; let n = 0;
+    const fill = (path, v) => { if (v === undefined || v === null || v === '') return; const cur = deepGet(S, path); if (cur === undefined || cur === null || cur === '') { deepSet(S, path, String(v).trim()); n++; } };
+    ['A', 'B'].forEach((p) => { const src = hh[p] || {}; ['nom', 'prenom', 'matricule', 'lieuNaissance', 'profession', 'tel', 'email'].forEach((k) => fill(`hh.${p}.${k}`, k === 'matricule' ? String(src[k] || '').replace(/\D/g, '') : src[k])); });
+    const ad = hh.adresse || {}; ['numero', 'rue', 'cp', 'localite', 'pays'].forEach((k) => fill(`hh.adresse.${k}`, ad[k]));
+    fill('hh.dossier', String(hh.dossier || '').replace(/\D/g, ''));
+    fill('hh.bureau', hh.bureau);
+    if (hh.etatCivil && ['celibataire', 'marie', 'divorce', 'veuf'].includes(hh.etatCivil) && (S.hh.etatCivil === 'celibataire' || !S.hh.etatCivil) && S.hh.regime === 'single' && !S.items.length) { S.hh.etatCivil = hh.etatCivil; n++; }
+    const reg = hh.regime; if (S.hh.regime === 'single' && ['married', 'partners', 'cohab'].includes(reg)) { S.hh.regime = reg; S.hh.collective = reg === 'cohab' ? false : (hh.collective !== false); if (reg === 'married') S.hh.etatCivil = 'marie'; n++; }
+    else if (S.hh.regime === 'single' && (hh.B?.nom || hh.B?.prenom) && hh.etatCivil === 'marie') { S.hh.regime = 'married'; S.hh.collective = true; S.hh.etatCivil = 'marie'; n++; }
+    (Array.isArray(hh.children) ? hh.children : []).forEach((c) => {
+      if (!c || !(c.prenom || c.nom)) return; const mat = String(c.matricule || '').replace(/\D/g, '');
+      const ex = S.children.find((k) => (mat && String(k.matricule || '').replace(/\D/g, '') === mat) || ((k.prenom || '').toLowerCase() === String(c.prenom || '').toLowerCase() && (k.prenom || '')));
+      if (ex) { if (!ex.matricule && mat) ex.matricule = mat; if (!ex.naissance && c.naissance) ex.naissance = isoDate(c.naissance); return; }
+      S.children.push({ nom: c.nom || '', prenom: c.prenom || '', matricule: mat, naissance: isoDate(c.naissance) || E.birthFromMatricule(mat), household: c.household !== false, attributaire: 'A' }); n++;
+    });
+    if (doc) doc.hhFilled = (doc.hhFilled || 0) + n;
+  }
+  async function readFormFields(bytes) {
+    if (!window.PDFLib) return null;
+    let docu; try { docu = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true }); } catch (e) { return null; }
+    let fields; try { fields = docu.getForm().getFields(); } catch (e) { return null; }
+    const v = {};
+    for (const f of fields) { const nm = f.getName(); try { let x;
+      if (f instanceof window.PDFLib.PDFTextField) x = f.getText(); else if (f instanceof window.PDFLib.PDFCheckBox) x = f.isChecked() ? true : ''; else if (f instanceof window.PDFLib.PDFRadioGroup) x = f.getSelected(); else if (f instanceof window.PDFLib.PDFDropdown) x = (f.getSelected() || [])[0]; else x = '';
+      if (x !== undefined && x !== null && String(x).trim() !== '' ) v[nm] = typeof x === 'string' ? x.trim() : x; } catch (e) { /* Feld überspringen */ } }
+    return v;
+  }
+  const fv = (v, k) => v[k] ?? v['N.' + k] ?? v['A.' + k] ?? v['T.' + k] ?? v['F.' + k] ?? v['D.' + k];
+  const fnum = (x) => { if (x === undefined || x === '') return undefined; const n = E.num(x); return isFinite(n) && n !== 0 ? n : undefined; };
+  function mapForm100(v, year) {
+    const hh = { A: { nom: fv(v, '0101'), prenom: fv(v, '0103'), matricule: fv(v, '0105'), lieuNaissance: fv(v, '0107'), profession: fv(v, '0110'), tel: fv(v, '0112'), email: fv(v, '0114') }, B: { nom: fv(v, '0102'), prenom: fv(v, '0104'), matricule: fv(v, '0106'), lieuNaissance: fv(v, '0108'), profession: fv(v, '0111'), tel: fv(v, '0113'), email: fv(v, '0115') }, adresse: {}, dossier: fv(v, '0109'), children: [] };
+    if (fv(v, '0117')) { hh.adresse.numero = fv(v, '0116'); hh.adresse.rue = fv(v, '0117'); }
+    const street = fv(v, '0117') ? '' : String(fv(v, '0116') || ''); const m = street.match(/^\s*(\d+[a-zA-Z]?)\s*[,\s]\s*(.+)$/) || street.match(/^(.+?)\s*,?\s*(\d+[a-zA-Z]?)\s*$/);
+    if (m) { if (/^\d/.test(m[1])) { hh.adresse.numero = m[1]; hh.adresse.rue = m[2]; } else { hh.adresse.rue = m[1]; hh.adresse.numero = m[2]; } } else if (street) hh.adresse.rue = street;
+    hh.adresse.cp = fv(v, '0120'); hh.adresse.localite = fv(v, '0121'); const pays = fv(v, '0124'); if (pays && pays.trim()) hh.adresse.pays = pays.trim().charAt(0) + pays.trim().slice(1).toLowerCase();
+    const ec = String(v['R.0301'] || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); if (/mari/.test(ec)) hh.etatCivil = 'marie'; else if (/divor/.test(ec)) hh.etatCivil = 'divorce'; else if (/veu/.test(ec)) hh.etatCivil = 'veuf'; else if (/celib/.test(ec)) hh.etatCivil = 'celibataire';
+    if (hh.etatCivil === 'marie') { hh.regime = 'married'; hh.collective = true; } if (v['C.0312']) { hh.regime = 'partners'; hh.collective = true; }
+    for (let i = 0; i < 8; i++) { const b = String(201 + i * 3).padStart(4, '0'); const nom = v[`A.${b}a`], pre = v[`A.${b}b`]; if (!nom && !pre) continue; const id = String(v['D.' + String(202 + i * 3).padStart(4, '0')] || '').replace(/\D/g, ''); hh.children.push({ nom, prenom: pre, matricule: id.length >= 11 ? id : '', naissance: id.length === 8 ? `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}` : '' }); }
+    const items = []; const push = (type, person, data, extra) => { Object.keys(data).forEach((k) => (data[k] === undefined || data[k] === '') && delete data[k]); if (Object.keys(data).length) items.push(Object.assign({ type, person, data }, extra || {})); };
+    const pers = (a, b) => (fnum(a) && fnum(b) ? 'AB' : fnum(b) ? 'B' : 'A');
+    const amt = (a, b) => (fnum(a) || 0) + (fnum(b) || 0) || undefined;
+    const shareA = (a, b) => { const x = fnum(a) || 0, y = fnum(b) || 0; return x && y ? Math.round(x / (x + y) * 100) : undefined; };
+    for (let i = 0; i < 7; i++) { const b = 1401 + i * 5; const cr = v['A.' + b]; if (!cr) continue; const ia = v['N.' + (b + 3)], ib = v['N.' + (b + 4)]; push('consumerLoan', pers(ia, ib), { creancier: cr, relation: v['A.' + (b + 1)], dette: fnum(v['N.' + (b + 2)]), interets: amt(ia, ib) }, { shareA: shareA(ia, ib) }); }
+    for (let i = 0; i < 8; i++) { const b = 1436 + i * 4; const co = v['A.' + b]; if (!co) continue; const pa = v['N.' + (b + 2)], pb = v['N.' + (b + 3)]; push('insurance', pers(pa, pb), { compagnie: co, risque: v['A.' + (b + 1)], prime: amt(pa, pb) }, { shareA: shareA(pa, pb) }); }
+    for (let i = 0; i < 2; i++) { const b = 1503 + i * 5; const co = v['A.' + b]; if (!co) continue; const pa = v['N.' + (b + 3)], pb = v['N.' + (b + 4)]; push('prevoyance', pers(pa, pb), { compagnie: co, debut: isoDate(v['D.' + (b + 1)]), fin: isoDate(v['D.' + (b + 2)]), montant: amt(pa, pb) }, { shareA: shareA(pa, pb) }); }
+    for (let i = 0; i < 4; i++) { const b = 1529 + i * 5; const ca = v['A.' + b]; if (!ca) continue; const pa = v['N.' + (b + 3)], pb = v['N.' + (b + 4)]; push('epargneLogement', pers(pa, pb), { caisse: ca, souscripteur: v['F.' + (b + 1)], debut: isoDate(v['D.' + (b + 2)]), montant: amt(pa, pb) }, { shareA: shareA(pa, pb) }); }
+    for (let i = 0; i < 6; i++) { const b = 1615 + i * 3; const be = v['A.' + b]; if (!be) continue; const pa = v['N.' + (b + 1)], pb = v['N.' + (b + 2)]; push('don', pers(pa, pb), { beneficiaire: be, montant: amt(pa, pb) }); }
+    const yAvail = String(v['D.1051'] || '').match(/(\d{4})/); const habit = { habitation: 'Eigenheim', rue: v['A.1050'], localite: v['A.1048'], annee: yAvail ? +yAvail[1] : undefined };
+    [1033, 1038, 1043].forEach((b) => { const bk = v['A.' + b]; if (!bk) return; const ia = v['N.' + (b + 3)], ib = v['N.' + (b + 4)]; push('homeLoan', pers(ia, ib), Object.assign({ banque: bk, relation: v['A.' + (b + 1)], dette: fnum(v['N.' + (b + 2)]), interets: amt(ia, ib) }, habit), { shareA: shareA(ia, ib) }); });
+    if (amt(v['N.1605'], v['N.1606'])) push('regCompl', pers(v['N.1605'], v['N.1606']), { montant: amt(v['N.1605'], v['N.1606']) }, { shareA: shareA(v['N.1605'], v['N.1606']) });
+    if (amt(v['N.1501'], v['N.1502'])) push('volontaire', pers(v['N.1501'], v['N.1502']), { montant: amt(v['N.1501'], v['N.1502']) });
+    if (v['A.1716'] || fnum(v['N.1722'])) push('childcare', 'AB', { prestataire: v['A.1716'], mensuel: fnum(v['N.1718']), mois: fnum(v['N.1720']), annuel: fnum(v['N.1722']) }, { shareA: 50 });
+    if (amt(v['N.0605'], v['N.0606'])) push('liberal', pers(v['N.0605'], v['N.0606']), { activite: 'Freiberufliche Tätigkeit (Vorjahr)', recettes: amt(v['N.0605'], v['N.0606']), depenses: amt(v['N.0609'], v['N.0610']) });
+    if (amt(v['N.0501'], v['N.0502'])) push('commercial', pers(v['N.0501'], v['N.0502']), { activite: 'Gewerbebetrieb (Vorjahr)', recettes: amt(v['N.0501'], v['N.0502']), depenses: 0 });
+    ['A', 'B'].forEach((p, i) => { const fd = fnum(v['N.' + (i ? '0748' : '0747')]); const lieu = v['A.' + (i ? '0752' : '0751')]; const brut = amt(v['N.' + (i ? '0702' : '0701')]); if (brut || lieu) push('salary', p, { employer: 'Arbeitgeber (Vorjahr)', lieu, fd }); });
+    if (fnum(v['N.1001']) || fnum(v['N.1002'])) push('note', 'A', { text: `Vorjahr: Mieteinkünfte ${eur(amt(v['N.1001'], v['N.1002']))} – bitte Anlage 190/210 des Vorjahres ebenfalls hochladen.` });
+    return { docType: `Steuererklärung ${year || 'Vorjahr'} (Vordruck 100, ausgefülltes PDF)`, issuer: 'ACD', year, summary: `${Object.keys(v).length} ausgefüllte Formularfelder exakt gelesen.`, household: hh, items, warnings: [] };
+  }
+  function mapForm190(v, year) {
+    const d = { numero: v['A.p1100'], adresse: [v['A.p1100'], v['A.p1101']].filter(Boolean).join(' '), cp: v['A.p1103'], localite: v['A.p1104'], cadastre: v['A.p1106'], acheve: isoDate(v['D.p1107']), achete: isoDate(v['D.p1108']), premiereLocation: isoDate(v['D.p1111']), mois: 12, prix: fnum(v['A.p2209']), fraisActe: fnum(v['A.p2210']), terrain: fnum(v['A.p2212']), tvaRemb: fnum(v['A.p2214']), amortBase: fnum(v['A.p2216']) || fnum(v['A.p3353']), amortRate: fnum(v['A.p3352']), loyers: fnum(v['A.p2218']), garages: fnum(v['A.p2220']), banque: v['A.p4403'], dette: fnum(v['A.p4405']), interets: fnum(v['A.p4406']), gerance: fnum(v['A.p4425']), impotFoncier: fnum(v['A.p4428']), autresF: fnum(v['A.p4432']), quotePart: fnum(v['A.p3355']) || 100 };
+    Object.keys(d).forEach((k) => (d[k] === undefined || d[k] === '') && delete d[k]);
+    return { docType: `Anlage 190/210 ${year || 'Vorjahr'} (ausgefülltes PDF)`, issuer: 'ACD', year, summary: `Mietobjekt ${d.adresse || ''} mit Kaufdaten und AfA übernommen.`, household: {}, items: [{ type: 'rental', person: 'AB', shareA: 50, data: d }], warnings: ['Eigentumsanteil (Standard 50/50) und Mieten 2025 prüfen.'] };
+  }
+  function prevPromptExtra() {
+    return `\n\nWICHTIG: Dies ist eine Steuererklärung oder ein Steuerbescheid aus einem VORJAHR. Ziel ist, die Stammdaten für 2025 zu übernehmen:
+- household vollständig: A und B je {nom, prenom, matricule (13 Ziffern), lieuNaissance, profession, tel, email}, adresse {numero, rue, cp, localite, pays}, dossier (Aktennummer), bureau (Steuerbüro), etatCivil [celibataire|marie|divorce|veuf], regime [single|married|partners|cohab], collective (bool), children: [{nom, prenom, matricule, naissance (YYYY-MM-DD)}].
+- items: nur WIEDERKEHRENDE Verträge und Objekte (consumerLoan, homeLoan inkl. annee = Jahr der Verfügbarkeit, insurance, prevoyance, epargneLogement, regCompl, don, childcare, rental mit Adresse, Kaufdaten, AfA-Basis und -Satz, banque), dazu salary nur mit employer/lieu/fd. Beträge des Vorjahres übernehmen.
+- year = Steuerjahr des Dokuments.`;
+  }
+  async function onPrevFiles(files) {
+    const list = Array.from(files || []); if (!list.length) return;
+    if (window.WIZ && window.WIZ.onPrevStart) window.WIZ.onPrevStart(); else if (UI.tab !== 'dokumente') go('dokumente');
+    for (const file of list) {
+      const doc = { id: uid(), name: file.name, size: file.size, added: new Date().toISOString(), status: 'liest …', prev: true, step: 'prev' }; S.docs.push(doc); render();
+      try {
+        let res = null; const isPdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
+        if (isPdf) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const v = await readFormFields(bytes.slice(0));
+          const yr = (file.name.match(/20\d\d/) || [])[0] || '';
+          if (v && Object.keys(v).length >= 8) {
+            if (Object.keys(v).some((k) => /^A\.p1101|^A\.p2209|^A\.p2218/.test(k))) res = mapForm190(v, yr);
+            else if (v['A.0101'] || v['F.0105'] || v['A.0103']) res = mapForm100(v, yr);
+          }
+        }
+        if (!res) {
+          if (!CAP.sample) throw new Error('Kein ausfüllbares ACD-PDF erkannt. Für Scans/Fotos der Vorjahreserklärung wird die KI benötigt (API-Schlüssel unter Einstellungen) – oder Daten im nächsten Schritt von Hand eintragen.');
+          const maxImg = CAP.limits?.images?.maxCount || 0; let text = '', imgs = [];
+          if (isPdf && CAP.sample.pdfNative) { res = await CAP.sample.json(extractionPrompt(file.name, '') + prevPromptExtra(), { pdf: file }); }
+          else {
+            if (isPdf) { const r = await pdfToInputs(file, Math.min(maxImg, 6)); text = r.text; imgs = r.imgs; }
+            else { if (!maxImg) throw new Error('Bilder können in dieser Ansicht nicht ausgewertet werden.'); imgs = [await imageToBlob(file)]; }
+            const opts = { modelTier: 'complex' }; if (imgs.length) opts.images = imgs;
+            res = await CAP.sample.json(extractionPrompt(file.name, text) + prevPromptExtra(), opts);
+          }
+        }
+        applyExtraction(doc, res, true);
+        if (S.items.some((i) => i.type === 'rental')) S.items = S.items.filter((i) => !(i.type === 'note' && i.prevYear && /Mieteinkünfte/.test(i.data?.text || '')));
+        const its = S.items.filter((i) => i.docId === doc.id).length;
+        doc.summary = (doc.summary ? doc.summary + ' ' : '') + `${doc.hhFilled || 0} Stammdaten ergänzt, ${its} ${its === 1 ? 'Eintrag' : 'Einträge'} als Vorlage angelegt.`;
+      } catch (e) { doc.status = 'Fehler'; doc.error = errText(e); }
+      touch(); render();
+    }
+  }
+  async function onFormFiles(files) {
+    for (const f of Array.from(files || [])) { const b = new Uint8Array(await f.arrayBuffer()); const nm = f.name.toLowerCase(); const lang = S.settings.lang === 'F' ? 'f' : 'd'; if (/190/.test(nm)) UI.forms[`190-210${lang}-2025.pdf`] = b; else UI.forms[`100${lang}-2025.pdf`] = b; }
+    initFormTab();
+  }
+  function go(tab) { const map = { haushalt: 'hh', belege: 'check', start: 'check', dokumente: null }; const k = map[tab]; if (k) { const i = WSTEPS.findIndex((s) => s.k === k); if (i >= 0) { wizGo(i, true); return; } } render(); }
+
+  // ---------- Start ----------
+  async function initCaps() {
+    if (!window.claude || !window.claude.use) { setupApi(); setSaveState('in diesem Browser'); render(); return; }
+    const [db, user, sample, downloads] = await Promise.all(['db', 'user', 'sample', 'downloads'].map((n) => window.claude.use(n).catch(() => null)));
+    CAP.sample = sample; CAP.native = !!sample; CAP.downloads = downloads; CAP.db = db; CAP.user = user; CAP.dbTried = true; if (!sample) setupApi();
+    if (sample) { try { CAP.limits = await sample.limits(); } catch (e) { CAP.limits = null; } }
+    if (db && user) {
+      try {
+        CAP.uid = await user.id();
+        if (CAP.uid) {
+          const timer = new Promise((res) => setTimeout(() => res('timeout'), 10000));
+          const snap = await Promise.race([db.collection('data/users/' + CAP.uid).doc('steuer2025').get(), timer]);
+          if (snap && snap !== 'timeout' && snap.exists) { const remote = JSON.parse(snap.data().json || '{}'); if (remote && remote.v && (!S.updated || (remote.updated || '') >= (S.updated || ''))) S = Object.assign(defaultState(), remote); setSaveState('gespeichert'); }
+          else if (S.updated) saveRemote(); else setSaveState('gespeichert');
+        }
+      } catch (e) { setSaveState('nur in diesem Browser'); }
+    } else setSaveState('nur in diesem Browser');
+    render();
+  }
+  function init() {
+    try { const ls = localStorage.getItem('lux-steuer-2025'); if (ls) S = migrate(JSON.parse(ls)); } catch (e) { /* kein localStorage */ }
+    { let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; } let lsOk = true; try { localStorage.setItem('lux-steuer-test', '1'); localStorage.removeItem('lux-steuer-test'); } catch (e) { lsOk = false; } UI.preview = (framed || !lsOk) && !(window.claude && window.claude.use); }
+    { const stray = (S.docs || []).filter((d) => d.step === 'prev' && !d.prev); if (stray.length) { const ids = new Set(stray.map((d) => d.id)); S.docs = S.docs.filter((d) => !ids.has(d.id)); S.items = S.items.filter((i) => !ids.has(i.docId)); UI.flash = { text: `${stray.map((d) => esc(d.name)).join(', ')} war beim letzten Mal nicht als Vorjahreserklärung eingelesen worden. Bitte im Schritt „Vorjahr“ noch einmal hereinziehen.`, kind: 'warn' }; try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } } }
+    document.addEventListener('input', onInput); document.addEventListener('change', (e) => { if (e.target.type === 'checkbox' || e.target.tagName === 'SELECT') onInput(e); });
+    document.addEventListener('click', onClick);
+    $('#fileIn').addEventListener('change', (e) => { const fl = Array.from(e.target.files || []); e.target.value = ''; UI.flash = null; onFiles(fl); });
+    $('#prevIn').addEventListener('change', (e) => { const fl = Array.from(e.target.files || []); e.target.value = ''; UI.flash = null; onPrevFiles(fl); });
+    document.addEventListener('change', (e) => { if (e.target.id === 'formIn') onFormFiles(e.target.files); if (e.target.id === 'importJson') { const f = e.target.files[0]; if (f) f.text().then((t) => { try { const j = JSON.parse(t); if (j && j.v) { if (window.Updater) window.Updater.backup('vor dem Laden einer Projektdatei'); S = migrate(j); UI.settings = false; UI.flash = { text: 'Projektdatei geladen – alle Angaben sind übernommen.', kind: 'info' }; touch(); render(); } else flash('Das ist keine Projektdatei dieses Programms.', 'warn'); } catch (er) { flash('Die Datei konnte nicht gelesen werden.', 'warn'); } }); } });
+    const hasFiles = (e) => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.from(t).some((x) => x === 'Files' || x === 'application/x-moz-file'); };
+    const dragOff = () => document.body.classList.remove('dragging'); let dragTimer = null;
+    const dragOn = (e) => { if (!hasFiles(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (er) { /* */ } const st = wStep(); document.body.dataset.droplabel = st.k === 'prev' ? 'Loslassen – Vorjahreserklärung wird übernommen' : `Loslassen – wird in „${st.t}“ gelesen`; document.body.classList.add('dragging'); clearTimeout(dragTimer); dragTimer = setTimeout(dragOff, 1500); };
+    window.addEventListener('dragenter', dragOn); window.addEventListener('dragover', dragOn);
+    window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) dragOff(); });
+    window.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return; e.preventDefault(); clearTimeout(dragTimer); dragOff();
+      const dt = e.dataTransfer; let fs = Array.from(dt.files || []);
+      if (!fs.length && dt.items) fs = Array.from(dt.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+      fs = fs.filter((f) => f.size > 0 || f.type);
+      if (!fs.length) { flash('Hier kam keine Datei an. Speichere das Dokument zuerst auf dem Computer (z. B. aus der E-Mail oder aus MyGuichet in den Ordner „Downloads“) und ziehe es von dort herein – oder klicke auf das gestrichelte Feld und wähle die Datei aus.', 'warn'); return; }
+      dropFiles(fs);
+    });
+    render();
+    initCaps();
+  }
+  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

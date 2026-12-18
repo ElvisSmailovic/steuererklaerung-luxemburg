@@ -1,0 +1,62 @@
+# Steuererklärung Luxemburg 2025 – geführter Assistent (Vordruck 100)
+
+Führt Schritt für Schritt durch die luxemburgische Einkommensteuererklärung 2025: Unterlagen hochladen,
+Beträge prüfen, der offizielle Vordruck 100 (und die Anlage 190/210) füllt sich dabei von selbst und lässt sich
+am Ende als ausgefülltes PDF speichern.
+
+**Live:** wird nach dem ersten Deploy hier eingetragen.
+
+## So kommen Änderungen ins Programm
+
+1. Datei im Repository ändern und auf den Zweig `main` hochladen (commit + push).
+2. Railway baut und startet die neue Version automatisch (rund 1 Minute).
+3. Das geöffnete Programm merkt das von selbst (Prüfung alle 30 Sekunden) und lädt die neue Version,
+   sobald gerade nichts getippt und nichts ausgelesen wird. Sonst erscheint unten „Neue Programmversion ist da“.
+
+Die eingegebenen Daten bleiben dabei erhalten. Vor dem ersten Start jeder neuen Version legt das Programm
+automatisch eine Sicherung an (⚙ Einstellungen → „Deine Daten“ → Wiederherstellen).
+
+## Wo die Daten liegen
+
+- Alle Angaben liegen **im Browser des Nutzers** (localStorage, Schlüssel `lux-steuer-2025`) – nicht auf dem Server
+  und nicht in diesem Repository. Der Server liefert nur Programmdateien aus.
+- Anderes Gerät / anderer Browser: ⚙ Einstellungen → „Projekt als Datei sichern“ und dort „Projektdatei laden“.
+- Mit einem Anthropic-API-Schlüssel (⚙ Einstellungen) gehen hochgeladene Dokumente zum Auslesen direkt vom Browser
+  an die Anthropic-API. Der Schlüssel liegt ebenfalls nur im Browser.
+
+## Regeln für Code-Änderungen (damit nie Daten verloren gehen)
+
+- Den Speicher-Schlüssel `lux-steuer-2025` **nie** umbenennen.
+- Neue Felder im Datenstand nur **ergänzen** (Standardwert in `defaultState()` in `public/js/side.js`).
+- Wird eine vorhandene Struktur umgebaut: in `public/js/side.js` `SCHEMA` um 1 erhöhen und in `MIGRATIONS`
+  einen Schritt ergänzen, der alte Stände umwandelt. `migrate()` läuft bei jedem Laden.
+- Keine echten Steuerdaten, Belege oder API-Schlüssel ins Repository legen. Testdaten sind erfunden (Haushalt „Muster“).
+- Vor dem Hochladen `npm test` laufen lassen.
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `server.js` | Webserver ohne Abhängigkeiten; liefert `public/` aus, `/version.json` = Programmversion |
+| `public/index.html`, `public/css/app.css` | Seite und Gestaltung |
+| `public/js/engine.js` | Steuerberechnung 2025 (Tarif, Abzüge, Felder des Vordrucks) |
+| `public/js/side.js` | Assistent links: Schritte, Upload, Auslesen, Vorjahres-Übernahme, Einstellungen |
+| `public/js/form.js`, `public/js/main.js` | Formular-Nachbau rechts, PDF speichern/öffnen/drucken |
+| `public/js/pdffill.js` | Schreibt die Werte in das offizielle PDF |
+| `public/js/update.js` | Versionsprüfung, automatisches Aktualisieren, Sicherungen |
+| `public/assets/` | Offizielle leere Vordrucke 2025 (ACD), Seitenbilder, Felddefinitionen (`forms-def.js`, erzeugt mit `tools/prep.py`) |
+| `public/vendor/` | pdf-lib 1.17.1, pdf.js 3.11.174 |
+| `test/run.js` | Regressionstest im Browser (Ablauf, Update ohne Datenverlust, Sicherungen, Server) |
+| `tools/build_standalone.py` | Baut eine einzelne HTML-Datei für die Nutzung ohne Server |
+
+## Lokal starten und testen
+
+```
+npm start                      # http://localhost:3000
+npm i --no-save playwright && npx playwright install chromium
+npm test
+```
+
+## Hosting
+
+Railway, Dienst aus diesem Repository (Zweig `main`), Start mit `npm start`. Keine Datenbank, keine Variablen nötig.

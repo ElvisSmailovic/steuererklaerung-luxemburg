@@ -1,0 +1,168 @@
+/* Formular-Nachbau (rechts) – folgt dem Schritt des Assistenten (links) */
+(function () {
+  'use strict';
+  const $ = (s, el) => (el || document).querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const eur = (v) => (v === null || v === undefined || isNaN(v)) ? '–' : new Intl.NumberFormat('de-LU', { maximumFractionDigits: 0 }).format(v) + ' €';
+  const { FormInstance } = window.FormKit;
+  const A = window.ASSETS;
+  const LABELS100 = ['1 · Personalien', '2 · Kinder', '3 · Zivilstand / Ansässige', '4 · Nichtansässige', '5 · Gewerbe / Landwirtschaft', '6 · Freier Beruf', '7 · Nichtselbständige Arbeit', '8 · Pensionen / Renten', '9 · Kapitalvermögen', '10 · Vermietung', '11 · Sonstige Einkünfte', '12 · Außerordentliche Einkünfte', '13 · Sonderausgaben', '14 · Versicherungen / Kredite', '15 · Vorsorge / Bausparen', '16 · Pflichtbeiträge / Spenden', '17 · Außergewöhnliche Belastungen', '18 · Diverse Anträge', '19 · Steuerabzüge / DAC6', '20 · Einkommen & Unterschrift'];
+  const LABELS190 = ['1 · Objekt & Eigentümer', '2 · Anschaffung & Mieten', '3 · Werbungskosten & AfA', '4 · Zinsen & Ergebnis'];
+  const V = { tab: '100', decl: null, pw: 980, showAll: false, lastStep: -1 };
+  let view100, calc100, view190, calc190, rendered190 = false;
+
+  function showTip(text, anchor, extraHtml) {
+    const t = $('#ftip'); t.innerHTML = esc(text) + (extraHtml || ''); t.hidden = false;
+    const r = anchor.getBoundingClientRect(); t.style.top = Math.min(window.innerHeight - 90, r.bottom + 6) + 'px'; t.style.left = Math.max(8, Math.min(window.innerWidth - 330, r.left)) + 'px';
+  }
+  function hideTip() { const t = $('#ftip'); if (t) t.hidden = true; }
+  function msg(t) { const el = $('#fbMsg'); el.textContent = t; el.hidden = false; clearTimeout(msg.t); msg.t = setTimeout(() => (el.hidden = true), 6000); }
+  function stores() { const S = window.APP.state(); S.forms = S.forms || {}; S.annex = S.annex || {}; S.annexExtra = S.annexExtra || []; return S; }
+  function blankStore() { return { v: {}, manual: {}, auto: {} }; }
+  function annexList() {
+    const S = stores(); const out = [];
+    S.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((it) => { S.annex[it.id] = S.annex[it.id] || blankStore(); out.push({ key: 'r:' + it.id, label: 'Anlage 190/210 – ' + (it.data?.adresse || 'Mietobjekt'), store: S.annex[it.id], item: it }); });
+    S.annexExtra.forEach((x) => { x.store = x.store || blankStore(); out.push({ key: 'x:' + x.id, label: 'Anlage 190/210 – ' + (x.label || 'eigene'), store: x.store, extra: x }); });
+    return out;
+  }
+  // ---------- Assistent → Formular ----------
+  let syncT = null;
+  window.FormSync = function () { clearTimeout(syncT); syncT = setTimeout(syncNow, 200); };
+  function syncNow() {
+    if (!calc100) return;
+    const S = stores(); const r = window.APP.compute(); const scs = Object.keys(r.out);
+    const bf = calc100.byName.get('T.Bureaux_d_imposition'); const bq = String(S.hh.bureau || '').toLowerCase().replace(/bureau d.imposition|steuerbüro|\s+/g, '');
+    scs.forEach((sc) => { S.forms[sc] = S.forms[sc] || blankStore(); calc100.setStore(S.forms[sc]); const cases = Object.assign({}, r.out[sc].cases); if (bf && bq) { const o = (bf.opt || []).find((x) => x.toLowerCase().replace(/bureau d.imposition|\s+/g, '').includes(bq)); if (o) cases['T.Bureaux_d_imposition'] = o; } calc100.applyAuto(cases); });
+    if (!V.decl || !scs.includes(V.decl)) V.decl = scs[0];
+    if (view100.store !== S.forms[V.decl]) view100.setStore(S.forms[V.decl]); else { view100.recalc(); view100.refresh(); }
+    const ax = annexList();
+    ax.forEach((a) => { if (!a.item) return; calc190.setStore(a.store); calc190.applyAuto(window.TaxEngine.cases190(a.item, S, window.TaxEngine.rental(a.item))); });
+    if (V.tab !== '100') { const a = ax.find((x) => x.key === V.tab); if (!a) { V.tab = '100'; showTab(); } else if (view190.store !== a.store) view190.setStore(a.store); else { view190.recalc(); view190.refresh(); } }
+    window.APP.persist(); bar();
+  }
+  // ---------- Seiten passend zum Schritt ----------
+  function stepPages() { const st = window.WIZ.current(); return st.pages === 'all' || V.showAll ? null : st.pages; }
+  function applyPageFilter() {
+    const pages = stepPages();
+    document.querySelectorAll('#f100 .fpage').forEach((el, i) => el.classList.toggle('off', !!pages && !pages.includes(i + 1)));
+    document.querySelectorAll('#f190 .fpage').forEach((el) => el.classList.remove('off'));
+  }
+  window.WIZ_onChange = function () {
+    if (!view100) return;
+    const idx = window.WIZ.index();
+    if (idx !== V.lastStep) {
+      V.lastStep = idx; V.showAll = false; const st = window.WIZ.current();
+      const ax = annexList();
+      if (st.annex && ax.length) V.tab = ax[0].key; else if (V.tab !== '100') V.tab = '100';
+      showTab(); applyPageFilter();
+      const first = document.querySelector(V.tab === '100' ? '#f100 .fpage:not(.off)' : '#f190 .fpage');
+      $('#forms').scrollTop = 0; if (first) first.scrollIntoView({ block: 'start' });
+    }
+    bar();
+  };
+  // ---------- Formular-Kontrollwert ----------
+  function formEstimate() {
+    const r = window.APP.compute(); const res = r.out[V.decl]; if (!res) return null; const s = res.summary; const v = view100.store.v; const n = (k) => +window.FormKit.parseNum(v[k]) || 0;
+    const ri = n('T.2038'); if (ri <= 0 && !s.ria) return null;
+    const T = window.TaxEngine.impot(Math.max(0, ri - s.abat), s.cls, s.exemptTotal);
+    const ded = n('N.1901') + n('N.1902') + n('N.1903') + n('N.1904') + n('N.1905') + n('N.1906') + n('N.1907') + n('N.1908');
+    const solde = T.total - s.credDue + s.credPaid - ded - s.avances + s.cadep;
+    return { tax: T.total, solde, ri, cls: s.cls, diff: window.APP.state().items.length > 0 && Math.abs(ri - s.revImp) > 1 };
+  }
+  function bar() {
+    const r = window.APP.compute(); const scs = Object.keys(r.out); const ax = annexList(); const st = window.WIZ.current();
+    $('#formtabs').innerHTML = `<button class="ftab ${V.tab === '100' ? 'on' : ''}" data-ftab="100">Vordruck 100</button>${ax.map((a) => `<button class="ftab ${V.tab === a.key ? 'on' : ''}" data-ftab="${esc(a.key)}">${esc(a.label)}</button>`).join('')}${st.annex ? '<button class="ftab add" data-ftab="new" title="Leere Anlage 190/210 hinzufügen">+ Anlage 190/210</button>' : ''}`;
+    const declSel = scs.length > 1 ? `<label class="fb-l">Erklärung <select id="fbDecl">${scs.map((k) => `<option value="${k}" ${V.decl === k ? 'selected' : ''}>${esc(window.APP.nameOf(k))}</option>`).join('')}</select></label>` : '';
+    const pages = stepPages(); const curA = V.tab !== '100' ? ax.find((x) => x.key === V.tab) : null; const rentNet = curA && curA.item ? window.TaxEngine.rental(curA.item).net : null;
+    const est = V.tab === '100' ? formEstimate() : null; const man = (V.tab === '100' ? view100 : view190).manualList().length;
+    const pinfo = V.tab === '100' ? (pages ? `<span class="fb-pages">Seiten für diesen Schritt: <b>${pages.join(', ')}</b></span><button class="btn sm ghost" id="fbAll">Alle 20 Seiten zeigen</button>` : (st.pages === 'all' ? '<span class="fb-pages">Alle Seiten</span>' : '<button class="btn sm ghost" id="fbStep">Nur Seiten dieses Schritts</button>')) : '';
+    $('#formbar').innerHTML = `${declSel}${pinfo}
+      <div class="fb-est">${curA ? (rentNet !== null ? `<span>Ergebnis dieses Objekts: <b>${eur(rentNet)}</b> → Vordruck 100, Feld 1001/1002</span>` : '<span class="muted">Eigene Anlage – Ergebnis in Feld 1001 selbst eintragen</span>') : est ? `<span>Laut Formular (Kl. ${est.cls}): Steuer <b>${eur(est.tax)}</b> · ${est.solde < 0 ? 'Erstattung' : 'Nachzahlung'} <b class="${est.solde < 0 ? 'good' : 'bad'}">${eur(Math.abs(est.solde))}</b></span>${est.diff ? '<span class="pill warn" title="Das Einkommen in Feld 2038 weicht von der Berechnung aus den Belegen ab – manuelle Änderungen prüfen">weicht von Belegen ab</span>' : ''}` : '<span class="muted">Noch keine Beträge</span>'}</div>
+      ${man ? `<button class="btn sm" id="fbReset" title="Alle von dir im Formular geänderten Felder wieder mit den Werten aus den Belegen füllen">${man} im Formular geändert · zurücksetzen</button>` : ''}
+      <div class="fb-act"><button class="btn sm" id="fbZoomOut" title="Kleiner">−</button><button class="btn sm" id="fbZoomIn" title="Größer">+</button><label class="btn sm" for="fbOpen" title="Ein bereits ausgefülltes Vordruck-100- oder 190/210-PDF hier hineinladen">PDF öffnen</label><input type="file" id="fbOpen" accept="application/pdf,.pdf" hidden><button class="btn sm" id="fbPrint">Drucken</button><button class="btn sm primary" id="fbSave">PDF speichern</button>${curA && curA.extra ? '<button class="btn sm ghost" id="fbDelAnnex">Anlage entfernen</button>' : ''}</div>`;
+  }
+  function showTab() {
+    const is100 = V.tab === '100'; $('#f100').hidden = !is100; $('#f190').hidden = is100;
+    if (!is100) { const a = annexList().find((x) => x.key === V.tab); if (!a) { V.tab = '100'; return showTab(); } if (!rendered190) { view190.render($('#f190'), LABELS190); rendered190 = true; } view190.setStore(a.store); }
+    applyPageFilter(); bar();
+  }
+  // ---------- PDF ----------
+  const b64bytes = (b64) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+  let blank100 = null, blank190 = null;
+  async function loadBlank(k) { if (A[k]) return b64bytes(A[k]); const r = await fetch(A[k + 'Url'], { cache: 'no-cache' }); if (!r.ok) throw new Error('Leerer Vordruck konnte nicht geladen werden (' + r.status + ').'); return new Uint8Array(await r.arrayBuffer()); }
+  async function blankBytes(kind) { if (kind === '100') { blank100 = blank100 || await loadBlank('blank100'); return blank100; } blank190 = blank190 || await loadBlank('blank190'); return blank190; }
+  function pdfFiles() {
+    const S = stores(); const r = window.APP.compute(); const files = [];
+    Object.keys(r.out).forEach((sc) => { const st = S.forms[sc]; if (!st) return; const nm = sc === 'B' ? S.hh.B : S.hh.A; files.push({ kind: '100', label: 'Vordruck 100' + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Vordruck100_2025_${(nm?.nom || st.v['A.0101'] || 'Erklaerung').replace(/[^\wÀ-ÿ-]+/g, '_')}${sc === 'B' ? '_' + (nm?.prenom || 'B') : ''}.pdf`, store: st }); });
+    annexList().forEach((a, i) => files.push({ kind: '190', label: a.label, name: `Anlage190-210_2025_${i + 1}_${(a.item?.data?.adresse || a.extra?.label || 'Objekt').replace(/[^\wÀ-ÿ-]+/g, '_')}.pdf`, store: a.store }));
+    return files;
+  }
+  function valuesOf(store, kind) { const inst = kind === '100' ? calc100 : calc190; inst.setStore(store); return inst.values(); }
+  async function savePdf(f, btn) {
+    try {
+      if (btn) btn.textContent = 'erstellt …';
+      const res = await window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), valuesOf(f.store, f.kind));
+      const ok = await window.APP.saveBlob(f.name, new Blob([res.bytes], { type: 'application/pdf' }));
+      if (ok) { stores().savedPdf = new Date().toISOString(); window.APP.persist(); window.APP.render(); }
+      if (btn) btn.textContent = ok ? `Gespeichert (${res.done.length} Felder)` : 'Abgebrochen';
+    } catch (e) { if (btn) btn.textContent = 'Fehler: ' + (e.message || e); }
+  }
+  window.FormSave = function () {
+    syncNow(); const files = pdfFiles(); const dlg = $('#dlg');
+    dlg.innerHTML = `<div class="dlg-b"><h3>Ausgefüllte Formulare speichern</h3><p class="hint">Jedes Formular ist eine eigene PDF-Datei – so verlangt es die Steuerverwaltung. Danach öffnen, kontrollieren und Seite 20 unterschreiben.</p><ul class="dlg-l">${files.map((f, i) => `<li><span>${esc(f.label)}<small>${esc(f.name)}</small></span><button class="btn sm primary" data-savei="${i}">Speichern</button></li>`).join('')}</ul>
+      ${files.length > 1 ? '<button class="btn" data-saveall="1">Alle nacheinander speichern</button>' : ''}<div class="dlg-n"><b>Abgabe:</b> MyGuichet.lu → „Einkommensteuererklärung (Vordruck 100)“ → PDF hochladen, Lohnbescheinigungen und weitere Belege anhängen. Oder ausdrucken, unterschreiben und an dein Steuerbüro schicken. Frist: 31.12.2026.</div><button class="btn ghost" data-closedlg="1">Schließen</button></div>`;
+    dlg.hidden = false; dlg._files = files;
+  };
+  async function openPdf(file) {
+    try {
+      const doc = await window.PDFLib.PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+      const vals = {}; doc.getForm().getFields().forEach((f) => { const n = f.getName(); try { let x; if (f instanceof window.PDFLib.PDFTextField) x = f.getText(); else if (f instanceof window.PDFLib.PDFCheckBox) x = f.isChecked(); else if (f instanceof window.PDFLib.PDFRadioGroup) x = f.getSelected(); else if (f instanceof window.PDFLib.PDFDropdown) x = (f.getSelected() || [])[0]; if (x !== undefined && x !== null && x !== false && String(x).trim() !== '' && !/^(Veranlagungsstelle|Bureau d.imposition)\s*:?\s*$/i.test(String(x).trim())) vals[n] = x; } catch (e) { /* */ } });
+      const is190 = Object.keys(vals).some((k) => /^A\.p\d/.test(k)); const is100 = Object.keys(vals).some((k) => /^(A|N|F)\.0\d{3}/.test(k));
+      if (!is190 && !is100) { msg('Kein ausfüllbarer ACD-Vordruck erkannt. Scans bitte links im passenden Schritt hochladen.'); return; }
+      const inst = is190 ? calc190 : calc100; const store = blankStore();
+      Object.entries(vals).forEach(([k, x]) => { const fd = inst.byName.get(k); if (!fd || (fd.ro && fd.calc)) return; store.v[k] = fd.fmt === 'num' && !fd.comb ? window.FormKit.parseNum(x) : x; store.manual[k] = true; });
+      const S = stores();
+      if (is190) { const id = Math.random().toString(36).slice(2, 9); S.annexExtra.push({ id, label: store.v['A.p1101'] || file.name, store }); V.tab = 'x:' + id; showTab(); }
+      else { const cur = S.forms[V.decl]; Object.assign(cur.v, store.v); Object.assign(cur.manual, store.manual); view100.setStore(cur); V.tab = '100'; showTab(); }
+      window.APP.persist(); msg(`${Object.keys(store.v).length} Felder aus „${file.name}“ übernommen (als eigene Werte markiert).`);
+    } catch (e) { msg('PDF konnte nicht gelesen werden: ' + (e.message || e)); }
+  }
+  // ---------- Ereignisse ----------
+  function onClick(e) {
+    const t = e.target.closest('button, [data-ftab]'); if (!t) { if (!e.target.closest('#ftip')) hideTip(); return; }
+    const d = t.dataset;
+    if (d.ftab) { if (d.ftab === 'new') { const S = stores(); const id = Math.random().toString(36).slice(2, 9); S.annexExtra.push({ id, label: 'Objekt ' + (S.annexExtra.length + 1), store: blankStore() }); V.tab = 'x:' + id; window.APP.persist(); } else V.tab = d.ftab; showTab(); return; }
+    if (d.savei !== undefined) { savePdf($('#dlg')._files[+d.savei], t); return; }
+    if (d.saveall) { (async () => { const bs = Array.from(document.querySelectorAll('[data-savei]')); for (const b of bs) { await savePdf($('#dlg')._files[+b.dataset.savei], b); await new Promise((r) => setTimeout(r, 700)); } })(); return; }
+    if (d.closedlg) { $('#dlg').hidden = true; return; }
+    if (d.resetfield) { const inst = V.tab === '100' ? view100 : view190; inst.resetField(d.resetfield); hideTip(); syncNow(); return; }
+    switch (t.id) {
+      case 'fbSave': window.FormSave(); break;
+      case 'fbPrint': hideTip(); V.showAll = true; applyPageFilter(); setTimeout(() => { window.print(); V.showAll = false; applyPageFilter(); bar(); }, 50); break;
+      case 'fbAll': V.showAll = true; applyPageFilter(); bar(); break;
+      case 'fbStep': V.showAll = false; applyPageFilter(); bar(); break;
+      case 'fbZoomIn': V.pw = Math.min(1600, V.pw + 150); document.documentElement.style.setProperty('--pw', V.pw + 'px'); break;
+      case 'fbZoomOut': V.pw = Math.max(600, V.pw - 150); document.documentElement.style.setProperty('--pw', V.pw + 'px'); break;
+      case 'fbReset': { const inst = V.tab === '100' ? view100 : view190; inst.manualList().forEach((k) => inst.resetField(k)); syncNow(); break; }
+      case 'fbDelAnnex': { const S = stores(); S.annexExtra = S.annexExtra.filter((x) => 'x:' + x.id !== V.tab); V.tab = '100'; window.APP.persist(); showTab(); break; }
+    }
+  }
+  function onChange(e) {
+    if (e.target.id === 'fbDecl') { V.decl = e.target.value; syncNow(); }
+    if (e.target.id === 'fbOpen' && e.target.files[0]) { openPdf(e.target.files[0]); e.target.value = ''; }
+  }
+  function onFocus(e) {
+    const el = e.target.closest('.ff.fman'); if (!el) return; const inst = el.closest('#f100') ? view100 : view190; const f = inst.def.fields[+el.dataset.fi];
+    showTip('Von dir im Formular geändert.', el, `<button class="btn sm" data-resetfield="${esc(f.n)}">↺ ${inst.store.auto[f.n] ? 'Wert aus Belegen' : 'Feld leeren'}</button>`);
+  }
+  function init() {
+    view100 = new FormInstance(A.def100, A.img100, { id: 'f100', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc100 = new FormInstance(A.def100, A.img100, { id: 'c100' });
+    view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
+    view100.render($('#f100'), LABELS100);
+    document.addEventListener('click', onClick); document.addEventListener('change', onChange); $('#forms').addEventListener('focusin', onFocus);
+    $('#forms').addEventListener('scroll', hideTip);
+    document.documentElement.style.setProperty('--pw', V.pw + 'px');
+    syncNow(); window.WIZ_onChange();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 0)); else setTimeout(init, 0);
+})();

@@ -1,0 +1,423 @@
+/* Steuer-Engine Luxemburg – Einkommensteuer Steuerjahr 2025 (Modèle 100)
+   Quellen: L.I.R. (Art. 118, 120, 120bis Fassung Gesetz 2024 / Projet 8414), ACD A–Z, Vordruck 100 D/F 2025, 190/210 2025 */
+(function (root) {
+  'use strict';
+  const P = {
+    year: 2025,
+    tarif: [[13230, 0], [15435, .08], [17640, .09], [19845, .10], [22050, .11], [24255, .12], [26550, .14], [28845, .16], [31140, .18], [33435, .20], [35730, .22], [38025, .24], [40320, .26], [42615, .28], [44910, .30], [47205, .32], [49500, .34], [51795, .36], [54090, .38], [117450, .39], [176160, .40], [234870, .41], [Infinity, .42]],
+    t1a: { complement: 79380, caps: [[51804, .39], [117450, .40], [176160, .41], [234870, .42]] },
+    fe: { rate: .07, rateHigh: .09, lim1: 150000, lim2: 300000 },
+    foSal: 540, foPens: 300, fdUnit: 99, fdMax: 2574,
+    dsForfait: 480, plafondAssur: 672, prevoyance: 3200, epLog: 672, epLogJung: 1344, regCompl: 1200,
+    donMin: 120, donPct: .20, donMax: 1000000,
+    cmForfait: 25, cmExo: 1500,
+    aep: 4500, garde: 5400, gardeMois: 450, enfHors: 5424,
+    habit: { full: 2024, c4000: 2020, c3000: 2015 }, // Jahr der Verfügbarkeit (Festsetzung Nutzungswert)
+    cadep: .014, specExo: 500, rentForfaitPct: .35, rentForfaitMax: 2700, rentForfaitAge: 15,
+    cis: { min: 936, a: 11265, b: 40000, c: 80000 }, co2: 192,
+    cim: { full: 3504, a: 60000, b: 105000, min: 750, slope: .0612 },
+    ceTable: [ // Art. 127 – zumutbare Belastung in % (Spalten: Kl.1 ohne Kind, dann 0..5 Kinder für 1a/2)
+      [10000, [2, 0, 0, 0, 0, 0, 0]], [20000, [4, 2, 0, 0, 0, 0, 0]], [30000, [6, 4, 2, 0, 0, 0, 0]], [40000, [7, 6, 4, 2, 0, 0, 0]],
+      [50000, [8, 7, 5, 3, 1, 0, 0]], [60000, [9, 8, 6, 4, 2, 0, 0]], [Infinity, [10, 9, 7, 5, 3, 1, 0]]]
+  };
+  const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
+  const num = (v) => { if (v === null || v === undefined || v === '') return 0; const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
+  const pos = (x) => Math.max(0, x);
+
+  function tarif(r) { let t = 0, lo = 0; for (const [hi, rt] of P.tarif) { if (r > lo) t += (Math.min(r, hi) - lo) * rt; lo = hi; } return t; }
+  function t1aRaw(r) { const c = Math.max(0, P.t1a.complement - r) / 4; return tarif(Math.max(0, r - c)); }
+  function tarif1a(r) {
+    const caps = P.t1a.caps; if (r <= caps[0][0]) return t1aRaw(r);
+    let t = t1aRaw(caps[0][0]), lo = caps[0][0];
+    for (let i = 0; i < caps.length; i++) { const hi = i + 1 < caps.length ? caps[i + 1][0] : Infinity; if (r > lo) t += (Math.min(r, hi) - lo) * caps[i][1]; lo = hi; }
+    return Math.min(t, t1aRaw(r));
+  }
+  function grundsteuer(r, cls) { return cls === '2' ? 2 * tarif(r / 2) : cls === '1a' ? tarif1a(r) : tarif(r); }
+  // Einkommensteuer inkl. Beitrag Beschäftigungsfonds; exempt = steuerfreie Einkünfte mit Progressionsvorbehalt
+  function impot(ria, cls, exempt) {
+    const r = Math.floor(pos(ria) / 50) * 50; exempt = pos(exempt || 0);
+    let base;
+    if (exempt > 0 && r > 0) { const g = Math.floor((r + exempt) / 50) * 50; const taux = grundsteuer(g, cls) / g; base = Math.floor(r * taux); }
+    else base = Math.floor(grundsteuer(r, cls) + 1e-9);
+    const lim = cls === '2' ? P.fe.lim2 : P.fe.lim1;
+    const feRate = r > lim ? P.fe.rateHigh : P.fe.rate;
+    const fe = r2(base * feRate);
+    return { r, base, fe, feRate, total: r2(base + fe) };
+  }
+  function cisFor(gross) {
+    if (gross < P.cis.min || gross >= P.cis.c) return { cis: 0, co2: 0 };
+    let cis, co2;
+    if (gross <= P.cis.a) cis = 300 + (gross - P.cis.min) * .029; else if (gross <= P.cis.b) cis = 600; else cis = 600 - (gross - P.cis.b) * .015;
+    co2 = gross <= P.cis.b ? P.co2 : P.co2 - (gross - P.cis.b) * .0048;
+    return { cis: r2(pos(cis)), co2: r2(pos(co2)) };
+  }
+  function cimFor(ria) { if (ria < P.cim.a) return P.cim.full; if (ria <= P.cim.b) return r2(P.cim.full - (ria - P.cim.a) * P.cim.slope); return P.cim.min; }
+  function ageAt(birth, y, m, d) { if (!birth) return null; const b = new Date(birth); if (isNaN(b)) return null; let a = y - b.getFullYear(); if ((m - 1) < b.getMonth() || ((m - 1) === b.getMonth() && d < b.getDate())) a--; return a; }
+  function birthFromMatricule(m) { const s = String(m || '').replace(/\D/g, ''); if (s.length < 8) return ''; const y = s.slice(0, 4), mo = s.slice(4, 6), d = s.slice(6, 8); if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31) return ''; return `${y}-${mo}-${d}`; }
+  function habitCap(yearAvail) {
+    const y = +yearAvail || 0; if (!y) return { cap: 2000, label: 'unbekannt → 2.000 €' };
+    if (y >= P.habit.full) return { cap: Infinity, label: 'voll abzugsfähig (verfügbar ab 2024)' };
+    if (y >= P.habit.c4000) return { cap: 4000, label: 'Höchstbetrag 4.000 € (verfügbar 2020–2023)' };
+    if (y >= P.habit.c3000) return { cap: 3000, label: 'Höchstbetrag 3.000 € (verfügbar 2015–2019)' };
+    return { cap: 2000, label: 'Höchstbetrag 2.000 € (verfügbar vor 2015)' };
+  }
+  function ceThreshold(revImp, cls, nMod) {
+    let col; if (cls === '1' && nMod === 0) col = 0; else col = 1 + Math.min(5, nMod);
+    for (const [lim, arr] of P.ceTable) if (revImp < lim) return arr[col] / 100;
+    return .1;
+  }
+  // Abschreibungssatz Vermietung (Annexe Amortissement M190/210, ab 2024)
+  function suggestAmortRate(acheve, achete) {
+    const ya = +(String(acheve || '').slice(0, 4)), yb = +(String(achete || '').slice(0, 4)); if (!ya) return { rate: 2, why: 'Fertigstellungsjahr fehlt – Standard 2 %' };
+    const age = P.year - ya; // vollendete Jahre zum 1.1.2025 (ungefähr)
+    if (yb && yb < 2021) return age < 6 ? { rate: 6, why: 'Mietwohnung, erworben vor 2021, Fertigstellung < 6 Jahre → 6 %' } : { rate: 2, why: 'Mietwohnung, erworben vor 2021, Fertigstellung ≥ 6 Jahre → 2 %' };
+    if (yb >= 2021 && yb <= 2022) return age < 5 ? { rate: 4, why: 'erworben 2021–2022, Fertigstellung < 5 Jahre → 4 %' } : { rate: 2, why: 'erworben 2021–2022, Fertigstellung ≥ 5 Jahre → 2 %' };
+    if (yb >= 2023 && ya >= 2023) return age < 5 ? { rate: 4, why: 'Fertigstellung ab 2023 (max. 2 Objekte) → 4 %' } : { rate: 2, why: '≥ 5 Jahre → 2 %' };
+    return { rate: 2, why: 'Regelsatz Mietwohnung 2 %' };
+  }
+
+  // ---------- Vermietung: Berechnung eines Objekts (Vordruck 190/210) ----------
+  function rental(it) {
+    const d = it.data || {};
+    const loyers = num(d.loyers) + num(d.loyersAnt) + num(d.garages) + num(d.caution) + num(d.chargesLoc);
+    const qp = (d.quotePart === undefined || d.quotePart === '' ? 100 : num(d.quotePart)) / 100;
+    const entretien = (d.entretien || []).reduce((s, e) => s + num(e.montant) * ((e.qp === undefined || e.qp === '' ? 100 : num(e.qp)) / 100), 0) + num(d.entretienTotal);
+    const amortBase = num(d.amortBase), amortRate = num(d.amortRate);
+    const amort = r2(amortBase * amortRate / 100 * qp * (num(d.amortMois || 12) / 12));
+    const fraisD = (d.fraisD || []).reduce((s, e) => s + num(e.montant), 0) + num(d.fraisDTotal);
+    const couverts = r2(entretien + amort + fraisD);
+    const ageOk = d.acheve && (P.year - +String(d.acheve).slice(0, 4)) >= P.rentForfaitAge;
+    const forfaitPossible = !!ageOk;
+    const forfait = forfaitPossible && d.forfait ? Math.min(P.rentForfaitPct * loyers, P.rentForfaitMax) : 0;
+    const part402 = d.forfait && forfaitPossible ? forfait : couverts;
+    const interets = r2(num(d.interets) * ((d.interetsQP === undefined || d.interetsQP === '' ? 100 : num(d.interetsQP)) / 100));
+    const autres = r2(num(d.rentes) + num(d.gerance) + num(d.impotFoncier) + num(d.autresF));
+    const non = r2(interets + autres);
+    const frais = r2(part402 + non);
+    let net = r2(loyers - frais);
+    const exo90 = d.gls ? r2(pos(net) * .9) : 0; net = r2(net - exo90);
+    let hint = '';
+    if (d.forfait && !forfaitPossible) hint = 'Pauschale (35 %, max. 2.700 €) nur bei Gebäuden ≥ 15 Jahre – tatsächliche Kosten angesetzt.';
+    if (!d.forfait && forfaitPossible) { const f = Math.min(P.rentForfaitPct * loyers, P.rentForfaitMax); if (f > couverts + 1) hint = `Pauschale wäre günstiger (${f.toFixed(0)} € statt ${couverts.toFixed(0)} €).`; }
+    const hintAmount = (!d.forfait && forfaitPossible) ? Math.max(0, Math.min(P.rentForfaitPct * loyers, P.rentForfaitMax) - couverts) : 0;
+    return { hintAmount, loyers: r2(loyers), entretien: r2(entretien), amort, fraisD: r2(fraisD), couverts, forfait: r2(forfait), part402: r2(part402), interets, autres, non, frais, exo90, net, forfaitPossible, hint };
+  }
+
+  // ---------- Hauptberechnung ----------
+  // scope: 'AB' (Zusammenveranlagung) oder 'A' / 'B' (Einzelveranlagung)
+  function compute(state, scope) {
+    const hh = state.hh || {}; const items = state.items || []; const kids = state.children || [];
+    const collective = scope === 'AB';
+    const persons = collective ? ['A', 'B'] : [scope];
+    const C = {}; const set = (k, v) => { if (v === undefined || v === null || v === '' || (typeof v === 'number' && !isFinite(v))) return; C[k] = typeof v === 'number' ? r2(v) : v; };
+    const add = (k, v) => { if (!v) return; C[k] = r2((C[k] || 0) + v); };
+    const lines = []; const warn = []; const tips = [];
+    const L = (sec, label, amount, note) => lines.push({ sec, label, amount: amount === null ? null : r2(amount), note: note || '' });
+    const col = (p, a, b) => (p === 'A' ? a : b); // Spalte Steuerpflichtiger / Ehepartner
+    // Bei Einzelveranlagung von B wird B in Spalte "Steuerpflichtiger" geführt
+    const colOf = (p) => (collective ? p : 'A');
+    const shareOf = (it, p) => {
+      if (it.person === 'AB' || it.person === 'common') { const sa = it.shareA === undefined || it.shareA === '' ? 50 : num(it.shareA); return (p === 'A' ? sa : 100 - sa) / 100; }
+      return it.person === p ? 1 : 0;
+    };
+    const rel = items.filter((it) => !it.disabled && persons.some((p) => shareOf(it, p) > 0));
+    const byType = (t) => rel.filter((it) => it.type === t);
+    const per = {}; persons.forEach((p) => per[p] = { S: 0, P: 0, C: 0, A: 0, I: 0, CM: 0, L: 0, D: 0, exS: 0, exL: 0, exOther: 0, gross: 0, prof: false, rts: 0, rtsP: 0, cisB: 0, co2B: 0, cissmB: 0, cipB: 0, cimB: 0, whtLux: 0, foreign: 0, foreignCap: 0, avances: 0, cotis: 0, regC: 0, salaried: false, indep: 0 });
+    const kidsHH = kids.filter((k) => k.household !== false);
+    const nKids = kidsHH.length;
+
+    // --- Gehälter (S) ---
+    persons.forEach((p) => {
+      const sal = byType('salary').filter((it) => shareOf(it, p) > 0);
+      if (!sal.length) return;
+      const cp = colOf(p);
+      let brut = 0, hs = 0, nd = 0, ax = 0, fd = 0, i = 0, exempt = 0;
+      sal.forEach((it) => {
+        const d = it.data || {}; const b = num(d.brut);
+        if (d.exempt) { exempt += b - num(d.heuresSupp) - num(d.nuitDim) - num(d.autresExo) - num(d.cotis); per[p].gross += b; return; }
+        const slot = i === 0 ? ['0701', '0702'] : i === 1 ? ['0705', '0706'] : ['0714', '0715'];
+        add('N.' + col(cp, slot[0], slot[1]), b); if (i >= 2) set('A.0713', 'Weitere Arbeitgeber'); i++;
+        brut += b; hs += num(d.heuresSupp); nd += num(d.nuitDim); ax += num(d.autresExo); fd = Math.max(fd, num(d.fd));
+        per[p].rts += num(d.rts); per[p].cisB += num(d.cis); per[p].co2B += num(d.co2); per[p].cissmB += num(d.cissm);
+        per[p].cotis += num(d.cotis); per[p].regC += num(d.regCompl); per[p].gross += b;
+        if (d.lieu && !C['A.' + col(cp, '0751', '0752')]) set('A.' + col(cp, '0751', '0752'), d.lieu);
+      });
+      if (brut > 0) {
+        per[p].salaried = true; per[p].prof = true;
+        set('T.' + col(cp, '0718', '0719'), brut); set('T.' + col(cp, '0726', '0727'), brut);
+        if (hs) set('N.' + col(cp, '0730', '0731'), hs); if (nd) set('N.' + col(cp, '0734', '0735'), nd); if (ax) { set('N.' + col(cp, '0738', '0739'), ax); set('A.0742', 'Sonstige Befreiungen lt. Lohnbescheinigung'); }
+        const base = brut - hs - nd - ax; const fo = Math.min(P.foSal, pos(base)); const fdd = Math.min(P.fdMax, fd, pos(base - fo));
+        set('N.' + col(cp, '0743', '0744'), fo); if (fdd) set('N.' + col(cp, '0747', '0748'), fdd);
+        const ded = hs + nd + ax + fo + fdd; set('T.' + col(cp, '0755', '0756'), ded);
+        const net = r2(brut - ded); per[p].S = net; set('T.' + col(cp, '0759', '0760'), net);
+        L('S', `Lohn ${p === 'A' ? 'Steuerpflichtiger' : 'Partner/in'}: brutto ${brut.toFixed(2)} − Befreiungen ${(hs + nd + ax).toFixed(2)} − Werbungskostenpauschale ${fo} − Fahrtkosten ${fdd.toFixed(2)}`, net, 'Vordruck 100 S, Felder 701–762');
+      }
+      if (exempt > 0) { per[p].exS = r2(exempt); add('N.' + col(cp, '0703', '0704'), exempt); set('T.' + col(cp, '0761', '0762'), exempt); L('S', `Steuerfreier Lohn (DBA) ${p}`, exempt, 'nur Progressionsvorbehalt'); }
+      if (per[p].rts) set('N.' + col(cp, '1901', '1902'), per[p].rts);
+    });
+    // --- Renten (P) ---
+    persons.forEach((p) => {
+      const pen = byType('pension').filter((it) => shareOf(it, p) > 0); if (!pen.length) return; const cp = colOf(p);
+      let brut = 0; pen.forEach((it, i) => { const d = it.data || {}; brut += num(d.brut); per[p].rtsP += num(d.rts); per[p].cotis += num(d.cotis); per[p].cipB += num(d.cip); if (i < 2) add('N.' + col(cp, i ? '0805' : '0801', i ? '0806' : '0802'), num(d.brut)); });
+      const fo = Math.min(P.foPens, brut); set('T.' + col(cp, '0809', '0810'), brut); set('T.' + col(cp, '0848', '0849'), brut); set('N.' + col(cp, '0852', '0853'), fo);
+      per[p].P = r2(brut - fo); set('T.' + col(cp, '0856', '0857'), per[p].P); if (per[p].rtsP) set('N.' + col(cp, '1903', '1904'), per[p].rtsP);
+      L('P', `Renten ${p}: ${brut.toFixed(2)} − Pauschale ${fo}`, per[p].P, 'Vordruck 100 P');
+    });
+    // --- Gewerbe (C) / Freiberuf (I) ---
+    persons.forEach((p) => {
+      const cp = colOf(p);
+      byType('commercial').forEach((it) => { const s = shareOf(it, p); if (!s) return; const d = it.data || {}; const b = r2((num(d.recettes) - num(d.depenses)) * s); per[p].C += b; per[p].indep += b; per[p].prof = true; per[p].cotis += num(d.cotis) * s; });
+      if (per[p].C) { set('N.' + col(cp, '0501', '0502'), per[p].C); set('T.' + col(cp, '0525', '0526'), per[p].C); set('T.' + col(cp, '0532', '0533'), per[p].C); L('C', `Gewinn aus Gewerbebetrieb ${p}`, per[p].C, 'Feld 501; Vordruck 110 beilegen'); warn.push('Gewerbebetrieb: Vordruck 110 (Gewinnermittlung / Gewerbesteuer) zusätzlich einreichen. Gewerbesteuer-Freibetrag natürliche Personen 40.000 €.'); }
+      let rec = 0, dep = 0;
+      byType('liberal').forEach((it) => { const s = shareOf(it, p); if (!s) return; const d = it.data || {}; rec += num(d.recettes) * s; dep += num(d.depenses) * s; per[p].cotis += num(d.cotis) * s; });
+      if (rec || dep) { set('N.' + col(cp, '0605', '0606'), rec); set('N.' + col(cp, '0609', '0610'), dep); const b = r2(rec - dep); per[p].I = b; per[p].indep += b; per[p].prof = true; set('T.' + col(cp, '0629', '0630'), b); set('T.' + col(cp, '0641', '0642'), b); set('T.' + col(cp, '0648', '0649'), b); L('I', `Freiberufliche Einkünfte ${p}: Einnahmen ${rec.toFixed(2)} − Ausgaben ${dep.toFixed(2)}`, b, 'Felder 605/609; Vordruck 152 für Ausgaben'); }
+    });
+    // --- Kapitalvermögen (CM) ---
+    const cmBox = { lux_div: ['0901', '0902', true], dtt_div: ['0903', '0904', true], dtt_other: ['0903', '0904', false], nondtt: ['0907', '0908', false], lux_fund: ['0911', '0912', false], interest: ['0915', '0916', false], other: ['0919', '0920', false] };
+    const cmNetRaw = {};
+    persons.forEach((p) => {
+      const cp = colOf(p); let tot = 0, fees = 0;
+      byType('capital').forEach((it) => {
+        const s = shareOf(it, p); if (!s) return; const d = it.data || {}; const k = cmBox[d.kind] ? d.kind : 'dtt_div'; const [a, b, exo50] = cmBox[k];
+        const g = num(d.gross) * s; const v = exo50 ? g * .5 : g; add('N.' + col(cp, a, b), v); tot += v; fees += num(d.fees) * s;
+        per[p].whtLux += num(d.whtLux) * s; const fw = num(d.whtForeign) * s; per[p].foreign += fw; per[p].foreignCap += Math.min(fw, g * (d.dttRate === undefined || d.dttRate === '' ? .15 : num(d.dttRate) / 100));
+      });
+      if (!tot) return; set('T.' + col(cp, '0923', '0924'), tot);
+      const fo = Math.max(collective ? P.cmForfait : P.cmForfait, fees); set('N.' + col(cp, '0927', '0928'), Math.min(fo, tot));
+      cmNetRaw[p] = pos(tot - Math.min(fo, tot));
+    });
+    { // Freibetrag 1.500 € (verdoppelt bei Zusammenveranlagung)
+      const capTotal = collective ? 2 * P.cmExo : P.cmExo; let used = 0; const ex = {};
+      persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; ex[p] = Math.min(cmNetRaw[p], P.cmExo); used += ex[p]; });
+      persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; const extra = Math.min(cmNetRaw[p] - ex[p], capTotal - used); if (extra > 0) { ex[p] += extra; used += extra; } });
+      persons.forEach((p) => { if (cmNetRaw[p] === undefined) return; const cp = colOf(p); set('N.' + col(cp, '0931', '0932'), ex[p]); per[p].CM = r2(cmNetRaw[p] - ex[p]); set('N.' + col(cp, '0935', '0936'), per[p].CM); L('CM', `Kapitaleinkünfte ${p} (nach 50 %-Befreiung, Pauschale, Freibetrag ${ex[p].toFixed(0)} €)`, per[p].CM, 'Vordruck 100 CM'); if (per[p].whtLux) set('N.' + col(cp, '1905', '1906'), per[p].whtLux); });
+    }
+    // --- Vermietung (L) ---
+    const rentals = [];
+    byType('rental').forEach((it) => {
+      const R = rental(it); const d = it.data || {};
+      rentals.push({ id: it.id, label: d.adresse || 'Mietobjekt', R, it });
+      persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(R.net * s); if (d.exempt) { per[p].exL += v; add('N.' + col(cp, '1003', '1004'), v); } else { per[p].L += v; add('N.' + col(cp, '1001', '1002'), v); } });
+      L('L', `Vermietung ${d.adresse || ''}: Mieten ${R.loyers.toFixed(2)} − Kosten ${R.frais.toFixed(2)} (davon AfA ${R.amort.toFixed(2)}, Zinsen ${R.interets.toFixed(2)})`, R.net, 'Anlage 190/210 → Feld 1001/1002');
+      if (R.hint) tips.push({ text: R.hint, amount: R.hintAmount || 0 });
+    });
+    // Eigenheim-Schuldzinsen (L2)
+    const homes = byType('homeLoan');
+    if (homes.length) {
+      // Haushaltspersonen für Höchstbetrag
+      const nPers = (collective ? 2 : 1) + nKids;
+      const groups = {};
+      homes.forEach((it) => { const d = it.data || {}; const key = (d.habitation || 'Wohnung A') + '|' + (d.annee || ''); (groups[key] = groups[key] || []).push(it); });
+      let lineNo = 0;
+      Object.entries(groups).forEach(([key, arr], gi) => {
+        const d0 = arr[0].data || {}; const hc = habitCap(d0.annee);
+        const capTotal = hc.cap === Infinity ? Infinity : hc.cap * nPers;
+        let intTotal = 0; arr.forEach((it) => { const d = it.data || {}; intTotal += pos(num(d.interets) - num(d.subvention)) * persons.reduce((s, p) => s + shareOf(it, p), 0); });
+        const ded = Math.min(intTotal, capTotal);
+        const factor = intTotal ? ded / intTotal : 0;
+        arr.forEach((it) => {
+          const d = it.data || {}; const base = ['1033', '1038', '1043'][lineNo];
+          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - num(d.subvention)) * s * factor); per[p].L -= v; add('N.' + col(cp, '1021', '1022'), -v); /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
+          if (base) { set('A.' + base, d.banque || ''); set('A.' + String(+base + 1).padStart(4, '0'), d.relation || 'Erwerb/Bau Eigenheim'); set('N.' + String(+base + 2).padStart(4, '0'), num(d.dette)); }
+          lineNo++;
+        });
+        if (gi === 0) { set('A.1048', d0.localite || ''); set('A.1050', d0.rue || ''); if (d0.annee) set('D.1051', `01/01/${d0.annee}`); }
+        if (gi === 1) { set('A.1052', d0.localite || ''); set('A.1054', d0.rue || ''); if (d0.annee) set('D.1055', `01/01/${d0.annee}`); }
+        L('L', `Eigenheim ${d0.habitation || ''}: Schuldzinsen ${intTotal.toFixed(2)} €, ${hc.label} × ${nPers} Personen`, -ded, intTotal > ded ? `nicht abziehbar: ${(intTotal - ded).toFixed(2)} €` : 'voll abgezogen');
+      });
+    }
+    persons.forEach((p) => { const cp = colOf(p); if (C['N.' + col(cp, '1001', '1002')] !== undefined || C['N.' + col(cp, '1021', '1022')] !== undefined) set('T.' + col(cp, '1029', '1030'), per[p].L); });
+    // --- Sonstige Einkünfte (D): Spekulationsgewinne ---
+    persons.forEach((p) => {
+      const cp = colOf(p); let g = 0; byType('speculation').forEach((it) => { const s = shareOf(it, p); if (s) g += num((it.data || {}).gain) * s; });
+      if (!g) return; if (g > 0 && g < P.specExo) { L('D', `Spekulationsgewinn ${p} ${g.toFixed(2)} € < 500 € → steuerfrei`, 0); return; }
+      per[p].D = r2(g); set('N.' + col(cp, '1109', '1110'), g); set('T.' + col(cp, '1133', '1134'), g); L('D', `Spekulationsgewinne ${p} (Haltedauer ≤ 6 Monate)`, g, 'Vordruck 700 beilegen');
+    });
+    // --- Summe der Einkünfte ---
+    const catMap = [['C', '2001', '2002'], ['A', '2005', '2006'], ['I', '2009', '2010'], ['S', '2013', '2014'], ['P', '2017', '2018'], ['CM', '2021', '2022'], ['L', '2025', '2026'], ['D', '2029', '2030']];
+    let totalNet = 0; const totP = {};
+    persons.forEach((p) => { const cp = colOf(p); let t = 0; catMap.forEach(([k, a, b]) => { if (per[p][k]) { set('T.' + col(cp, a, b), per[p][k]); t += per[p][k]; } }); totP[p] = r2(t); set('T.' + col(cp, '2033', '2034'), t); totalNet += t; });
+    totalNet = r2(totalNet);
+    const exemptTotal = r2(persons.reduce((s, p) => s + per[p].exS + per[p].exL + per[p].exOther, 0));
+    persons.forEach((p) => { const cp = colOf(p); const ex = per[p].exS + per[p].exL; if (ex) set('T.' + col(cp, '2035', '2036'), ex); });
+
+    const totP_any = () => persons.some((p) => ['S', 'P', 'C', 'I', 'CM', 'L', 'D'].some((k) => per[p][k]));
+    // --- Sonderausgaben (DS) ---
+    const nPersDS = (collective ? 2 : 1) + nKids;
+    let insLines = 0, intLines = 0, sumIns = { A: 0, B: 0 };
+    byType('consumerLoan').forEach((it) => { const d = it.data || {}; persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; sumIns[colOf(p)] += num(d.interets) * s; }); const base = 1401 + intLines * 5; if (intLines < 7) { set('A.' + base, d.creancier || ''); set('A.' + (base + 1), d.relation || 'Konsumkredit'); set('N.' + (base + 2), num(d.dette)); persons.forEach((p) => { const s = shareOf(it, p); if (s) add('N.' + (colOf(p) === 'A' ? base + 3 : base + 4), num(d.interets) * s); }); } intLines++; });
+    byType('insurance').forEach((it) => { const d = it.data || {}; persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; sumIns[colOf(p)] += num(d.prime) * s; }); const base = 1436 + insLines * 4; if (insLines < 8) { set('A.' + base, d.compagnie || ''); set('A.' + (base + 1), d.risque || ''); persons.forEach((p) => { const s = shareOf(it, p); if (s) add('N.' + (colOf(p) === 'A' ? base + 2 : base + 3), num(d.prime) * s); }); } insLines++; });
+    const insTotal = r2(sumIns.A + sumIns.B); const plafIns = P.plafondAssur * nPersDS; const insDed = Math.min(insTotal, plafIns);
+    if (insTotal) { set('T.1468', sumIns.A); if (sumIns.B) set('T.1469', sumIns.B); set('N.1470', plafIns); set('N.1471', insDed); L('DS', `Versicherungsprämien + Konsumkreditzinsen ${insTotal.toFixed(2)} € (Höchstbetrag 672 € × ${nPersDS})`, insDed); if (insTotal < plafIns) tips.push({ text: `Höchstbetrag Versicherungen/Konsumkreditzinsen nicht ausgeschöpft: noch ${fmtE(plafIns - insTotal)} abziehbar (Haftpflicht, Leben, Unfall, Zusatzkranken, Restschuld).`, amount: plafIns - insTotal }); }
+    // freiwillige Beiträge
+    let vol = { A: 0, B: 0 }; byType('volontaire').forEach((it) => persons.forEach((p) => { const s = shareOf(it, p); if (s) vol[colOf(p)] += num((it.data || {}).montant) * s; }));
+    if (vol.A) set('N.1501', vol.A); if (vol.B) set('N.1502', vol.B); const volT = vol.A + vol.B; if (volT) L('DS', 'Freiwillige Sozialversicherungsbeiträge', volT);
+    // Prévoyance-vieillesse (111bis)
+    let prev = { A: 0, B: 0 }, prevLine = 0; byType('prevoyance').forEach((it) => { const d = it.data || {}; persons.forEach((p) => { const s = shareOf(it, p); if (s) prev[colOf(p)] += num(d.montant) * s; }); const base = 1503 + prevLine * 5; if (prevLine < 2) { set('A.' + base, d.compagnie || ''); if (d.debut) set('D.' + (base + 1), fmtDate(d.debut)); if (d.fin) set('D.' + (base + 2), fmtDate(d.fin)); persons.forEach((p) => { const s = shareOf(it, p); if (s) add('N.' + (colOf(p) === 'A' ? base + 3 : base + 4), num(d.montant) * s); }); } prevLine++; });
+    const prevDed = { A: Math.min(prev.A, P.prevoyance), B: Math.min(prev.B, P.prevoyance) };
+    if (prev.A || prev.B) { set('T.1513', prev.A); if (prev.B) set('T.1514', prev.B); set('N.1527', prevDed.A); if (collective) set('N.1528', prevDed.B); L('DS', 'Private Altersvorsorge (Art. 111bis, max. 3.200 €/Person)', prevDed.A + prevDed.B); }
+    persons.forEach((p) => { const used = prev[colOf(p)]; if (used < P.prevoyance && totP_any()) tips.push({ text: `Private Altersvorsorge (Art. 111bis) ${p === 'A' ? (state.hh?.A?.prenom || 'Steuerpflichtiger') : (state.hh?.B?.prenom || 'Partner/in')}: ${fmtE(P.prevoyance - used)} des Höchstbetrags von 3.200 € ungenutzt.`, amount: P.prevoyance - used }); });
+    // Bausparen
+    let ep = { A: 0, B: 0 }, epLine = 0; byType('epargneLogement').forEach((it) => { const d = it.data || {}; persons.forEach((p) => { const s = shareOf(it, p); if (s) ep[colOf(p)] += num(d.montant) * s; }); const base = 1529 + epLine * 5; if (epLine < 4) { set('A.' + base, d.caisse || ''); if (d.souscripteur) set('F.' + (base + 1), d.souscripteur); if (d.debut) set('D.' + (base + 2), fmtDate(d.debut)); persons.forEach((p) => { const s = shareOf(it, p); if (s) add('N.' + (colOf(p) === 'A' ? base + 3 : base + 4), num(d.montant) * s); }); } epLine++; });
+    let epDed = { A: 0, B: 0 };
+    if (ep.A || ep.B) {
+      const ageOf = (p) => { const per = state.hh?.[p] || {}; const b = per.naissance || birthFromMatricule(per.matricule); return ageAt(b, 2025, 1, 1); };
+      const capP = (p) => { const a = ageOf(p); return a !== null && a >= 18 && a <= 40 ? P.epLogJung : P.epLog; };
+      const kidCap = nKids * P.epLog;
+      persons.forEach((p, i) => { const cp = colOf(p); const c = capP(p) + (i === 0 ? kidCap : 0); epDed[cp] = Math.min(ep[cp], c); });
+      if (!collective) { const cp = colOf(persons[0]); epDed[cp] = Math.min(ep[cp], capP(persons[0]) + kidCap); }
+      set('T.1549', ep.A); if (ep.B) set('T.1550', ep.B); set('N.1551', epDed.A); if (collective) set('N.1552', epDed.B);
+      L('DS', 'Bausparbeiträge (672 €, 1.344 € bis 40 J., + 672 € je Kind)', epDed.A + epDed.B);
+    }
+    const ds1 = r2(insDed + volT + prevDed.A + (collective ? prevDed.B : 0) + epDed.A + epDed.B);
+    const bothSal = collective && persons.every((p) => per[p].salaried);
+    const forfait = bothSal ? 2 * P.dsForfait : P.dsForfait;
+    const ds1Final = Math.max(ds1, forfait);
+    set('T.1553a', ds1); set('N.1554', ds1Final);
+    L('DS', `Sonderausgaben mit Mindestpauschale (${forfait} €)`, ds1Final, ds1 < forfait ? 'Pauschale greift' : 'tatsächliche Beträge > Pauschale');
+    // Pflichtbeiträge
+    persons.forEach((p) => { const cp = colOf(p); if (per[p].cotis) set('N.' + col(cp, '1601', '1602'), per[p].cotis); });
+    const cotisT = r2(persons.reduce((s, p) => s + per[p].cotis, 0)); if (cotisT) L('DS', 'Pflichtbeiträge Sozialversicherung (lt. Bescheinigungen)', cotisT);
+    // Zusatzrente Arbeitnehmerbeiträge
+    byType('regCompl').forEach((it) => persons.forEach((p) => { const s = shareOf(it, p); if (s) per[p].regC += num((it.data || {}).montant) * s; }));
+    let regT = 0; persons.forEach((p) => { const cp = colOf(p); const v = Math.min(per[p].regC, P.regCompl); if (per[p].regC) { set('N.' + col(cp, '1605', '1606'), v); regT += v; } });
+    if (regT) L('DS', 'Eigenbeiträge betriebliche Zusatzrente (max. 1.200 €)', regT);
+    // Spenden
+    let dons = { A: 0, B: 0 }, donLine = 0; byType('don').forEach((it) => { const d = it.data || {}; persons.forEach((p) => { const s = shareOf(it, p); if (s) dons[colOf(p)] += num(d.montant) * s; }); const base = 1615 + donLine * 3; if (donLine < 6) { set('A.' + base, d.beneficiaire || ''); persons.forEach((p) => { const s = shareOf(it, p); if (s) add('N.' + (colOf(p) === 'A' ? base + 1 : base + 2), num(d.montant) * s); }); } donLine++; });
+    const donT = dons.A + dons.B; let donDed = 0;
+    if (donT) { set('N.1633', dons.A); if (dons.B) set('N.1634', dons.B); donDed = donT < P.donMin ? 0 : Math.min(donT, P.donPct * pos(totalNet), P.donMax); L('DS', `Spenden ${donT.toFixed(2)} € (min. 120 €, max. 20 % der Einkünfte)`, donDed); if (donT < P.donMin) warn.push('Spenden unter 120 € insgesamt sind nicht abziehbar.'); }
+    let pertes = 0; byType('pertes').forEach((it) => pertes += num((it.data || {}).montant)); if (pertes) { set('N.1635', pertes); L('DS', 'Verlustvortrag', pertes); }
+    const dsTotal = r2(ds1Final + cotisT + regT + donDed + pertes);
+    set('T.1639', dsTotal); set('T.2037', dsTotal); // 2037 ist Formelfeld
+    const revImp = r2(totalNet - dsTotal); set('T.2038', revImp);
+    L('TOT', 'Summe der Einkünfte', totalNet); L('TOT', 'Sonderausgaben gesamt', -dsTotal); L('TOT', 'Einkommen (revenu imposable, Feld 2038)', revImp);
+
+    // --- Steuerklasse ---
+    const nMod = kidsHH.filter((k) => k.modA !== false).length; // Kinder mit Steuerermäßigung im Haushalt
+    let cls = '1';
+    if (collective) cls = '2';
+    else {
+      const p = persons[0]; const pp = state.hh?.[p] || {};
+      const age = ageAt(pp.naissance || birthFromMatricule(pp.matricule), 2025, 1, 1);
+      // Gemeinsame Kinder: nur der Elternteil, dem die Steuerermäßigung (Kindergeld-Empfänger) zusteht, erhält 1a (ACD, Partenariat)
+      const myKids = kidsHH.filter((k) => (k.attributaire || 'A') === p || k.attributaire === 'AB');
+      const marriedIndiv = hh.regime === 'married' || hh.etatCivil === 'marie';
+      if (!marriedIndiv && (myKids.length || hh.etatCivil === 'veuf')) cls = '1a';
+      if (age !== null && age > 64) cls = '1a';
+    }
+    if (hh.classeManuelle && hh.classeManuelle !== 'auto') cls = hh.classeManuelle;
+
+    // --- Abzüge vom Einkommen (Verwaltung) ---
+    let abat = 0;
+    // Kinderbetreuung / Haushaltshilfe: Pauschale
+    let garde = 0, gardeReal = 0, gardeMonths = 0;
+    byType('childcare').forEach((it) => { const d = it.data || {}; const a = num(d.annuel) || num(d.mensuel) * num(d.mois || 12); gardeReal += a; gardeMonths = Math.max(gardeMonths, num(d.mois || 12)); });
+    if (gardeReal) {
+      garde = Math.min(gardeReal, P.garde, P.gardeMois * gardeMonths);
+      const it0 = byType('childcare')[0]; const d0 = it0.data || {};
+      set('C.1715', true); set('A.1716', d0.prestataire || 'Maison relais / Crèche'); set('N.1718', r2(gardeReal / Math.max(1, gardeMonths))); set('N.1720', gardeMonths); set('N.1722', gardeReal);
+      abat += garde; L('CE', `Kinderbetreuung/Haushaltshilfe: Kosten ${gardeReal.toFixed(2)} € → Pauschale (max. 450 €/Monat, 5.400 €/Jahr)`, -garde, 'Feld 1715–1723; nur Kinder < 14 J. am 1.1.2025');
+      const tooOld = kidsHH.filter((k) => { const a = ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1); return a !== null && a >= 14; }); if (tooOld.length === kidsHH.length && kidsHH.length) warn.push('Kinderbetreuungspauschale nur für Kinder unter 14 Jahren am 1.1.2025.');
+    }
+    // Außergewöhnliche Belastungen (Art. 127)
+    let ceAmt = 0; byType('extraCharge').forEach((it) => ceAmt += num((it.data || {}).montant));
+    let ceAbat = 0; if (ceAmt) { const th = ceThreshold(revImp, cls, nMod); ceAbat = r2(pos(ceAmt - th * revImp)); set('C.1701', true); set('N.1702', ceAmt); byType('extraCharge').slice(0, 4).forEach((it, i) => set('A.' + (1704 + i), `${(it.data || {}).description || 'Belastung'}: ${num((it.data || {}).montant).toFixed(2)} €`)); abat += ceAbat; L('CE', `Außergewöhnliche Belastungen ${ceAmt.toFixed(2)} € − zumutbare Belastung ${(th * 100).toFixed(0)} % von ${revImp.toFixed(0)} €`, -ceAbat, 'Art. 127 L.I.R.'); }
+    // Kinder außerhalb des Haushalts (Art. 127bis)
+    let hors = 0; byType('childOutside').forEach((it, i) => { const d = it.data || {}; const v = Math.min(num(d.montant), P.enfHors); hors += v; const b = [1725, 1728, 1731][i]; if (b) { set('C.1724', true); set('A.' + b + 'a', d.nom || ''); set('A.' + b + 'b', d.prenom || ''); set('N.' + (b + 1), num(d.montant)); } });
+    if (hors) { abat += hors; L('CE', 'Unterhalt für Kinder außerhalb des Haushalts (max. 5.424 €/Kind)', -hors); }
+    // Abattement extra-professionnel
+    let aep = 0; if (collective && persons.every((p) => per[p].prof)) { aep = P.aep; abat += aep; L('CE', 'Abattement extra-professionnel (beide Partner berufstätig)', -aep, 'Art. 129b L.I.R.'); }
+    const ria = r2(pos(revImp - abat));
+    L('TOT', 'Bereinigtes zu versteuerndes Einkommen (revenu imposable ajusté)', ria);
+
+    // --- Steuer ---
+    const T = impot(ria, cls, exemptTotal);
+    L('TAX', `Einkommensteuer Klasse ${cls}${exemptTotal ? ' (Progressionsvorbehalt ' + exemptTotal.toFixed(0) + ' €)' : ''} auf ${T.r} €`, T.base);
+    L('TAX', `Beitrag Beschäftigungsfonds ${(T.feRate * 100).toFixed(0)} %`, T.fe);
+    // Steuerkredite (rückzahlbar)
+    let credDue = 0, credPaid = 0; const credLines = [];
+    persons.forEach((p) => {
+      const nm = p === 'A' ? (state.hh?.A?.prenom || 'Steuerpflichtiger') : (state.hh?.B?.prenom || 'Partner/in');
+      if (per[p].salaried) { const c = cisFor(per[p].gross); credDue += c.cis + c.co2; credPaid += per[p].cisB + per[p].co2B; credLines.push([`CIS + CI-CO2 ${nm} (Bruttolohn ${per[p].gross.toFixed(0)} €)`, c.cis + c.co2, per[p].cisB + per[p].co2B]); }
+      else if (per[p].indep > 0 && !per[p].P) { const c = cisFor(per[p].indep); if (c.cis) { credDue += c.cis + c.co2; credLines.push([`CII + CI-CO2 Selbständige ${nm}`, c.cis + c.co2, 0]); } }
+      if (per[p].cissmB) { credDue += per[p].cissmB; credPaid += per[p].cissmB; credLines.push([`CISSM ${nm} (lt. Bescheinigung)`, per[p].cissmB, per[p].cissmB]); }
+      if (per[p].cipB) { credDue += per[p].cipB; credPaid += per[p].cipB; credLines.push([`CIP ${nm} (lt. Bescheinigung)`, per[p].cipB, per[p].cipB]); }
+    });
+    if (cls === '1a' && !collective && hh.cimDemande) { const c = cimFor(ria); credDue += c; credLines.push(['Steuerkredit für Alleinerziehende (CIM)', c, num(hh.cimBonifie)]); credPaid += num(hh.cimBonifie); set('C.0228', true); }
+    credLines.forEach(([l, due, paid]) => L('CRED', l, -due, paid ? `bereits über Arbeitgeber erhalten: ${paid.toFixed(2)} €` : ''));
+    const taxNet = r2(T.total - credDue);
+    // Anrechnungen
+    const rts = r2(persons.reduce((s, p) => s + per[p].rts + per[p].rtsP, 0));
+    const whtLux = r2(persons.reduce((s, p) => s + per[p].whtLux, 0));
+    const cmNet = persons.reduce((s, p) => s + per[p].CM, 0);
+    const avgRate = T.r > 0 ? T.total / T.r : 0;
+    let foreign = r2(persons.reduce((s, p) => s + per[p].foreignCap, 0));
+    const foreignLimit = r2(pos(cmNet) * avgRate * 1.0);
+    if (foreign > foreignLimit) { warn.push(`Anrechenbare ausländische Quellensteuer auf ${fmtE(foreignLimit)} begrenzt (anteilige Luxemburger Steuer auf diese Erträge).`); foreign = foreignLimit; }
+    persons.forEach((p) => { const cp = colOf(p); const share = persons.reduce((s, q) => s + per[q].foreignCap, 0); if (per[p].foreignCap && share) set('N.' + col(cp, '1907', '1908'), r2(foreign * per[p].foreignCap / share)); });
+    let avances = 0; byType('avance').forEach((it) => avances += num((it.data || {}).montant));
+    if (rts) L('IMP', 'Einbehaltene Lohn-/Rentensteuer (RTS)', -rts);
+    if (whtLux) L('IMP', 'Luxemburger Quellensteuer 15 % auf Dividenden', -whtLux);
+    if (foreign) L('IMP', 'Anrechenbare ausländische Quellensteuer (DBA, i. d. R. max. 15 %)', -foreign);
+    if (avances) L('IMP', 'Geleistete Steuervorauszahlungen', -avances);
+    if (credPaid) L('IMP', 'Bereits ausgezahlte Steuerkredite (Rückrechnung)', credPaid);
+    const solde = r2(taxNet - rts - whtLux - foreign - avances + credPaid);
+    // Pflegeversicherung auf Vermögenseinkünfte
+    let cadepBase = 0; persons.forEach((p) => { const cp = colOf(p); const cm = pos(per[p].CM), l = per[p].L, dd = per[p].D; const b = pos(cm + l + dd); cadepBase += b; });
+    const cadep = r2(cadepBase * P.cadep);
+    if (cadep) L('CAD', 'Beitrag Pflegeversicherung 1,4 % auf Vermögenseinkünfte (wird mit dem Bescheid erhoben)', cadep);
+
+    // Grenzsteuersatz
+    const mr = (() => { const t0 = impot(ria, cls, exemptTotal).total, t1 = impot(pos(ria - 1000), cls, exemptTotal).total; return r2((t0 - t1) / 1000); })();
+    // Spar-Tipps mit Wert
+    const tipsV = tips.map((t) => ({ text: t.text, saving: t.amount ? r2(t.amount * mr) : null }));
+
+    // Formular-Grunddaten
+    const A = state.hh?.A || {}, B = state.hh?.B || {};
+    const pA = scope === 'B' ? B : A;
+    set('A.0101', pA.nom); set('A.0103', pA.prenom); if (pA.matricule) set('F.0105', String(pA.matricule).replace(/\D/g, ''));
+    set('A.0107', pA.lieuNaissance); set('A.0110', pA.profession); set('A.0112', pA.tel); set('A.0114', pA.email);
+    if (collective) { set('A.0102', B.nom); set('A.0104', B.prenom); if (B.matricule) set('F.0106', String(B.matricule).replace(/\D/g, '')); set('A.0108', B.lieuNaissance); set('A.0111', B.profession); set('A.0113', B.tel); set('A.0115', B.email); }
+    const ad = hh.adresse || {}; set('A.0116', ad.numero); set('A.0117', ad.rue); set('A.0120', ad.cp); set('A.0121', ad.localite); set('A.0124', ad.pays || 'Luxembourg');
+    if (hh.dossier) set('F.0109', String(hh.dossier).replace(/\D/g, ''));
+    // Kinder
+    const kidA = kidsHH.filter((k) => ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1) === null || ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1) < 21);
+    kidA.slice(0, 4).forEach((k, i) => { const b = 201 + i * 3; set('A.' + String(b).padStart(4, '0') + 'a', k.nom); set('A.' + String(b).padStart(4, '0') + 'b', k.prenom); set('D.' + String(b + 1).padStart(4, '0'), String(k.matricule || '').replace(/\D/g, '') || (k.naissance || '').replace(/-/g, '')); });
+    // Familienstand
+    const ec = hh.etatCivil || (collective ? 'marie' : 'celibataire'); set('R.0301', { celibataire: 'celibataire', marie: 'marie', divorce: 'divorce', veuf: 'veuf' }[ec] || 'celibataire');
+    if (collective && hh.regime === 'partners') { set('C.0312', true); if (hh.partenariatDate) set('D.0313', fmtDate(hh.partenariatDate)); }
+    set('R.1915', 'DAC6N');
+
+    const summary = { scope, cls, totalNet, dsTotal, revImp, abat, ria, impot: T.base, fe: T.fe, taxTotal: T.total, credDue: r2(credDue), credPaid: r2(credPaid), taxNet, rts, whtLux, foreign, avances, solde, cadep, soldeInklCadep: r2(solde + cadep), marginal: mr, avgRate: r2(avgRate), exemptTotal };
+    return { cases: C, lines, summary, warn, tips: tipsV, rentals, per };
+  }
+  function fmtE(v) { return new Intl.NumberFormat('de-LU', { maximumFractionDigits: 0 }).format(v) + ' €'; }
+  function fmtDate(s) { if (!s) return ''; const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(s); }
+
+  // Felder für Anlage 190/210 je Objekt
+  function cases190(it, state, R) {
+    const d = it.data || {}; const C = {}; const s = (k, v) => { if (v === undefined || v === null || v === '' || (typeof v === 'number' && !isFinite(v))) return; C[k] = typeof v === 'number' ? r2(v) : v; };
+    const A = state.hh?.A || {};
+    s('A.p1NomContribuable', [A.nom, A.prenom].filter(Boolean).join(' ')); s('A.p1100', d.numero || ''); s('A.p1101', d.adresse || ''); s('A.p1103', d.cp || ''); s('A.p1104', d.localite || ''); s('A.p1105', d.pays || 'Luxembourg'); s('A.p1106', d.cadastre || '');
+    s('D.p1107', fmtDate(d.acheve)); s('D.p1108', fmtDate(d.achete)); s('D.p1111', fmtDate(d.premiereLocation)); s('R.110', 'non');
+    if (num(d.prix)) { s('A.p2209', num(d.prix)); s('A.p2210', num(d.fraisActe)); s('A.p2211', num(d.prix) + num(d.fraisActe)); s('A.p2212', num(d.terrain)); s('A.p2213', num(d.prix) + num(d.fraisActe) - num(d.terrain)); s('A.p2214', num(d.tvaRemb)); s('A.p2215', num(d.investissements)); s('A.p2216', num(d.amortBase)); }
+    s('A.p2217', num(d.mois || 12)); s('A.p2218', num(d.loyers)); if (num(d.loyersAnt)) s('A.p2219', num(d.loyersAnt)); if (num(d.garages)) s('A.p2220', num(d.garages)); if (num(d.caution)) s('A.p2221', num(d.caution)); if (num(d.chargesLoc)) s('A.p2222', num(d.chargesLoc)); s('T.p2223', R.loyers);
+    (d.entretien || []).slice(0, 4).forEach((e, i) => { const b = 300 + i * 6; s('A.p3' + b, e.entreprise || ''); s('A.p3' + (b + 1), e.nature || ''); if (e.date) s('D.p3' + (b + 2), fmtDate(e.date)); s('A.p3' + (b + 3), num(e.montant)); s('A.p3' + (b + 4), num(e.qp === undefined || e.qp === '' ? 100 : e.qp)); s('A.p3' + (b + 5), r2(num(e.montant) * num(e.qp === undefined || e.qp === '' ? 100 : e.qp) / 100)); });
+    if (R.entretien) s('T.p3324', R.entretien);
+    if (R.amort) { s('A.p3351', d.amortDesignation || 'Gebäude / Wohnung'); s('A.p3352', num(d.amortRate)); s('A.p3353', num(d.amortBase)); s('A.p3354', r2(num(d.amortBase) * num(d.amortRate) / 100 * num(d.amortMois || 12) / 12)); s('A.p3355', num(d.quotePart === undefined || d.quotePart === '' ? 100 : d.quotePart)); s('A.p3356', R.amort); s('T.p3369', R.amort); }
+    (d.fraisD || []).slice(0, 4).forEach((e, i) => { const b = 370 + i * 4; s('A.p3' + b, e.description || ''); s('A.p3' + (b + 1), num(e.montant)); s('A.p3' + (b + 2), 100); s('A.p3' + (b + 3), num(e.montant)); });
+    if (num(d.fraisDTotal) && !(d.fraisD || []).length) { s('A.p3370', 'Nicht umgelegte Nebenkosten / Versicherung'); s('A.p3371', num(d.fraisDTotal)); s('A.p3372', 100); s('A.p3373', num(d.fraisDTotal)); }
+    if (R.fraisD) s('T.p3386', R.fraisD);
+    s('T.p4400', R.couverts); s('R.401', d.forfait && R.forfaitPossible ? 'oui' : 'non'); s('A.p4402', R.part402);
+    if (num(d.interets)) { s('A.p4403', d.banque || ''); s('A.p4404', 'Erwerb Mietobjekt'); s('A.p4405', num(d.dette)); s('A.p4406', num(d.interets)); s('A.p4407', num(d.interetsQP === undefined || d.interetsQP === '' ? 100 : d.interetsQP)); s('A.p4408', R.interets); s('T.p4421', R.interets); }
+    if (num(d.rentes)) { s('A.p4422', num(d.rentes)); s('A.p4423', 100); s('A.p4424', num(d.rentes)); }
+    if (num(d.gerance)) { s('A.p4425', num(d.gerance)); s('A.p4426', 100); s('A.p4427', num(d.gerance)); }
+    if (num(d.impotFoncier)) { s('A.p4428', num(d.impotFoncier)); s('A.p4429', 100); s('A.p4430', num(d.impotFoncier)); }
+    if (num(d.autresF)) { s('A.p4431', d.autresFDesc || 'Sonstige'); s('A.p4432', num(d.autresF)); s('A.p4433', 100); s('A.p4434', num(d.autresF)); }
+    if (R.autres) s('T.p4439', R.autres); s('T.p4440', R.non); s('T.p4441', R.loyers); if (R.exo90) s('A.p4442', R.exo90);
+    return C;
+  }
+
+  const api = { P, tarif, tarif1a, impot, cisFor, cimFor, compute, rental, cases190, habitCap, suggestAmortRate, birthFromMatricule, ageAt, num, fmtDate };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TaxEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);

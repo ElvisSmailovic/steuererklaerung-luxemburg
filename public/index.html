@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Steuererklärung 2025 – Assistent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="side-top">
+      <div class="brand-row"><div class="brand">Steuererklärung 2025<small>Luxemburg · Vordruck 100 · geführter Assistent<span id="verTag"></span></small></div></div>
+      <nav id="nav"></nav>
+      <div id="live"></div>
+    </div>
+    <div id="side"></div>
+  </aside>
+  <main id="formarea">
+    <div id="formbar"></div>
+    <div id="formtabs"></div>
+    <div id="forms">
+      <div class="legend"><span><i style="background:rgba(206,224,246,.9)"></i>Eingabefeld</span><span><i style="background:rgba(196,232,212,.9)"></i>aus Belegen ausgefüllt</span><span><i style="box-shadow:inset 0 0 0 2px #d97706"></i>von dir geändert</span><span><i style="background:rgba(238,240,243,.9)"></i>wird berechnet</span><span>Enter = nächstes Feld</span></div>
+      <div id="f100"></div>
+      <div id="f190" hidden></div>
+    </div>
+  </main>
+</div>
+<div id="ftip" hidden></div>
+<div id="dlg" hidden></div>
+<div id="fbMsg" hidden></div>
+<input type="file" id="prevIn" multiple accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" hidden>
+<input type="file" id="fileIn" multiple accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp,.txt,.csv" hidden>
+<script src="version.js"></script>
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="vendor/pdf.worker.min.js"></script>
+<script src="assets/forms-def.js"></script>
+<script src="js/update.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/pdffill.js"></script>
+<script src="js/form.js"></script>
+<script src="js/side.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
