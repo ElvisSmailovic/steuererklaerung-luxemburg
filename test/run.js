@@ -365,6 +365,12 @@ async function server(version) {
   await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
   await c.evaluate(() => document.querySelector('.refbox [data-dis="vo"]').click()); await c.waitForTimeout(400);
   { const h = await c.evaluate(() => ({ ref: !!document.querySelector('.refbox'), f: APP.compute().out.AB.cases['N.1501'] })); ok(!h.ref && h.f === undefined, '26c „Gibt es nicht mehr“ nimmt den Eintrag aus der Kontrollliste', h); }
+  // 26d: Feld 1501 aus einem älteren Stand ohne Beleg-Verknüpfung, als „geändert“ geführt → zählt nicht; nach „Gilt auch 2025“ schon
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'vo2', type: 'volontaire', person: 'A', status: 'ok', edited: true, data: { montant: 400 } }], docs: [] });
+  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { let h = await c.evaluate(() => ({ f: APP.compute().out.AB.cases['N.1501'], ref: !!document.querySelector('.refbox [data-ok="vo2"]') })); const before = h;
+    await c.evaluate(() => document.querySelector('.refbox [data-ok="vo2"]').click()); await c.waitForTimeout(400); h = await c.evaluate(() => APP.compute().out.AB.cases['N.1501']);
+    ok(before.f === undefined && before.ref && h === 400, '26d Feld 1501 ohne Beleg 2025 (älterer Stand, als geändert geführt) zählt nicht und steht in der Kontrollliste; „Gilt auch 2025“ übernimmt es', { before, after: h }); }
   // 27) Ratenkredit: Restschuld aus Nettobetrag, Raten und erster Fälligkeit berechnet, geprüft über die bescheinigten Zinsen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
   await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'ins'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
