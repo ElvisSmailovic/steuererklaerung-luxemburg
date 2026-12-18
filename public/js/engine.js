@@ -7,7 +7,7 @@
     tarif: [[13230, 0], [15435, .08], [17640, .09], [19845, .10], [22050, .11], [24255, .12], [26550, .14], [28845, .16], [31140, .18], [33435, .20], [35730, .22], [38025, .24], [40320, .26], [42615, .28], [44910, .30], [47205, .32], [49500, .34], [51795, .36], [54090, .38], [117450, .39], [176160, .40], [234870, .41], [Infinity, .42]],
     t1a: { complement: 79380, caps: [[51804, .39], [117450, .40], [176160, .41], [234870, .42]] },
     fe: { rate: .07, rateHigh: .09, lim1: 150000, lim2: 300000 },
-    foSal: 540, foPens: 300, fdUnit: 99, fdMax: 2574,
+    foSal: 540, foPens: 300, fdUnit: 99, fdMax: 2574, jetonsMax: 540,
     dsForfait: 480, plafondAssur: 672, prevoyance: 3200, epLog: 672, epLogJung: 1344, regCompl: 1200,
     donMin: 120, donPct: .20, donMax: 1000000,
     cmForfait: 25, cmExo: 1500,
@@ -134,6 +134,7 @@
       let brut = 0, hs = 0, nd = 0, ax = 0, fd = 0, i = 0, exempt = 0;
       sal.forEach((it) => {
         const d = it.data || {}; const b = num(d.brut);
+        if (!(b > 0)) { if (!it.prevYear && (num(d.rts) || num(d.cotis))) warn.push(`Lohnbescheinigung${d.employer ? ' „' + d.employer + '“' : ''} ohne Bruttobetrag – wird nicht mitgerechnet. Bitte Bescheinigung neu einlesen oder Brutto eintragen.`); return; }
         if (d.exempt) { exempt += b - num(d.heuresSupp) - num(d.nuitDim) - num(d.autresExo) - num(d.cotis); per[p].gross += b; return; }
         const slot = i === 0 ? ['0701', '0702'] : i === 1 ? ['0705', '0706'] : ['0714', '0715'];
         add('N.' + col(cp, slot[0], slot[1]), b); if (i >= 2) set('A.0713', 'Weitere Arbeitgeber'); i++;
@@ -170,7 +171,16 @@
       if (per[p].C) { set('N.' + col(cp, '0501', '0502'), per[p].C); set('T.' + col(cp, '0525', '0526'), per[p].C); set('T.' + col(cp, '0532', '0533'), per[p].C); L('C', `Gewinn aus Gewerbebetrieb ${p}`, per[p].C, 'Feld 501; Vordruck 110 beilegen'); warn.push('Gewerbebetrieb: Vordruck 110 (Gewinnermittlung / Gewerbesteuer) zusätzlich einreichen. Gewerbesteuer-Freibetrag natürliche Personen 40.000 €.'); }
       let rec = 0, dep = 0;
       byType('liberal').forEach((it) => { const s = shareOf(it, p); if (!s) return; const d = it.data || {}; rec += num(d.recettes) * s; dep += num(d.depenses) * s; per[p].cotis += num(d.cotis) * s; });
-      if (rec || dep) { set('N.' + col(cp, '0605', '0606'), rec); set('N.' + col(cp, '0609', '0610'), dep); const b = r2(rec - dep); per[p].I = b; per[p].indep += b; per[p].prof = true; set('T.' + col(cp, '0629', '0630'), b); set('T.' + col(cp, '0641', '0642'), b); set('T.' + col(cp, '0648', '0649'), b); L('I', `Freiberufliche Einkünfte ${p}: Einnahmen ${rec.toFixed(2)} − Ausgaben ${dep.toFixed(2)}`, b, 'Felder 605/609; Vordruck 152 für Ausgaben'); }
+      // Sitzungsgelder (Gemeinderat, beratende Kommissionen …): Rundschreiben L.I.R. Nr. 91/1 – Gewinn aus freiem Beruf, Veranlagung über die Erklärung.
+      // Abzug für Auslagen pauschal 15 € je Sitzung, höchstens 45 € im Monat und 540 € im Jahr (insgesamt je Person), oder tatsächliche Kosten mit Belegen.
+      let jb = 0, jf = 0, jr = 0;
+      byType('jetons').forEach((it) => { const s = shareOf(it, p); if (!s) return; const d = it.data || {}; const b = num(d.brut) * s; if (!(b > 0)) return; jb += b; jf += Math.min(num(d.frais) * s, b); jr += num(d.rts) * s; });
+      jb = r2(jb); jf = r2(jf);
+      if (jf > P.jetonsMax && !byType('jetons').some((it) => it.data && it.data.fraisReels)) warn.push(`Sitzungsgelder: Pauschalabzug ${jf.toFixed(2)} € liegt über dem Jahreshöchstbetrag von ${P.jetonsMax} € (15 € je Sitzung, max. 45 € im Monat). Höhere Kosten nur mit Belegen.`);
+      const bl = r2(rec - dep), bj = r2(jb - jf);
+      if (rec || dep) { set('N.' + col(cp, '0605', '0606'), rec); set('N.' + col(cp, '0609', '0610'), dep); per[p].indep += bl; per[p].prof = true; L('I', `Freiberufliche Einkünfte ${p}: Einnahmen ${rec.toFixed(2)} − Ausgaben ${dep.toFixed(2)}`, bl, 'Felder 605/609; Vordruck 152 für Ausgaben'); }
+      if (jb) { set('N.' + col(cp, '0621', '0622'), jb); if (jf) set('N.' + col(cp, '0625', '0626'), jf); L('I', `Sitzungsgelder ${p === 'A' ? 'Steuerpflichtiger' : 'Partner/in'}: brutto ${jb.toFixed(2)} − Abzug für Auslagen ${jf.toFixed(2)}`, bj, 'Vordruck 100 Seite 6, Abschnitt D (Felder 621–628); Bescheinigung beilegen'); if (jr) warn.push(`Sitzungsgelder: einbehaltene Steuer ${r2(jr).toFixed(2)} € wird nicht automatisch angerechnet – bitte auf Seite 19 des Vordrucks von Hand eintragen.`); }
+      if (rec || dep || jb) { const b = r2(bl + bj); per[p].I = b; set('T.' + col(cp, '0629', '0630'), b); set('T.' + col(cp, '0641', '0642'), b); set('T.' + col(cp, '0648', '0649'), b); }
     });
     // --- Kapitalvermögen (CM) ---
     const cmBox = { lux_div: ['0901', '0902', true], dtt_div: ['0903', '0904', true], dtt_other: ['0903', '0904', false], nondtt: ['0907', '0908', false], lux_fund: ['0911', '0912', false], interest: ['0915', '0916', false], other: ['0919', '0920', false] };

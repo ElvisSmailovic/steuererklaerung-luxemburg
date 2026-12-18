@@ -51,7 +51,10 @@ auf einem echten Windows aus und prüft, dass das Programmfenster startet.
 - Neue Felder im Datenstand nur **ergänzen** (Standardwert in `defaultState()` in `public/js/side.js`).
 - Wird eine vorhandene Struktur umgebaut: in `public/js/side.js` `SCHEMA` um 1 erhöhen und in `MIGRATIONS`
   einen Schritt ergänzen, der alte Stände umwandelt. `migrate()` läuft bei jedem Laden.
-- Keine echten Steuerdaten, Belege oder API-Schlüssel ins Repository legen. Testdaten sind erfunden (Haushalt „Muster“).
+- Wird ein Leser besser (Lohnbescheinigung, Sitzungsgelder, Textsuche, Texterkennung): in `public/js/side.js` `READER` um 1 erhöhen.
+  Dann liest das Programm nach dem Update alle Belege, die bisher nicht vollständig gelesen wurden, von selbst neu
+  (die Dateien liegen auf dem Gerät in der IndexedDB `lux-steuer-dateien`; bestätigte oder von Hand geänderte Einträge bleiben unberührt).
+- Keine echten Steuerdaten, Belege oder API-Schlüssel ins Repository legen – auch keine echten Beträge als Beispiele in Kommentaren. Testdaten sind erfunden (Haushalt „Muster“).
 - Vor dem Hochladen `npm test` laufen lassen.
 
 ## Aufbau

@@ -49,12 +49,23 @@ async function official(blank, file, asFields) {
   }
   fs.writeFileSync(file, await doc.save({ updateFieldAppearances: false }));
 }
+// Bescheinigung über Sitzungsgelder (jetons de présence) einer Gemeinde – erfunden, Aufbau wie üblich: Beschriftung links, Betrag rechts in derselben Zeile
+async function jetons(file) {
+  const pdf = await PDFDocument.create(); const page = pdf.addPage([595, 842]); const f = await pdf.embedFont(StandardFonts.Helvetica), fb = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const T = (x, y, t, bold, size) => page.drawText(t, { x, y, size: size || 10, font: bold ? fb : f });
+  T(330, 730, 'Max Muster', true); T(330, 700, '5, rue de l\'Exemple', true); T(330, 686, 'L-9999 Musterdorf', true); T(225, 600, 'Certificat', false, 26);
+  [[540, 'Il est certifié par la présente que :', 'Max Muster'], [515, 'en qualité de :', 'membre d\'une commission consultative de la commune de Musterdorf'], [480, 'demeurant à :', '5, rue de l\'Exemple'], [445, 'a perçu en :', '2025'], [420, 'la somme suivante à titre de jetons :', '480,00 €'],
+    [360, 'Abattement forfaitaire :', '105 €'], [335, 'Montant imposable :', '375,00 €'], [310, 'Impôt retenu :', '0,00 €']].forEach(([y, l, v]) => { T(62, y, l); T(236, y, v, true); });
+  T(345, 420, '(montant brut)'); T(62, 385, 'Renseignements pour la déclaration d\'impôt'); T(420, 230, 'Musterdorf, le 15 avril 2026'); T(120, 40, 'Administration communale de Musterdorf - 1, Grand-Rue - L-9999 Musterdorf', false, 8);
+  fs.writeFileSync(file, await pdf.save());
+}
 async function makeCerts(dir) {
   fs.mkdirSync(dir, { recursive: true }); const p = (n) => path.join(dir, n); const forms = path.join(__dirname, 'fixtures', 'forms');
   await staat(p('lohn_staat.pdf')); await overlay(p('lohn_overlay.pdf'));
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160f_text.pdf'), false); await official(path.join(forms, '160d-2025.pdf'), p('lohn_160d_text.pdf'), false);
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160_felder.pdf'), true);
-  return { staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
+  await jetons(p('sitzungsgelder.pdf'));
+  return { jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
 }
 module.exports = { makeCerts };
 if (require.main === module) makeCerts(path.join(__dirname, 'out')).then((r) => console.log(r));

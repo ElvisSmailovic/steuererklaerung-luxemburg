@@ -132,8 +132,45 @@ async function server(version) {
   ok(w.items.length === 1 && eq(w.items[0], OFF), '10e Amtliches Modell 160 deutsch', w.items[0]);
   await fresh(); await up('salary', certs.felder); w = await sal();
   ok(w.items.length === 1 && eq(w.items[0], OFF) && w.A.matricule === '1980010112345', '10f Amtliches Modell 160 als ausgefülltes Formular (Formularfelder)', w.items[0]);
-  await up('salary', certs.felder); w = await sal();
-  ok(w.items.length === 1 && /bereits erfasst/.test(w.docs[1].warn), '10g Dieselbe Bescheinigung zweimal: nicht doppelt übernommen, Hinweis', w.docs[1].warn.slice(0, 70));
+  await c.setInputFiles('#fileIn', certs.felder); await c.waitForTimeout(2500); w = await sal();
+  ok(w.items.length === 1 && w.docs.length === 1 && eq(w.items[0], OFF), '10g Dieselbe Datei zweimal: der Beleg wird ersetzt, nichts doppelt', { docs: w.docs.length, items: w.items.length });
+  const kopie = path.join(OUT, 'kopie_andere_datei.pdf'); fs.copyFileSync(certs.felder, kopie); fs.appendFileSync(kopie, '\n'); await up('salary', kopie); w = await sal();
+  ok(w.items.length === 1 && w.docs.length === 2 && /bereits erfasst/.test(w.docs[1].warn), '10h Dieselbe Bescheinigung als andere Datei: nicht doppelt übernommen, Hinweis', w.docs[1].warn.slice(0, 70));
+  // ---------- 11) Sitzungsgelder (Bescheinigung der Gemeinde): gelesen, geprüft, Vordruck Seite 6 Abschnitt D ----------
+  const cs = () => c.evaluate(() => { const s = APP.state(); const r = APP.compute(); const cc = r.out[Object.keys(r.out)[0]].cases; const stp = (k) => { const i = WIZ.steps().findIndex((x) => x.k === k); return ((document.querySelector('[data-jump="' + i + '"]') || {}).className || '').replace(/stp|cur/g, '').trim(); };
+    return { items: s.items.map((i) => Object.assign({ type: i.type, person: i.person, st: i.status, tpl: !!i.prevYear }, i.data)), docs: s.docs.filter((d) => !d.prev).map((d) => ({ name: d.name, st: d.status, verified: !!d.verified, kept: !!d.kept, sum: d.summary || '' })), c: { f701: cc['N.0701'], f702: cc['N.0702'], f705: cc['N.0705'], f1901: cc['N.1901'], f621: cc['N.0621'], f625: cc['N.0625'], f648: cc['T.0648'] }, salary: stp('salary'), self: stp('self'), box: (document.querySelector('.openbox, .okbox') || {}).innerText || '', flash: (document.querySelector('.flash') || {}).innerText || '' }; });
+  await fresh({ hh: pair.hh, items: [] }); await up('salary', certs.jetons); let j = await cs(); const ji = j.items.find((i) => i.type === 'jetons');
+  ok(j.items.length === 1 && ji && ji.person === 'A' && ji.st === 'ok' && eq(ji, { brut: 480, frais: 105 }) && /Musterdorf/.test(ji.payeur) && j.docs[0].verified && /rechnerisch geprüft/.test(j.docs[0].sum) && j.c.f621 === 480 && j.c.f625 === 105 && j.c.f648 === 375 && j.self === 'done', '11a Sitzungsgelder: im Schritt Lohn hochgeladen, als Sitzungsgelder gelesen, Brutto − Pauschale = steuerpflichtig geprüft, Felder 621/625 gefüllt, Schritt Nebenjob erledigt', { item: ji, f: j.c, self: j.self });
+
+  // ---------- 12) Stand einer älteren Programmversion: unvollständig gelesene Belege → klarer Hinweis, erneutes Hochladen ersetzt alles ----------
+  const sz = (f) => fs.statSync(f).size; const bn = (f) => path.basename(f);
+  const legacy = () => ({ hh: pair.hh, items: [{ id: 'j1', type: 'salary', person: 'A', status: 'review', docId: 'dB', data: { employer: 'Irgendwas S.A.', lieu: 'Luxembourg', fd: 500, cotis: 111, rts: 222, cis: 33 } }, { id: 't2', type: 'salary', person: 'B', prevYear: 2024, status: 'review', docId: 'dP', data: { employer: 'Arbeitgeber (Vorjahr)' } }],
+    docs: [{ id: 'dP', name: 'Erklaerung_2024.pdf', prev: true, prevYear: 2024, status: 'fertig', step: 'prev' }, { id: 'dA', name: bn(certs.overlay), size: sz(certs.overlay), status: 'fertig', offline: true, step: 'salary', docType: 'Lohnbescheinigung (ohne KI erkannt)', summary: 'Keine Beträge automatisch gefunden' }, { id: 'dB', name: bn(certs.staat), size: sz(certs.staat), status: 'fertig', offline: true, step: 'salary', docType: 'Lohnbescheinigung (ohne KI erkannt)', summary: '5 Beträge über Textsuche gefunden' }] });
+  const load = async (state) => { await c.evaluate(() => localStorage.clear()); await c.reload(); await c.waitForTimeout(600); await c.evaluate((st) => { const x = APP.state(); Object.assign(x.hh, st.hh); x.items = st.items; x.docs = st.docs; APP.setState(x); const i = WIZ.steps().findIndex((y) => y.k === 'salary'); document.querySelector('[data-jump="' + i + '"]').click(); }, state); await c.waitForTimeout(400); };
+  const reup = async (files, n) => { await c.setInputFiles('#fileIn', files); await c.waitForFunction((n) => { const d = APP.state().docs; return d.filter((x) => x.verified).length >= n && d.every((x) => !/^(liest|OCR)/.test(x.status)); }, n, { timeout: 20000 }); await c.waitForTimeout(500); };
+  await load(legacy()); j = await cs();
+  ok(j.c.f701 === undefined && j.c.f705 === undefined && j.c.f1901 === undefined && j.salary === 'review' && (j.box.match(/älteren Programmversion/g) || []).length === 2 && /noch einmal in dieses Fenster/.test(j.box), '12a Alter Stand: halber Eintrag ohne Brutto rechnet nicht mit; der Schritt sagt, welche Dateien noch einmal hereingezogen werden müssen', { f: j.c, box: j.box.slice(0, 120) });
+  for (const order of [[certs.staat, certs.overlay], [certs.overlay, certs.staat]]) {
+    await load(legacy()); await reup([order[0]], 1); await reup([order[1]], 2); j = await cs(); const a = j.items.find((i) => i.person === 'A'), bb = j.items.find((i) => i.person === 'B');
+    ok(j.items.length === 2 && j.docs.length === 2 && j.docs.every((d) => d.verified && d.kept) && a && bb && a.st === 'ok' && bb.st === 'ok' && a.brut === 73500 && a.rts === 11000 && a.cis === 120 && a.lieu === 'Luxembourg' && a.employer !== 'Irgendwas S.A.' && bb.brut === 46000 && j.c.f701 === 73500 && j.c.f702 === 46000 && j.c.f705 === undefined && j.c.f1901 === 11000 && j.salary === 'done' && /Schritt erledigt/.test(j.box), '12b Gleiche Dateien noch einmal hochgeladen (' + order.map(bn).join(' → ') + '): alter Stand ersetzt, nichts doppelt, Felder 701/702 gefüllt, Schritt grün', { n: j.items.length, docs: j.docs.length, A: a && [a.brut, a.rts, a.lieu, a.st], B: bb && [bb.brut, bb.st], f: j.c, salary: j.salary });
+  }
+  // Beleg entfernen: aus der Vorjahres-Vorlage entstandene Einträge werden wieder zur Vorlage
+  await c.evaluate((n) => { const d = APP.state().docs.find((x) => x.name === n); document.querySelector('[data-deldoc="' + d.id + '"]').click(); }, bn(certs.staat)); await c.waitForTimeout(400); j = await cs(); let tb = j.items.find((i) => i.person === 'B');
+  ok(j.items.length === 2 && tb && tb.tpl && !tb.brut && j.c.f702 === undefined && j.c.f701 === 73500 && j.salary === 'review' && /fehlt noch/.test(j.box), '12c Beleg entfernt: Eintrag wird wieder zur Vorjahres-Vorlage, der Schritt nennt, was fehlt', { B: tb, box: j.box.slice(0, 90) });
+
+  // ---------- 13) Dateien liegen auf dem Gerät: „Neu auslesen“ ohne Dateiauswahl, nach einem Update von selbst ----------
+  await c.evaluate(() => { const s = APP.state(); const it = s.items.find((i) => i.person === 'A'); delete it.data.brut; it.status = 'review'; APP.setState(s); }); await c.waitForTimeout(300);
+  let chooser = false; c.once('filechooser', () => { chooser = true; });
+  await c.evaluate((n) => { const d = APP.state().docs.find((x) => x.name === n); document.querySelector('[data-redo="' + d.id + '"]').click(); }, bn(certs.overlay));
+  await c.waitForFunction(() => { const s = APP.state(); const it = s.items.find((i) => i.person === 'A'); return it && it.data.brut === 73500 && s.docs.every((x) => !/^(liest|OCR)/.test(x.status)); }, null, { timeout: 15000 }).catch(() => {}); j = await cs();
+  ok(!chooser && j.c.f701 === 73500 && j.items.filter((i) => i.type === 'salary').length === 2, '13a „Neu auslesen“ nimmt die auf dem Gerät gespeicherte Datei – keine erneute Auswahl nötig', { chooser, f701: j.c.f701 });
+  // Zustand „von älterer Version unvollständig gelesen, Datei vorhanden“ → Neustart (= Update) liest von selbst neu
+  await c.evaluate(() => { const s = APP.state(); const d = s.docs.find((x) => !x.prev); d.reader = 1; d.verified = false; d.summary = 'alt'; const it = s.items.find((i) => i.docId === d.id); delete it.data.brut; it.status = 'review'; delete it.r; localStorage.setItem('lux-steuer-2025', JSON.stringify(s)); });
+  await c.reload(); await c.waitForFunction(() => window.APP && APP.state().docs.some((x) => x.verified), null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(500); j = await cs();
+  ok(j.c.f701 === 73500 && j.docs[0].verified && /neu gelesen/.test(j.flash), '13b Nach einem Update werden unvollständig gelesene Belege von selbst neu gelesen (Datei liegt auf dem Gerät)', { f701: j.c.f701, flash: j.flash.slice(0, 80) });
+  await c.evaluate(() => { const s = APP.state(); const d = s.docs.find((x) => !x.prev); d.reader = 1; d.verified = false; const it = s.items.find((i) => i.docId === d.id); it.data.brut = 70000; it.edited = true; it.status = 'review'; localStorage.setItem('lux-steuer-2025', JSON.stringify(s)); });
+  await c.reload(); await c.waitForTimeout(4200); j = await cs();
+  ok(j.c.f701 === 70000, '13c Von Hand geänderte Einträge bleiben beim automatischen Neulesen unberührt', { f701: j.c.f701 });
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
