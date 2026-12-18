@@ -67,12 +67,15 @@
     return .1;
   }
   // Abschreibungssatz Vermietung (Annexe Amortissement M190/210, ab 2024)
+  // Abschreibungssatz Mietwohnung nach dem geänderten Reglement vom 19.11.1999 (Art. 2 Nr. 4, Art. 3 Abs. 4) und Rundschreiben L.I.R. 106/2:
+  // maßgeblich ist, ob die Fertigstellung am 1. Januar des Steuerjahres weniger als n Jahre zurückliegt (taggenau, nicht nach Kalenderjahren).
   function suggestAmortRate(acheve, achete) {
-    const ya = +(String(acheve || '').slice(0, 4)), yb = +(String(achete || '').slice(0, 4)); if (!ya) return { rate: 2, why: 'Fertigstellungsjahr fehlt – Standard 2 %' };
-    const age = P.year - ya; // vollendete Jahre zum 1.1.2025 (ungefähr)
-    if (yb && yb < 2021) return age < 6 ? { rate: 6, why: 'Mietwohnung, erworben vor 2021, Fertigstellung < 6 Jahre → 6 %' } : { rate: 2, why: 'Mietwohnung, erworben vor 2021, Fertigstellung ≥ 6 Jahre → 2 %' };
-    if (yb >= 2021 && yb <= 2022) return age < 5 ? { rate: 4, why: 'erworben 2021–2022, Fertigstellung < 5 Jahre → 4 %' } : { rate: 2, why: 'erworben 2021–2022, Fertigstellung ≥ 5 Jahre → 2 %' };
-    if (yb >= 2023 && ya >= 2023) return age < 5 ? { rate: 4, why: 'Fertigstellung ab 2023 (max. 2 Objekte) → 4 %' } : { rate: 2, why: '≥ 5 Jahre → 2 %' };
+    const m = String(acheve || '').match(/^(\d{4})(?:-(\d{2})-(\d{2}))?/); const yb = +(String(achete || '').slice(0, 4)); if (!m) return { rate: 2, why: 'Fertigstellungsjahr fehlt – Standard 2 %' };
+    const ya = +m[1], mo = m[2] ? +m[2] : 1, da = m[3] ? +m[3] : 1;
+    const younger = (n) => new Date(ya + n, mo - 1, da) > new Date(P.year, 0, 1);      // Fertigstellung liegt am 1.1. des Steuerjahres weniger als n Jahre zurück
+    if (yb && yb < 2021) return younger(6) ? { rate: 6, why: 'Mietwohnung, erworben vor 2021, Fertigstellung < 6 Jahre → 6 %' } : { rate: 2, why: 'Mietwohnung, erworben vor 2021, Fertigstellung ≥ 6 Jahre → 2 %' };
+    if (yb >= 2021 && yb <= 2022) return younger(5) ? { rate: 4, why: 'erworben 2021–2022, Fertigstellung < 5 Jahre → 4 %' } : { rate: 2, why: 'erworben 2021–2022, Fertigstellung ≥ 5 Jahre → 2 %' };
+    if (yb >= 2023 && ya >= 2023) return younger(5) ? { rate: 4, why: 'Fertigstellung ab 2023 (max. 2 Objekte) → 4 %' } : { rate: 2, why: '≥ 5 Jahre → 2 %' };
     return { rate: 2, why: 'Regelsatz Mietwohnung 2 %' };
   }
 
