@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 10;
+  const READER = 11;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -1480,15 +1480,21 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!todo.length) return; let n = 0;
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
     const fromText = (t, ocr) => { OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
+    // Scans brauchen dafür die Texterkennung (bis zu einer Minute je Beleg): Fortschritt anzeigen, und solange gilt das Programm als beschäftigt, damit ein Update nicht mittendrin neu lädt
+    UI.rereading = true; let k = 0;
+    try {
     for (const d of todo) {
-      const f = d.kept ? await Files.get(d.id) : null; d.reader = READER; if (d.kept && !f) d.kept = false;
+      k++; UI.flash = { text: `Neue Programmversion: ${todo.length === 1 ? 'ein Beleg wird' : todo.length + ' Belege werden'} neu gelesen – <b>${k} von ${todo.length}</b>: ${esc(d.name)}${d.ocr ? ' (Scan, Texterkennung läuft …)' : ''}. Bitte kurz warten, die Einträge erscheinen von selbst.`, kind: 'info' }; render();
+      const f = d.kept ? await Files.get(d.id) : null; if (d.kept && !f) d.kept = false;
       // der Schritt, in dem der Beleg hochgeladen wurde, entscheidet mit (z. B. Bankkredit im Schritt Versicherungen = Konsumkredit)
       { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
       // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
       try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
         if (res && (res._verified || (!res._heur && d.offline && (!hasOk || wasHeur)))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+      d.reader = READER; touch();      // erst jetzt als gelesen merken – ein Abbruch mittendrin wiederholt den Beleg beim nächsten Start
     }
-    if (n) UI.flash = { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' };
+    } finally { UI.rereading = false; }
+    UI.flash = n ? { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' } : null;
     touch(); render();
   }
   // Beleg von einer älteren Programmversion nur teilweise gelesen, Datei liegt nicht auf dem Gerät → Nutzer muss sie einmal neu hereinziehen
@@ -1613,7 +1619,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     initCaps();
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
-  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
