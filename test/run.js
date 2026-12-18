@@ -396,6 +396,20 @@ async function server(version) {
     docs: [{ id: 'dav', name: 'praemien_scan.pdf', size: 1, status: 'fertig', step: 'ins', ocr: true, offline: true, reader: 13, summary: 'Seite 1 (bitte vergleichen): Vertrag 00/888888', text: "--- Seite 1 ---\nBALOISE VIE LUXEMBOURG\nContrat n° 00/888888-0 Échéance: 01.12.2025\nAvis d'échéance\nMUSTER MIA\nDécompte de la prime à payer\nLe contrat 00/888888-0 prend effet le 01.12.2014 et expire le 01.12.2046.\n| Total à payer\n157,89 EUR |" }] });
   await c.reload(); await c.waitForFunction(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return it && it.data.prime < 1000; }, null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(300);
   { const h = await c.evaluate(() => { const s = APP.state(); const a = s.items.find((i) => i.id === 'av1'), b = s.items.find((i) => i.id === 'av2'); return [a.data.prime, b.data.montant, b.edited]; }); ok(JSON.stringify(h) === '[157.89,1234,true]', '29b Beleg mit einem von Hand geänderten Eintrag wird trotzdem berichtigt – der geänderte Eintrag bleibt', h); }
+  // 31) Eigenbeiträge Betriebsrente, die auf der Lohnbescheinigung schon als steuerfrei stehen: nicht doppelt – Befreiung beim Lohn kleiner, dafür Feld 1605
+  { const sal = { id: 's1', type: 'salary', person: 'A', status: 'ok', docId: 'dsal', data: { employer: 'Muster SA', brut: 90000, cotis: 10000, rts: 15000, autresExo: 3700 } };
+    const docs = [{ id: 'dsal', name: 'lohn.pdf', size: 1, status: 'fertig', step: 'salary', reader: 99, verified: true, summary: 'Gelesen und rechnerisch geprüft: Brutto 90.000,00 €, Sozialbeiträge 10.000,00 €, Lohnsteuer 15.000,00 €, steuerfrei 3.700,00 €. Steuerfrei laut Bescheinigung: IDEP 1.200,00 €; XYZ 2.500,00 €. Im Brutto enthalten: XYZ 2.700,00 €.' }];
+    await load({ hh: hh2, items: [sal], docs }); await c.reload(); await c.waitForTimeout(900);
+    await c.evaluate(() => { APP.go && APP.go('wizard'); APP.state().wiz.step = WIZ.steps().findIndex((x) => x.k === 'vors'); APP.render(); });
+    const btn = await c.$('[data-regexo*="IDEP"]'); if (btn) await btn.click(); await c.waitForTimeout(300);
+    const r1 = await c.evaluate(() => { const cs = APP.compute().out.AB.cases; return [cs['N.0738'], cs['N.1605'], APP.state().items.filter((i) => i.type === 'regCompl').length]; });
+    ok(!!btn && JSON.stringify(r1) === '[2500,1200,1]', '31 Knopf „IDEP 1.200 € ist mein Eigenbeitrag“: Befreiung beim Lohn ohne die 1.200 €, dafür Feld 1605', r1);
+    await load({ hh: hh2, items: [sal, { id: 'rc1', type: 'regCompl', person: 'A', status: 'ok', y2025: true, data: { montant: 1200 } }], docs }); await c.reload(); await c.waitForTimeout(900);
+    const r2 = await c.evaluate(() => { const cs = APP.compute().out.AB.cases; return [cs['N.0738'], cs['N.1605']]; });
+    ok(JSON.stringify(r2) === '[2500,1200]', '31b Von Hand eingetragene 1.200 € werden mit „IDEP 1.200 €“ der Lohnbescheinigung verknüpft – nicht doppelt abgezogen', r2);
+    await c.evaluate(() => { const it = APP.state().items.find((i) => i.id === 'rc1'); it.data.inSalaire = false; APP.touch(); });
+    const r3 = await c.evaluate(() => { const cs = APP.compute().out.AB.cases; return [cs['N.0738'], cs['N.1605']]; });
+    ok(JSON.stringify(r3) === '[3700,1200]', '31c Ausdrücklich „nicht auf der Lohnbescheinigung“: Befreiung bleibt, 1605 zusätzlich', r3); }
   // 30) Projektdatei auf dem PC: jeder Stand landet in der Datei, Änderungen in der Datei (z. B. von Claude) werden übernommen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
   await c.reload(); await c.waitForTimeout(1200);

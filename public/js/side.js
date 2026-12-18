@@ -25,7 +25,7 @@
     insurance: { label: 'Versicherung', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Versicherer', 't'], ['risque', 'Risiko (Leben, Haftpflicht, Unfall, Kranken …)', 't'], ['prime', 'Prämie 2025 (inkl. Steuern)', 'n']] },
     prevoyance: { label: 'Private Altersvorsorge (111bis)', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Anbieter', 't'], ['debut', 'Vertragsbeginn', 'd'], ['fin', 'Vertragsende', 'd'], ['montant', 'Einzahlung 2025', 'n']] },
     epargneLogement: { label: 'Bausparvertrag', group: 'Sonderausgaben', icon: 'DS', fields: [['caisse', 'Bausparkasse', 't'], ['souscripteur', 'Kennnummer Unterzeichner', 't'], ['debut', 'Vertragsbeginn', 'd'], ['montant', 'Beiträge 2025', 'n']] },
-    regCompl: { label: 'Betriebsrente Eigenbeiträge', group: 'Sonderausgaben', icon: 'DS', fields: [['montant', 'Eigenbeiträge 2025', 'n']] },
+    regCompl: { label: 'Betriebsrente Eigenbeiträge', group: 'Sonderausgaben', icon: 'DS', fields: [['montant', 'Eigenbeiträge 2025', 'n'], ['inSalaire', 'Steht auf der Lohnbescheinigung schon als steuerfrei (unter „autres exemptions“) – dort herausnehmen, damit nichts doppelt abgezogen wird', 'b']] },
     volontaire: { label: 'Freiwillige Sozialbeiträge', group: 'Sonderausgaben', icon: 'DS', fields: [['montant', 'Beiträge 2025', 'n']] },
     don: { label: 'Spende', group: 'Sonderausgaben', icon: 'DS', fields: [['beneficiaire', 'Empfänger (anerkannte Organisation)', 't'], ['montant', 'Betrag 2025', 'n']] },
     childcare: { label: 'Kinderbetreuung / Haushaltshilfe', group: 'Belastungen', icon: 'CE', fields: [['prestataire', 'Einrichtung (Crèche, Maison relais, Tagesmutter)', 't'], ['annuel', 'Eigene Kosten 2025 (nach Chèque-Service)', 'n'], ['mensuel', 'oder: monatliche Kosten', 'n'], ['mois', 'Monate', 'n']] },
@@ -186,7 +186,27 @@
   }
   // Arbeitskopie für Rechnung und Formular: ohne Vorjahres-Einträge; bei Mietobjekten ohne die noch nicht erneuerten Jahreswerte
   function effState() {
-    const x = Object.assign({}, S); x.items = S.items.filter((i) => !isRef(i)).map((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.stale.length || i.edited) return i; const c = Object.assign({}, i, { data: Object.assign({}, i.data) }); i.stale.forEach((k) => { delete c.data[k]; }); return c; }); return x;
+    const x = Object.assign({}, S); x.items = S.items.filter((i) => !isRef(i)).map((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.stale.length || i.edited) return i; const c = Object.assign({}, i, { data: Object.assign({}, i.data) }); i.stale.forEach((k) => { delete c.data[k]; }); return c; });
+    // Eigenbeiträge Zusatzrente: steht genau dieser Betrag auf der Lohnbescheinigung derselben Person als steuerfrei, gilt er als dort schon abgezogen (solange nicht ausdrücklich anders angekreuzt)
+    UI.regLink = {};
+    x.items = x.items.map((i) => { if (i.type !== 'regCompl' || i.disabled || !i.data || i.data.inSalaire !== undefined) return i; const v = +E.num(i.data.montant); if (!(v > 0)) return i; const hit = salaryExo(x.items).find((e) => e.person === i.person && Math.abs(e.montant - v) < 0.011); if (!hit) return i; UI.regLink[i.id] = hit; return Object.assign({}, i, { data: Object.assign({}, i.data, { inSalaire: true }) }); });
+    return x;
+  }
+  /* Einzeln benannte steuerfreie Beträge der Lohnbescheinigungen („autres exemptions“, z. B. IDEP 1.200,00 €) – aus der Zusammenfassung des Belegs */
+  function salaryExo(items) {
+    const out = [];
+    (items || S.items).filter((i) => i.type === 'salary' && !i.disabled && i.docId && +E.num(i.data && i.data.autresExo) > 0).forEach((i) => {
+      const doc = S.docs.find((d) => d.id === i.docId); const m = doc && /Steuerfrei laut Bescheinigung: ([^]*?)\.(?:\s|$)/.exec(doc.summary || ''); if (!m) return;
+      m[1].split(/;\s*/).forEach((x) => { const k = x.match(/^(.*?)\s+(-?[\d.]+,\d{2})\s*€$/); if (k && +E.num(k[2]) > 0) out.push({ code: k[1].trim(), montant: +E.num(k[2]), person: i.person, employer: (i.data && i.data.employer) || '', salId: i.id }); });
+    });
+    return out;
+  }
+  // Schritt Vorsorge: steuerfreie Beträge der Lohnbescheinigung mit einem Klick als Eigenbeitrag zur Betriebsrente übernehmen
+  function regExoBox(st) {
+    if (st.k !== 'vors') return '';
+    const have = new Set(S.items.filter((i) => i.type === 'regCompl' && !i.disabled && !isRef(i)).map((i) => i.person));
+    const ex = salaryExo().filter((e) => !have.has(e.person) && e.montant <= 50000); if (!ex.length) return '';
+    return `<div class="need"><b>Zahlst du selbst in eine Betriebsrente (Zusatzpensionsregime)?</b><p>Auf ${ex.length > 1 ? 'deinen Lohnbescheinigungen' : 'deiner Lohnbescheinigung'} stehen diese Beträge als steuerfrei. Ist einer davon dein eigener Beitrag (z. B. 100 € im Monat = 1.200 €), dann hier anklicken – er kommt in Feld 1605 und wird dafür beim Lohn nicht mehr als steuerfrei abgezogen, also nicht doppelt.</p><div class="btnrow">${ex.map((e) => `<button class="btn sm" data-regexo="${e.salId}|${esc(e.code)}|${e.montant}">${esc(nameOf(e.person))}: ${esc(e.code)} ${eur2(e.montant)} ist mein Eigenbeitrag</button>`).join('')}</div><small class="muted">Zahlst du selbst ein, aber der Betrag steht nicht auf der Lohnbescheinigung: unten „Betriebsrente Eigenbeiträge“ hinzufügen.</small></div>`;
   }
   function computeAll() {
     const S0 = S; S = effState(); try {
@@ -354,7 +374,7 @@
   function fieldFor(it, k, l, ty, op) {
     const v = it.data?.[k];
     if (ty === 's') return `<label class="fld"><span>${l}</span><select data-ip="${it.id}" data-f="data.${k}">${op.map(([a, b]) => `<option value="${a}" ${v === a ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
-    if (ty === 'b') return `<label class="chkfld"><input type="checkbox" data-ip="${it.id}" data-f="data.${k}" ${v ? 'checked' : ''}> <span>${l}</span></label>`;
+    if (ty === 'b') { const on = v || (v === undefined && it.type === 'regCompl' && k === 'inSalaire' && UI.regLink && UI.regLink[it.id]); return `<label class="chkfld"><input type="checkbox" data-ip="${it.id}" data-f="data.${k}" ${on ? 'checked' : ''}> <span>${l}</span></label>`; }
     return `<label class="fld"><span>${l}</span><input data-ip="${it.id}" data-f="data.${k}" type="${ty === 'd' ? 'date' : 'text'}" value="${esc(v ?? '')}" ${ty === 'n' ? 'inputmode="decimal"' : ''}></label>`;
   }
   function rentalInfo(it) {
@@ -511,7 +531,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
   const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
-  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src', 'alt'], prevoyance: ['no', 'src', 'alt'], childcare: ['factures'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
+  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src', 'alt'], prevoyance: ['no', 'src', 'alt'], childcare: ['factures'], regCompl: ['code'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
   const adrKey = (d) => nrm([d && d.adresse, d && d.cp].filter(Boolean).join(' '));
   function findRental(match) {
     const rs = S.items.filter((i) => i.type === 'rental' && !i.disabled); match = match || {};
@@ -1225,7 +1245,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const st = wStep(); let h = `<section class="wstep">${head(st)}${flashBox()}`;
     const ownDocs = () => { const ds = S.docs.filter((d) => d.step === st.k && !d.prev); return ds.length ? `<h3>Hochgeladen</h3><div class="doclist">${ds.slice().reverse().map(docCard).join('')}</div>` : ''; };
     if (st.opt && !S.wiz.ans[st.k] && !stepItems(st).length && !(st.k === 'prev' && S.docs.some((d) => d.prev))) {
-      h += `<div class="question"><p>${esc(st.q)}</p><div class="btnrow"><button class="btn primary" data-ans="yes">Ja</button><button class="btn" data-ans="no">Nein, betrifft mich nicht</button></div></div>${needBox(st)}`;
+      h += `<div class="question"><p>${esc(st.q)}</p><div class="btnrow"><button class="btn primary" data-ans="yes">Ja</button><button class="btn" data-ans="no">Nein, betrifft mich nicht</button></div></div>${regExoBox(st)}${needBox(st)}`;
       return h + `</section>` + navFooter(st);
     }
     if (st.opt && S.wiz.ans[st.k] === 'no' && !stepItems(st).length) {
@@ -1264,7 +1284,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     // Belegschritte
     const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
-    h += openBox(st) + noteBox(st) + needBox(st) + uploadBox(st);
+    h += openBox(st) + noteBox(st) + regExoBox(st) + needBox(st) + uploadBox(st);
     if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
     const act = its.filter((i) => !isRef(i)), refs = its.filter(isRef);
     h += `<h3>Erfasste Angaben${act.length ? ` <small class="muted">(${act.length})</small>` : ''}</h3>${act.length ? act.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}${refBox(refs)}
@@ -1316,6 +1336,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.go) { go(d.go); return; }
     if (d.toggle) { UI.open[d.toggle] = !(UI.open[d.toggle] ?? $('#it_' + d.toggle).querySelector('.item-b')); render(); return; }
     if (d.y25edit) { const it = S.items.find((i) => i.id === d.y25edit); if (it) { it.y2025 = true; it.prevYear = undefined; it.stale = []; it.status = 'review'; UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } return; }
+    if (d.regexo) { const [sid, code, amt] = d.regexo.split('|'); const sal = S.items.find((i) => i.id === sid); if (sal) { const it = { id: uid(), type: 'regCompl', person: sal.person, y2025: true, status: 'ok', data: { montant: +amt, inSalaire: true, code } }; S.items.push(it); UI.flash = { text: `${esc(code)} ${eur2(+amt)} als Eigenbeitrag zur Betriebsrente übernommen: steht jetzt in Feld 1605 und wird beim Lohn nicht mehr als steuerfrei abgezogen.`, kind: 'info' }; touch(); render(); } return; }
     if (d.purpose) { const k = d.purpose.indexOf('|'); setPurpose(d.purpose.slice(0, k), d.purpose.slice(k + 1)); return; }
     if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if ((it.prevYear || fromPrevDoc(it) || isRef(it)) && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; it.y2025 = true; } UI.open[it.id] = false; touch(); render(); return; }
     if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
@@ -1681,6 +1702,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (!(E.num(d.chargesLoc) > 0)) add(assume, 'rent', `Mietobjekt „${nm}“: Nebenkosten-Vorauszahlungen der Mieter sind nicht als Miete angesetzt – das setzt voraus, dass mit den Mietern abgerechnet wird.`);
       if (E.num(d.amort2Base) > 0) add(assume, 'rent', `Mietobjekt „${nm}“: Abschreibung „${d.amort2Desc || 'Einrichtung'}“ läuft weiter – sie endet, sobald insgesamt ${eur2(E.num(d.amort2Base))} abgeschrieben sind.`);
     });
+    { effState(); Object.entries(UI.regLink || {}).forEach(([, e]) => add(assume, 'vors', `Eigenbeiträge Betriebsrente ${eur2(e.montant)}: stehen auf der Lohnbescheinigung ${e.employer ? '(' + e.employer + ') ' : ''}als „${e.code}“ unter den steuerfreien Beträgen – deshalb in Feld 1605 angesetzt und beim Lohn nicht mehr als steuerfrei, damit nichts doppelt abgezogen wird.`)); }
     { const el = S.items.filter((i) => i.type === 'epargneLogement' && !i.disabled); if (el.length) add(assume, 'vors', `Bausparbeiträge (${el.length} ${el.length === 1 ? 'Vertrag' : 'Verträge'}): abziehbar nur, wenn die Verträge der Finanzierung der eigenen Wohnung dienen; Verträge der Kinder zählen, solange du für sie die Kinderermäßigung bekommst.`); if (el.length > 4) add(assume, 'vors', `Der Vordruck hat nur vier Zeilen für Bausparverträge – Verträge derselben Kasse und Person sind in einer Zeile zusammengefasst. Lege die Jahresauszüge aller ${el.length} Verträge bei.`); }
     WSTEPS.forEach((st) => { if (st.opt && S.wiz.ans[st.k] === 'no' && !stepItems(st).length) add(assume, st.k, `„${st.t}“ betrifft dich nicht (deine Antwort: Nein).`); });
     return { open, assume };

@@ -161,6 +161,8 @@
     const nKids = kidsHH.length;
 
     // --- Gehälter (S) ---
+    /* Eigenbeiträge zur Zusatzrente, die der Arbeitgeber schon als steuerfrei (Befreiung) vom Lohn abgezogen hat: dort herausnehmen und in Feld 1605 ansetzen – sonst doppelt */
+    const regInSal = {}; byType('regCompl').forEach((it) => { const d = it.data || {}; if (!d.inSalaire) return; persons.forEach((p) => { const s = shareOf(it, p); if (s) regInSal[p] = (regInSal[p] || 0) + num(d.montant) * s; }); });
     persons.forEach((p) => {
       const sal = byType('salary').filter((it) => shareOf(it, p) > 0);
       if (!sal.length) return;
@@ -177,6 +179,7 @@
         per[p].cotis += num(d.cotis); per[p].regC += num(d.regCompl); per[p].gross += b;
         if (d.lieu && !C['A.' + col(cp, '0751', '0752')]) set('A.' + col(cp, '0751', '0752'), d.lieu);
       });
+      { const mv = r2(Math.min(ax, regInSal[p] || 0)); if (mv > 0) { ax = r2(ax - mv); L('S', `Eigenbeiträge Zusatzrente ${mv.toFixed(2)} €: auf der Lohnbescheinigung als steuerfrei geführt – hier nicht als Befreiung, sondern in Feld 1605`, mv, 'Vordruck 100 Seite 15 B'); } }
       if (brut > 0) {
         per[p].salaried = true; per[p].prof = true;
         set('T.' + col(cp, '0718', '0719'), brut); set('T.' + col(cp, '0726', '0727'), brut);
