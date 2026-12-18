@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 9;
+  const READER = 10;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -1029,7 +1029,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
     { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text); if (j) return j; }
-    return heuristic(text, hint, file.name);
+    { const h = heuristic(text, hint, file.name); if (h) h._heur = true; return h; }
   }
   // ---------- Text anzeigen & zuweisen ----------
   const ASSIGN = [['salary', 'brut'], ['salary', 'cotis'], ['salary', 'rts'], ['salary', 'cis'], ['salary', 'co2'], ['salary', 'cissm'], ['salary', 'fd'], ['pension', 'brut'], ['pension', 'rts'], ['homeLoan', 'interets'], ['homeLoan', 'dette'], ['consumerLoan', 'interets'], ['consumerLoan', 'dette'], ['insurance', 'prime'], ['prevoyance', 'montant'], ['epargneLogement', 'montant'], ['regCompl', 'montant'], ['rental', 'loyers'], ['rental', 'garages'], ['rental', 'gerance'], ['rental', 'impotFoncier'], ['rental', 'fraisDTotal'], ['rental', 'interets'], ['rental', 'prix'], ['capital', 'gross'], ['capital', 'whtForeign'], ['capital', 'whtLux'], ['childcare', 'annuel'], ['don', 'montant'], ['extraCharge', 'montant'], ['liberal', 'recettes'], ['liberal', 'depenses'], ['jetons', 'brut'], ['jetons', 'frais'], ['avance', 'montant'], ['speculation', 'gain']];
@@ -1470,7 +1470,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       // der Schritt, in dem der Beleg hochgeladen wurde, entscheidet mit (z. B. Bankkredit im Schritt Versicherungen = Konsumkredit)
       { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
       // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
-      try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); if (res && (res._verified || (ded && d.offline && !hasOk))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+      try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
+        if (res && (res._verified || (!res._heur && d.offline && (!hasOk || wasHeur)))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
     }
     if (n) UI.flash = { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' };
     touch(); render();
