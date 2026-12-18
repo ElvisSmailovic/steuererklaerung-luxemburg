@@ -336,6 +336,18 @@ async function server(version) {
   await drop(certs.bsOcr, () => APP.state().items.some((x) => x.type === 'epargneLogement'));
   { const h = await c.evaluate(() => APP.state().items.filter((x) => x.type === 'epargneLogement').map((x) => [x.person, x.status, x.data.montant, x.data.debut].join('|')));
     ok(JSON.stringify(h) === JSON.stringify(['B|ok|729.12|2017-01-03']), '24b Bausparauszug mit getrennten Zeilen (wie nach der Texterkennung): Betrag aus der Folgezeile, Probe über Anfangs- und Endstand', h); }
+  // 24c: Hilfsfeld des Vordrucks (Maximum aus Sonderausgaben und Pauschale) bleibt unsichtbar; die sichtbare Summe daneben steht
+  await c.evaluate(() => FormSync()); await c.waitForTimeout(700);
+  { const h = await c.evaluate(() => { const fs = window.ASSETS.def100.fields; const el = (n) => document.getElementById('f100_' + fs.findIndex((f) => f.n === n) + '_0'); return { max: el('T.1553max') ? el('T.1553max').value : 'fehlt', sum: el('T.1553a') ? el('T.1553a').value : 'fehlt' }; });
+    ok(h.max === '' && /\d/.test(h.sum), '24c Rechen-Hilfsfeld neben Feld 1553 wird nicht angezeigt (kein doppelter Betrag); die Summe 1553 selbst steht', h); }
+  // 24d: bestätigter Bauspar-Eintrag aus der Vorjahreserklärung (dort auf den Höchstbetrag gekürzt) neben dem Jahresauszug 2025 derselben Person → entfällt, nichts zählt doppelt
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'bv', type: 'epargneLogement', person: 'B', status: 'ok', docId: 'pvb', data: { caisse: 'BHW', montant: 1344, debut: '2016-07-06', souscripteur: '1982020212345' } }],
+    docs: [{ id: 'pvb', name: 'Erklaerung_2024.pdf', size: 1, prev: true, prevYear: '2024', status: 'fertig', step: 'prev' }] });
+  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { const yes = await c.$('[data-ans="yes"]'); if (yes) { await yes.click(); await c.waitForTimeout(300); } }
+  await drop(certs.bsOcr, () => APP.state().items.some((x) => x.type === 'epargneLogement' && x.data.montant === 729.12));
+  { const h = await c.evaluate(() => { const s = APP.state(); const cc = APP.compute().out.AB.cases; return { its: s.items.filter((x) => x.type === 'epargneLogement').map((x) => x.data.montant), f: [cc['T.1549'], cc['T.1550']] }; });
+    ok(JSON.stringify(h.its) === '[729.12]' && h.f[1] === 729.12, '24d Bauspar-Eintrag der Vorjahreserklärung (schon bestätigt) wird durch den Jahresauszug 2025 derselben Person ersetzt', h); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------

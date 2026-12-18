@@ -110,6 +110,14 @@
       if (!t) { const ts = s.items.filter((x) => cand(x) && x.type === n.type), ns = news.filter((x) => x.type === n.type && insKey(x.data && x.data.compagnie) === k); if (ts.length === 1 && ns.length === 1) t = ts[0]; }
       if (t) s.items = s.items.filter((i) => i !== t); });
   }
+  // Bausparen: Einträge aus der Vorjahreserklärung (auch schon bestätigt) entfallen, sobald ein Jahresauszug 2025 derselben Bausparkasse für denselben Unterzeichner vorliegt –
+  // die Vorjahreserklärung fasst Verträge oft zusammen oder setzt nur den Höchstbetrag an, daher passt der Betrag nicht zwingend. Ohne Kennnummer zählt der gleiche Vertragsbeginn bei derselben Person.
+  function mergeEpargneTemplates(s) {
+    const fromPrev = (i) => !!(i.prevYear || (i.docId && (s.docs.find((d) => d.id === i.docId) || {}).prev)); const ck = (i) => nrm(i.data && i.data.caisse).split(' ')[0] || ''; const sv = (i) => String((i.data && i.data.souscripteur) || '').replace(/\D/g, '');
+    const news = s.items.filter((i) => i.type === 'epargneLogement' && !fromPrev(i) && !i.disabled && i.docId);
+    const drop = s.items.filter((t) => t.type === 'epargneLogement' && fromPrev(t) && !t.edited && !t.disabled && news.some((n) => ck(n) === ck(t) && (sv(t).length === 13 ? sv(n) === sv(t) : (n.person === t.person && t.data && t.data.debut && n.data && n.data.debut === t.data.debut))));
+    if (drop.length) s.items = s.items.filter((i) => !drop.includes(i));
+  }
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
     const docOf = (id) => s.docs.find((d) => d.id === id) || {}; const isSP = (i) => i.type === 'salary' || i.type === 'pension'; const brut = (i) => +E.num(i.data && i.data.brut) || 0;
@@ -131,7 +139,7 @@
     s.items.forEach((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.patches || !Object.keys(i.patches).length) return; if (i.stale.some((k) => k !== 'impotFoncier')) return; const ds = Object.keys(i.patches).map((id) => s.docs.find((d) => d.id === id)).filter(Boolean); if (!ds.length || !ds.every((d) => d.verified)) return; if (i.prevYear) i.prevYear = undefined; if (i.status === 'review') i.status = 'ok'; });
     // 2d) In einer älteren Version mit „Geprüft“ bestätigte Vorjahreswerte blieben als „Vorlage“ markiert (kein Knopf mehr, Schritt dauerhaft gelb) → gelten als bestätigt
     s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && !(i.type === 'rental' && Array.isArray(i.stale) && i.stale.some((k) => k !== 'impotFoncier'))) i.prevYear = undefined; });
-    learnHouseNo(s); s.items.forEach(vefaRule); try { mergeLoanTemplates(s); mergeInsuranceTemplates(s); } catch (e) { /* Vorlagen bleiben stehen */ }
+    learnHouseNo(s); s.items.forEach(vefaRule); try { mergeLoanTemplates(s); mergeInsuranceTemplates(s); mergeEpargneTemplates(s); } catch (e) { /* Vorlagen bleiben stehen */ }
     // 2e) Bankkredit im Schritt „Versicherungen & Konsumkredite“ hochgeladen, von einer älteren Version aber als Eigenheim-Kredit angelegt → Konsumkredit; der Zweck wird noch erfragt
     s.items.forEach((i) => { if (i.type !== 'homeLoan' || i.edited || i.prevYear || i.tpl || i.tplYear || !i.docId || (i.data && (i.data.annee || i.data.rue))) return; const dc = docOf(i.docId); if (dc.step !== 'ins') return; const d = i.data || {};
       i.type = 'consumerLoan'; i.data = { creancier: d.banque || '', dette: d.dette, interets: Math.round(((+E.num(d.interets) || 0) - (+E.num(d.subvention) || 0)) * 100) / 100 }; i.status = 'review'; });
@@ -865,7 +873,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (x.type === 'rental' && prev) vefaRule({ type: 'rental', data });
       S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : sx, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
-    try { mergeLoanTemplates(S); mergeInsuranceTemplates(S); } catch (e) { /* Vorlagen bleiben stehen */ }
+    try { mergeLoanTemplates(S); mergeInsuranceTemplates(S); mergeEpargneTemplates(S); } catch (e) { /* Vorlagen bleiben stehen */ }
   }
   async function freeText() {
     const t = $('#freeText').value.trim(); if (!t || !CAP.sample) return;

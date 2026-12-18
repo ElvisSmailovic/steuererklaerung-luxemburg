@@ -68,6 +68,7 @@
   FormInstance.prototype.visible = function (f, wi) {
     const w = f.w[wi]; if (!w[6]) return true; // nicht versteckt
     if (this.hid[f.n] === true) return false;
+    if (this.hid[f.n] === undefined && !f.vis) return false;      // reiner Rechen-Hilfswert des Vordrucks ohne Sichtbarkeitsregel (z. B. T.1553max): bleibt wie im Original unsichtbar
     const v = this.store.v[f.n]; return v !== '' && v !== undefined && v !== null && v !== 0;
   };
   FormInstance.prototype.displayValue = function (f) {
