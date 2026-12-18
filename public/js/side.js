@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 4;
+  const READER = 5;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
@@ -408,6 +408,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (it.prevYear && !(it.stale || []).length) it.prevYear = undefined;
     if (!it.prevYear) { const ds = Object.keys(it.patches || {}).map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); if (ds.length && ds.every((d) => d.verified) && !it.edited) it.status = 'ok'; }
   }
+  // Mietobjekt, dessen Vorjahres-Anlage noch von einer älteren Programmversion (ohne Kaufpreis-Block, zweite Abschreibung, Eigentümer) übernommen wurde
+  const annexOld = (i) => i.type === 'rental' && !i.disabled && !!(i.prevYear || i.tplYear) && (i.r || 0) < 5 && !(i.data && i.data.form);
   const docItems = (id) => S.items.filter((i) => i.docId === id || (i.patches && i.patches[id]));
   // Einträge eines Belegs lösen (Beleg wird entfernt oder neu gelesen): Was aus einer Vorjahres-Vorlage entstanden ist, wird wieder zur Vorlage – der Rest wird entfernt
   function legacyTpl(it) {       // Stände älterer Programmversionen (ohne it.tpl): Lohnplatzhalter aus dem Vorjahr ist am Arbeitsort erkennbar
@@ -584,7 +586,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           // „frisch“ = Jahreswert, der schon für 2025 aktualisiert wurde (Beleg oder Handeingabe) – bleibt; alle übrigen Jahreswerte kommen neu aus der Vorjahres-Anlage
           const fresh = YEARLY.filter((k) => t.data[k] !== undefined && t.data[k] !== '' && Array.isArray(t.stale) && !t.stale.includes(k));
           YEARLY.forEach((k) => { if (!fresh.includes(k)) delete t.data[k]; }); Object.keys(data).forEach((k) => { if (!fresh.includes(k)) t.data[k] = data[k]; });
-          t.stale = YEARLY.filter((k) => !fresh.includes(k) && t.data[k] !== undefined); if (!t.tplYear) t.tplYear = res.year || t.prevYear || 'Vorjahr'; if (!S.docs.some((d) => d.id === t.docId)) t.docId = doc.id; if (x.shareA !== undefined) t.shareA = x.shareA;
+          t.r = READER; t.stale = YEARLY.filter((k) => !fresh.includes(k) && t.data[k] !== undefined); if (!t.tplYear) t.tplYear = res.year || t.prevYear || 'Vorjahr'; if (!S.docs.some((d) => d.id === t.docId)) t.docId = doc.id; if (x.shareA !== undefined) t.shareA = x.shareA;
           if (t.stale.length) { if (!t.prevYear) { t.prevYear = t.tplYear; t.status = 'review'; } } else settleRental(t);
           return;
         }
@@ -1208,11 +1210,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // Nach einem Programm-Update: Belege, die bisher nicht vollständig gelesen wurden und deren Datei auf dem Gerät liegt, mit den verbesserten Lesern neu lesen.
   // Nur ohne KI, und nur wenn danach alles rechnerisch aufgeht; von Hand bestätigte oder geänderte Einträge bleiben unberührt.
   async function autoReread() {
-    const todo = S.docs.filter((d) => !d.prev && d.kept && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited)));
+    const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited)));
     if (!todo.length) return; let n = 0;
+    // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
+    const fromText = (t) => { UI.stepHintFor = null; const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readRentSummary(t)); };
     for (const d of todo) {
-      const f = await Files.get(d.id); d.reader = READER; if (!f) { d.kept = false; continue; }
-      try { const tmp = { id: d.id }; const res = (await tryCert(f, tmp)) || (await offlineExtract(f, tmp, null)); if (res && res._verified) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+      const f = d.kept ? await Files.get(d.id) : null; d.reader = READER; if (d.kept && !f) d.kept = false;
+      try { const tmp = { id: d.id }; const res = f ? ((await tryCert(f, tmp)) || (await offlineExtract(f, tmp, null))) : (d.text ? fromText(d.text) : null); if (res && res._verified) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
     }
     if (n) UI.flash = { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' };
     touch(); render();
@@ -1225,6 +1229,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     stale.forEach((d) => li.push(`<b>${esc(d.name)}</b> wurde von einer älteren Programmversion nicht vollständig gelesen. Zieh die Datei einfach noch einmal in dieses Fenster – der alte Stand wird ersetzt, mehr ist nicht nötig.`));
     its.forEach((i) => {
       const who = esc(nameOf(i.person)), T = esc(TYPES[i.type]?.label || i.type), sp = i.type === 'salary' || i.type === 'pension';
+      if (annexOld(i)) li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: Die <b>Anlage 190/210 des Vorjahres</b> wurde von einer älteren Programmversion übernommen – ohne Kaufpreis-Block (Felder 200–208), zweite Abschreibung (z. B. Küche), Eigentümer und Aktennummer. Zieh die Datei noch einmal in dieses Fenster; bereits aktualisierte Werte für 2025 bleiben erhalten.`);
       if (i.type === 'rental' && i.prevYear) { const sv = (i.stale || []).filter((k) => i.data[k] !== undefined && i.data[k] !== ''); li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: ${sv.length ? 'noch Werte aus ' + esc(i.prevYear) + ' – ' + sv.map((k) => esc(RLABEL[k] || k) + ' ' + esc(eur2(E.num(i.data[k])))).join(', ') + '. Beleg 2025 hierher ziehen oder unten ändern; stimmt der Wert weiterhin, unten auf „Geprüft“ klicken.' : 'Angaben aus ' + esc(i.prevYear) + ' – unten prüfen und auf „Geprüft“ klicken.'}`); return; }
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
@@ -1259,7 +1264,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     });
     render();
     initCaps();
-    setTimeout(() => { autoReread().catch(() => {}); }, 2500);
+    setTimeout(() => { autoReread().catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
