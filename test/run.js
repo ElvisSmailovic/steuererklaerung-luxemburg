@@ -9,11 +9,9 @@ const PORT = 3900 + Math.floor(Math.random() * 90), URL = `http://127.0.0.1:${PO
 let fails = 0; const ok = (c, m, x) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (x !== undefined ? '  → ' + (typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 260) : '')); if (!c) fails++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let srv = null;
-let srvVersion = 'v1';
-async function server(version, extra) {
+async function server(version) {
   if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); }
-  if (version) srvVersion = version;
-  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: Object.assign({}, process.env, { PORT: String(PORT) }, srvVersion ? { APP_VERSION: srvVersion } : {}, extra || {}), stdio: 'ignore' });
+  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: Object.assign({}, process.env, { PORT: String(PORT) }, version ? { APP_VERSION: version } : {}), stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { const up = await new Promise((r) => http.get(URL + 'healthz', (x) => { x.resume(); r(x.statusCode === 200); }).on('error', () => r(false))); if (up) return; await sleep(100); }
   throw new Error('Server startet nicht');
 }
@@ -419,20 +417,13 @@ async function server(version, extra) {
     docs: [{ id: 'dav', name: 'praemien_scan.pdf', size: 1, status: 'fertig', step: 'ins', ocr: true, offline: true, reader: 15, text: "--- Seite 1 ---\nBALOISE VIE LUXEMBOURG\nContrat n° 00/888888-0 Échéance: 01.12.2025\nAvis d'échéance\nMUSTER MIA\nDécompte de la prime à payer\nLe contrat 00/888888-0 prend effet le 01.12.2014 et expire le 01.12.2046.\n| Total à payer 2\n450,00 EUR |" }] });
   await c.reload(); await c.waitForFunction(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return it && it.data.alt != null; }, null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(300);
   { const h = await c.evaluate(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return [it.data.prime, it.data.alt, it.status]; }); ok(JSON.stringify(h) === '[2450,450,"review"]', '29d Unsichere neue Lesung: Frage „2.450 oder 450?“ erscheint wieder, auch wenn schon bestätigt', h); }
-  // 32) Änderungen von Claude über /patch.json: einmal angewendet, mit Hinweis; unsichere Beträge haben Antwortknöpfe
-  { const st32 = { hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'x1', type: 'insurance', person: 'B', status: 'ok', docId: 'dav', data: { compagnie: 'Baloise', risque: 'Lebensversicherung', prime: 2450, alt: 450, no: '00/888888', src: 'avis' } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', docId: 'dprev', data: { montant: 1200 } }],
-      docs: [{ id: 'dprev', name: '2024.pdf', prev: true, prevYear: 2024, status: 'fertig' }, { id: 'dav', name: 'scan.pdf', size: 1, status: 'fertig', step: 'ins', reader: 99, verified: true }] };
-    await load(st32);
+  // 32) Unsicherer Betrag (abgetrennte Ziffer): Frage mit Antwortknöpfen, auch wenn der Eintrag schon als geprüft gilt
+  { await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'x1', type: 'insurance', person: 'B', status: 'ok', docId: 'dav', data: { compagnie: 'Baloise', risque: 'Lebensversicherung', prime: 2450, alt: 450, no: '00/888888', src: 'avis' } }], docs: [{ id: 'dav', name: 'scan.pdf', size: 1, status: 'fertig', step: 'ins', reader: 99, verified: true }] });
+    await c.reload(); await c.waitForTimeout(900);
     await c.evaluate(() => { APP.state().wiz.step = WIZ.steps().findIndex((x) => x.k === 'ins'); APP.render(); });
-    const hasBtn = !!(await c.$('[data-altpick^="x1|450"]'));
-    await server(null, { APP_PATCHES: JSON.stringify([{ id: 'test-1', note: 'Prämie 450 €, Betriebsrente 1.200 €', ops: [{ item: 'x1', set: { 'data.prime': 450 }, del: ['data.alt'] }, { item: 'r1', set: { y2025: true } }] }, { id: 'test-2', note: 'gehört zu einem anderen Stand', ops: [{ item: 'gibtsnicht', set: { y2025: true } }] }]) });
-    await c.reload(); await c.waitForTimeout(1500);
-    const r = await c.evaluate(() => { const s = APP.state(); const x = s.items.find((i) => i.id === 'x1'); const cs = APP.compute().out.AB.cases; return [x.data.prime, 'alt' in x.data, cs['N.1605'], s.patched, /Von Claude eingetragen/.test((APP.ui.flash && APP.ui.flash.text) || '')]; });
-    ok(hasBtn && JSON.stringify(r) === '[450,false,1200,["test-1"],true]', '32 Änderung von Claude wird einmal angewendet (fremde Einträge nicht), Frage hat Antwortknöpfe', [hasBtn, r]);
-    await c.evaluate(() => { const x = APP.state().items.find((i) => i.id === 'x1'); x.data.prime = 300; APP.touch(); }); await c.reload(); await c.waitForTimeout(1500);
-    const r2 = await c.evaluate(() => APP.state().items.find((i) => i.id === 'x1').data.prime);
-    ok(r2 === 300, '32b Dieselbe Änderung wird nicht ein zweites Mal angewendet', r2);
-    await server(null); }
+    const btn = await c.$('[data-altpick^="x1|450"]'); if (btn) await btn.click(); await c.waitForTimeout(300);
+    const r = await c.evaluate(() => { const x = APP.state().items.find((i) => i.id === 'x1'); return [x.data.prime, 'alt' in x.data, x.status, !!(x.editedF && x.editedF['data.prime'])]; });
+    ok(!!btn && JSON.stringify(r) === '[450,false,"ok",true]', '32 Frage „2.450 oder 450?“ mit Knöpfen – Antwort wird übernommen und gegen Neu-Lesen geschützt', r); }
   // 30) Projektdatei auf dem PC: jeder Stand landet in der Datei, Änderungen in der Datei (z. B. von Claude) werden übernommen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
   await c.reload(); await c.waitForTimeout(1200);

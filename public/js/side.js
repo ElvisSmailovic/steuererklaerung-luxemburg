@@ -1700,21 +1700,6 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text).replace(/&lt;(\/?)b&gt;/g, '<$1b>')}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si}</a>` : ''}</li>`).join('')}</ul>`;
   // Annahmen zum aktuellen Schritt – halten ihn nicht auf
-  /* Änderungen von Claude (/patch.json, aus einer Umgebungsvariablen des Servers): [{ id, note, ops: [{ item, set: { 'data.prime': 450, y2025: true }, del: ['data.alt'] }] }]
-     Jede Änderung wird genau einmal angewendet und nur, wenn alle genannten Einträge in diesem Stand vorhanden sind; vorher wird gesichert. */
-  async function applyPatches() {
-    let list; try { const r = await fetch('patch.json', { cache: 'no-store' }); if (!r.ok) return; list = await r.json(); } catch (e) { return; }
-    if (!Array.isArray(list) || !list.length) return;
-    S.patched = Array.isArray(S.patched) ? S.patched : []; const notes = [];
-    for (const p of list) {
-      if (!p || !p.id || S.patched.includes(p.id) || !Array.isArray(p.ops)) continue;
-      if (!p.ops.every((o) => o && S.items.some((i) => i.id === o.item))) continue;
-      if (window.Updater && !notes.length) window.Updater.backup('vor Änderungen von Claude');
-      p.ops.forEach((o) => { const it = S.items.find((i) => i.id === o.item); Object.entries(o.set || {}).forEach(([k, v]) => deepSet(it, k, v)); (o.del || []).forEach((k) => { const ks = k.split('.'); let t = it; for (let n = 0; n < ks.length - 1 && t; n++) t = t[ks[n]]; if (t) delete t[ks[ks.length - 1]]; }); if (o.set && Object.keys(o.set).some((k) => /^data\./.test(k))) { it.edited = true; it.editedF = Object.assign({}, it.editedF); Object.keys(o.set).filter((k) => /^data\./.test(k)).forEach((k) => { it.editedF[k] = true; }); } });
-      S.patched.push(p.id); if (p.note) notes.push(esc(p.note));
-    }
-    if (notes.length) { UI.flash = { text: '<b>Von Claude eingetragen:</b> ' + notes.join(' · ') + ' <small>(Stand vorher gesichert: ⚙ Einstellungen → Deine Daten)</small>', kind: 'info' }; touch(); render(); }
-  }
   function noteBox(st) { const a = openPoints().assume.filter((x) => x.k === st.k && !/betrifft dich nicht/.test(x.text)); return a.length ? `<div class="need notebox"><b>Vom Programm angenommen – bitte kurz prüfen</b>${pointList(a)}</div>` : ''; }
   function init() {
     try { const ls = localStorage.getItem('lux-steuer-2025'); if (ls) S = migrate(JSON.parse(ls)); } catch (e) { /* kein localStorage */ }
@@ -1740,7 +1725,6 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     });
     render();
     initCaps();
-    applyPatches(); setInterval(() => { if (!APP.busy() && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) applyPatches(); }, 60000);
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
