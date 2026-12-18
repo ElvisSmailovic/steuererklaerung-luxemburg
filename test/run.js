@@ -324,6 +324,18 @@ async function server(version) {
   // Stand einer älteren Version: Vorlage und Bescheinigung stehen nebeneinander → beim Laden zusammengeführt
   await c.evaluate(() => { const s = APP.state(); s.docs.push({ id: 'pvj', name: 'Erklaerung_2024.pdf', size: 1, prev: true, prevYear: '2024', status: 'fertig', step: 'prev' }); s.items.push({ id: 'kt2', type: 'consumerLoan', person: 'A', status: 'ok', docId: 'pvj', data: { creancier: 'Autohaus Beispiel finacial Services', relation: 'Prêt voiture', interets: 289.43 } }); APP.setState(s); }); await c.waitForTimeout(300); await c.reload(); await c.waitForTimeout(1500);
   { const n = await c.evaluate(() => APP.state().items.filter((x) => x.type === 'consumerLoan').length); ok(n === 2, '23b Doppelter Stand einer älteren Version (bereits bestätigte Vorlage aus der Vorjahreserklärung neben der Bescheinigung) wird beim Laden bereinigt', n); }
+  // ---------- 24) Krankenversicherung (Spaltenform) ersetzt den Vorjahres-Eintrag trotz geänderter Prämie; Bausparauszug mit verrutschten Zeilen ----------
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'kv', type: 'insurance', person: 'A', prevYear: '2024', status: 'review', data: { compagnie: 'DKV Luxembourg', risque: 'Krankenversicherung', prime: 450 } }], docs: [] });
+  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'ins'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { const yes = await c.$('[data-ans="yes"]'); if (yes) { await yes.click(); await c.waitForTimeout(300); } }
+  await drop(certs.kranken, () => APP.state().docs.some((d) => d.verified));
+  { const h = await c.evaluate(() => APP.state().items.filter((x) => x.type === 'insurance').map((x) => [x.person, x.prevYear ? 'Vorlage' : x.status, x.data.compagnie, x.data.risque, x.data.prime].join('|')));
+    ok(JSON.stringify(h) === JSON.stringify(['A|ok|DKV|Krankenkostenversicherung|474.84']), '24a Steuerbescheinigung der Krankenversicherung (Spalten je Versicherungsart): Betrag, Versicherer und Versicherungsnehmer gelesen; der Vorjahres-Eintrag mit anderer Prämie wird ersetzt', h); }
+  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { const yes = await c.$('[data-ans="yes"]'); if (yes) { await yes.click(); await c.waitForTimeout(300); } }
+  await drop(certs.bsOcr, () => APP.state().items.some((x) => x.type === 'epargneLogement'));
+  { const h = await c.evaluate(() => APP.state().items.filter((x) => x.type === 'epargneLogement').map((x) => [x.person, x.status, x.data.montant, x.data.debut].join('|')));
+    ok(JSON.stringify(h) === JSON.stringify(['B|ok|729.12|2017-01-03']), '24b Bausparauszug mit getrennten Zeilen (wie nach der Texterkennung): Betrag aus der Folgezeile, Probe über Anfangs- und Endstand', h); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------

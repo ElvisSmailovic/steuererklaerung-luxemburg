@@ -104,7 +104,11 @@
   function mergeInsuranceTemplates(s) {
     const fromPrev = (i) => !!(i.prevYear || (i.docId && (s.docs.find((d) => d.id === i.docId) || {}).prev)); const amt = (i) => +E.num(i.data && (i.type === 'insurance' ? i.data.prime : i.data.montant)) || 0; const near = (a, b) => a > 0 && Math.abs(a - b) < 1.5;
     const news = s.items.filter((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !fromPrev(i) && !i.disabled && i.docId && !(i.data && i.data.src === 'avis'));
-    news.forEach((n) => { const k = insKey(n.data && n.data.compagnie); if (!k) return; const t = s.items.find((x) => x !== n && fromPrev(x) && !x.edited && (x.type === 'insurance' || x.type === 'prevoyance') && insKey(x.data && x.data.compagnie) === k && near(amt(n), amt(x)) && (x.type === n.type || (n.type === 'prevoyance' && x.type === 'insurance')) && (x.type !== 'prevoyance' || x.person === n.person)); if (t) s.items = s.items.filter((i) => i !== t); });
+    news.forEach((n) => { const k = insKey(n.data && n.data.compagnie); if (!k) return; const cand = (x) => x !== n && fromPrev(x) && !x.edited && (x.type === 'insurance' || x.type === 'prevoyance') && insKey(x.data && x.data.compagnie) === k && (x.type === n.type || (n.type === 'prevoyance' && x.type === 'insurance')) && (x.type !== 'prevoyance' || x.person === n.person);
+      let t = s.items.find((x) => cand(x) && near(amt(n), amt(x)));
+      // Prämie geändert (z. B. Krankenversicherung): genau ein Vorjahres-Eintrag und genau ein neuer Eintrag dieses Versicherers und dieser Art gehören zusammen
+      if (!t) { const ts = s.items.filter((x) => cand(x) && x.type === n.type), ns = news.filter((x) => x.type === n.type && insKey(x.data && x.data.compagnie) === k); if (ts.length === 1 && ns.length === 1) t = ts[0]; }
+      if (t) s.items = s.items.filter((i) => i !== t); });
   }
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
@@ -624,11 +628,14 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function readEpargne(text) {
     const t = String(text || ''); if (!/[ée]pargne[- ]?(logement|immobili[èe]re)|bauspar/i.test(t) || !/d[ée]penses avec avant|avantage fiscal|steuerbeg[üu]nstigt/i.test(t)) return null;
     const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean); const G = new RegExp(AMT2.source, 'g');
-    const amt = (re) => { for (let i = 0; i < lines.length; i++) { const k = lines[i].search(re); if (k < 0) continue; const m = lines[i].slice(k).match(AMT2); if (m) return num2(m[0]); } return null; };
+    // Betrag hinter der Bezeichnung – oder am Anfang der nächsten Zeile (die Texterkennung trennt Bezeichnung und Betrag oft)
+    const amt = (re) => { for (let i = 0; i < lines.length; i++) { const k = lines[i].search(re); if (k < 0) continue; const m = lines[i].slice(k).match(AMT2); if (m) return num2(m[0]); const nx = (lines[i + 1] || '').match(new RegExp('^' + AMT2.source)); if (nx) return num2(nx[0]); } return null; };
     const m = amt(/d[ée]penses avec avant|avantage fiscal|steuerbeg[üu]nstigte? (aufwendungen|beitr[äa]ge)/i); if (!(m > 0)) return null;
     const last = (l) => { const a = l.match(G); return a ? num2(a[a.length - 1]) : 0; }; const paid = lines.filter((l) => /versement|einzahlung/i.test(l)).reduce((x, l) => x + last(l), 0); const intr = amt(/int[ée]r[êe]ts cr[ée]diteurs|habenzinsen|guthabenzinsen/i) || 0;
     const row = (re) => { const l = lines.find((x) => re.test(x)); return l ? last(l) : null; }; const open0 = row(/report du solde|saldovortrag|[üu]bertrag/i), close1 = row(/situation du compte|kontostand|neuer saldo/i); const fees = lines.filter((l) => /r[ée]mun[ée]ration annuelle|forfait pour|kontof[üu]hrung|jahresentgelt/i.test(l)).reduce((x, l) => x + last(l), 0);
-    const verified = Math.abs(paid + intr - m) < 0.011 || (open0 != null && close1 != null && close1 > open0 && Math.abs(close1 - open0 + fees - m) < 0.011);      // Einzahlungen + Zinsen, oder Endstand − Anfangsstand + Entgelte
+    // dritte Probe, unabhängig von der Zeilenreihenfolge: die beiden größten Beträge des Kontoauszugs sind Anfangs- und Endstand; Endstand − Anfangsstand (+ ein belastetes Entgelt, das im Auszug steht) = begünstigter Betrag
+    let viaBal = false; { const mi = lines.findIndex((l) => /compte d.\s?[ée]pargne|extrait de compte|kontoauszug|===/i.test(l)); const A = (mi >= 0 ? lines.slice(mi + 1) : []).reduce((x, l) => x.concat((l.match(G) || []).map(num2)), []).sort((x, y) => y - x); if (A.length >= 3 && A[1] > 0) { const fee = Math.round((m - (A[0] - A[1])) * 100) / 100; viaBal = Math.abs(fee) < 0.011 || (fee > 0 && fee < m && A.some((v) => Math.abs(v - fee) < 0.011)); } }
+    const verified = viaBal || Math.abs(paid + intr - m) < 0.011 || (open0 != null && close1 != null && close1 > open0 && Math.abs(close1 - open0 + fees - m) < 0.011);      // Einzahlungen + Zinsen, oder Endstand − Anfangsstand + Entgelte
     const dm = t.match(/d[ée]but du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || t.match(/vertragsbeginn\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i); const debut = dm ? isoDate(dm[1]) : '';
     const no = ((t.match(/du contrat\s*:?\s*((?:\d ?){6,14})/i) || t.match(/vertrags?(?:nummer|-?nr\.?)\s*:?\s*((?:\d ?){6,14})/i) || [])[1] || '').trim(); const caisse = findName(t, ['BHW', 'Wüstenrot', 'Schwäbisch Hall'].concat(BANKS)) || 'Bausparkasse';
     // Inhaber: bekannter Vorname aus dem Haushalt im Adressfeld (Texterkennung mischt dort oft Zeilen); sonst die Zeile nach „Madame/Monsieur“
@@ -716,13 +723,14 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return { docType: 'Steuerbescheinigung Konsumkredit' + (cr ? ' · ' + cr.trim() : ''), issuer: cr.trim(), year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: Zinsen ${year} ${eur2(int)}${but ? ' (Zweck: ' + but + ')' : ''}${ok ? ' – Kapital ' + eur2(cap) + ' + Zinsen = fälliger Betrag ' + eur2(tot) : ''}. Abziehbar als Schuldzinsen (Vordruck 100 Seite 14), zusammen mit Versicherungsprämien bis zum Höchstbetrag.`, household: {}, items: [{ type: 'consumerLoan', person: whoOnPage(t), data, confidence: ok ? 0.97 : 0.6 }], warnings: ok ? [] : ['Kapital + Zinsen ergeben nicht den fälligen Betrag – bitte mit dem Beleg vergleichen.'], _verified: ok };
   }
   // Vertragsnummer vereinheitlicht (00/123456, ohne Anhängsel) – damit derselbe Vertrag aus Steuerbescheinigung und Prämienrechnung nicht doppelt zählt
+  const firstName = (text, list) => { let best = '', at = Infinity; list.forEach((n) => { const m = new RegExp('(^|[^A-Za-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^A-Za-z0-9]|$)', 'i').exec(text); if (m && m.index < at) { at = m.index; best = n; } }); return best; };
   const contractKey = (x) => (String(x || '').match(/\d{2}\/\d{5,}/) || [''])[0];
   const itemContract = (i) => (i && i.data && (i.data.no || contractKey([i.data.compagnie, i.data.risque].join(' ')))) || '';
   const insKey = (name) => { const t = nrm(name); if (!t) return ''; const al = [['lalux', /lalux|luxembourgeoise/], ['foyer', /foyer/], ['baloise', /baloise/], ['axa', /\baxa\b/], ['cardif', /cardif/], ['dkv', /\bdkv\b/], ['cmcm', /\bcmcm\b/], ['allianz', /allianz/], ['swisslife', /swiss ?life/], ['generali', /generali/], ['zurich', /zurich/]].find((a) => a[1].test(t)); return al ? al[0] : t.split(' ')[0]; };
   // ---------- Prämienrechnung / Zahlungsaufforderung des Versicherers („Avis d'échéance“) – kein Steuerbeleg: Betrag und Vertrag stehen drauf, die Vertragsart nicht ----------
   function readPremiumNotice(text) {
     const t = String(text || ''); if (!/(avis d.[ée]ch[ée]ance|d[ée]compte de la prime|pr[äa]mienrechnung|beitragsrechnung)/i.test(t)) return null; const flat = t.replace(/\s+/g, ' ');
-    const no = contractKey((flat.match(/contrat\s*(?:n[°ºo]\.?)?\s*:?\s*(\d{2}\/\d{5,})/i) || [])[1]); const comp = findName(flat, INSURERS) || ''; const person = whoOnPage(flat);
+    const no = contractKey((flat.match(/contrat\s*(?:n[°ºo]\.?)?\s*:?\s*(\d{2}\/\d{5,})/i) || [])[1]); const comp = firstName(flat, INSURERS) || ''; const person = whoOnPage(flat);
     // Betrag hinter „Total à payer“; bei Tausendern trennt die Texterkennung die führende Ziffer manchmal ab („payer 1 … 700,00 EUR“)
     const m = flat.match(/payer\s*(?:(\d{1,3})\s+)?[^\d]{0,15}?(\d{1,3}(?:[ .]\d{3})+,\d{2}|\d+,\d{2})\s*(?:EUR|€)/i) || flat.match(/(?:zu zahlen|zahlbetrag|gesamtbetrag)\s*:?\s*()(\d{1,3}(?:[ .]\d{3})+,\d{2}|\d+,\d{2})\s*(?:EUR|€)/i);
     let amt = m ? num2(m[2]) : null; if (m && m[1] && /^\d{3},\d{2}$/.test(m[2])) amt = +m[1] * 1000 + amt; const ef = (flat.match(/prend effet le\s*(\d{2})\D{1,3}(\d{2})\D{1,3}(\d{4})/i) || []).slice(1, 4); const d1 = ef.length === 3 ? `${ef[2]}-${ef[1]}-${ef[0]}` : '';
@@ -738,13 +746,19 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // ---------- Bescheinigung des Versicherers für die Steuer: Altersvorsorge (Art. 111bis) oder Prämienliste (Art. 109–111) mit Summenzeile ----------
   function readInsurance(text) {
     const t = String(text || ''); if (!/(certificat|attestation|bescheinigung)/i.test(t) || !/(assurance|versicherung|pr[ée]voyance)/i.test(t)) return null;
-    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean); const flat = lines.join(' '); const comp = findName(flat, INSURERS) || ''; const person = whoOnPage(flat);
+    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean); const flat = lines.join(' '); const comp = firstName(flat, INSURERS) || ''; const person = whoOnPage(flat);
     const ym = flat.match(/(?:exercice|ann[ée]e|jahr|certificat d.assurance)\s*(20\d\d)/i); const year = ym ? +ym[1] : 2025; const iso = (x) => { const m = String(x || '').match(/(\d{2})[./](\d{2})[./](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
     if (/pr[ée]voyance-vieillesse|111\s?bis|altersvorsorgevertrag/i.test(flat)) {      // ein Vertrag je Seite, Betrag steht hinter seiner Bezeichnung
       const m = flat.match(new RegExp('(?:prime [ée]mise de l.exercice|primes? (?:pay[ée]es?|vers[ée]es?)(?: en \\d{4})?|eingezahlte pr[äa]mien?|jahrespr[äa]mie)\\s*:?\\s*(' + AMT2.source + ')', 'i')); if (!m) return null; const montant = num2(m[1]);
       const no = (flat.match(/num[ée]ro de contrat\s*:?\s*([\w/.-]{4,20})/i) || [])[1] || ''; const data = { compagnie: (comp || 'Versicherer') + (no ? ' · Vertrag ' + no : ''), montant }; if (contractKey(no)) data.no = contractKey(no); const d1 = iso((flat.match(/effet du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]), d2 = iso((flat.match(/expiration du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]); if (d1) data.debut = d1; if (d2) data.fin = d2;
       const ok = !OCRMODE; return { docType: 'Bescheinigung Altersvorsorge (Art. 111bis)' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und geprüft' : 'Gelesen'}: Altersvorsorge${no ? ' Vertrag ' + no : ''}, Prämie ${year} ${eur2(montant)}. Abziehbar bis 3.200 € je Person (Vordruck 100 Seite 15).`, household: {}, items: [{ type: 'prevoyance', person: person === 'AB' ? 'A' : person, data, confidence: ok ? 0.95 : 0.6 }], warnings: [], _verified: ok };
     }
+    { // Spaltenform: eine Kopfzeile nennt die Versicherungsarten, eine spätere Zeile besteht nur aus genauso vielen Beträgen
+      const KIND = /[A-Za-zÀ-ÿ]*versicherung\b|assurance[- ][a-zà-ÿ-]+/gi; const hx = lines.findIndex((l) => !AMT2.test(l) && (l.match(KIND) || []).length >= 1 && /kranken|tagegeld|unfall|haftpflicht|leben|maladie|accident|responsabilit|d[ée]c[èe]s|invalidit/i.test(l));
+      if (hx >= 0) { const kinds = lines[hx].match(KIND).filter((k) => !/^versicherung$/i.test(k)); const ax = lines.findIndex((l, i) => i > hx && new RegExp('^(?:' + AMT2.source + '\\s*(?:EUR|€)?\\s*){' + kinds.length + '}$').test(l));
+        if (kinds.length && ax > hx) { const vals = lines[ax].match(new RegExp(AMT2.source, 'g')).map(num2); const upto = flat.search(/versicherte person|personnes? assur[ée]es?/i); const holder = whoOnPage(upto > 0 ? flat.slice(0, upto) : flat); const ok = !OCRMODE;
+          const its = kinds.map((k, i) => ({ k, v: vals[i] })).filter((r) => r.v > 0).map((r) => ({ type: 'insurance', person: holder, shareA: holder === 'AB' ? 50 : undefined, data: { compagnie: comp || 'Versicherer', risque: r.k, prime: r.v }, confidence: ok ? 0.95 : 0.6 }));
+          if (its.length) return { docType: 'Steuerbescheinigung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und geprüft' : 'Gelesen'}: ${its.map((x) => x.data.risque + ' ' + eur2(x.data.prime)).join(', ')} (${year}). Abziehbar als Versicherungsprämien (Vordruck 100 Seite 14) bis zum Höchstbetrag.`, household: {}, items: its, warnings: [], _verified: ok }; } } }
     const ti = lines.findIndex((l) => /^(total|summe|gesamt)\b/i.test(l) && AMT2.test(l)); if (ti < 1) return null; let hi = -1; for (let i = ti - 1; i >= 0; i--) if (/prime|pr[äa]mie/i.test(lines[i]) && !AMT2.test(lines[i])) { hi = i; break; } if (hi < 0) return null;
     const total = num2(lines[ti].match(AMT2)[0]); const rows = []; const isDate = (l) => /\d{2}[./]\d{2}[./]\d{4}/.test(l); let used = hi;
     for (let i = hi + 1; i < ti; i++) { const l = lines[i]; const m = l.match(new RegExp('^(.*?)\\s*(' + AMT2.source + ')\\s*(?:EUR|€)?$')); if (!m) continue; const no = (m[1].match(/\b\d{2}\/\d{5,}\b|\b\d{6,}\b/) || [''])[0]; let name = m[1].replace(no, '').replace(/\d{2}[./]\d{2}[./]\d{4}/g, '').replace(/\s[-–]\s/g, ' ').trim();
@@ -960,15 +974,16 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const bmp = await createImageBitmap(blob); const m = Math.max(bmp.width, bmp.height); const sc = m > 3200 ? 3200 / m : m < 1800 ? Math.min(2, 1800 / m) : 1;
       const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, c.width, c.height);
       const im = g.getImageData(0, 0, c.width, c.height); const p = im.data; const hist = new Uint32Array(256); const n = p.length / 4;
-      for (let i = 0; i < p.length; i += 4) { const l = (p[i] * 77 + p[i + 1] * 150 + p[i + 2] * 29) >> 8; p[i] = l; hist[l]++; }
+      const sat = new Uint8Array(n);      // kräftig farbige Pixel (Farbbalken) – graue Raster und Schattierungen zählen nicht dazu
+      for (let i = 0, j = 0; i < p.length; i += 4, j++) { const r = p[i], gg = p[i + 1], bb = p[i + 2]; const mx = r > gg ? (r > bb ? r : bb) : (gg > bb ? gg : bb), mn = r < gg ? (r < bb ? r : bb) : (gg < bb ? gg : bb); if (mx - mn > 80) sat[j] = 1; const l = (r * 77 + gg * 150 + bb * 29) >> 8; p[i] = l; hist[l]++; }
       let acc = 0, fg = 0, bg = 255; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.02) { fg = v; break; } } acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= n * 0.30) { bg = v; break; } }
       const lo = fg + (bg - fg) * 0.30, hi = bg - (bg - fg) * 0.18, k = 255 / Math.max(1, hi - lo);
       const Wd = c.width, Ht = c.height; const gray = new Uint8Array(n);
       for (let i = 0, j = 0; i < p.length; i += 4, j++) gray[j] = Math.max(0, Math.min(255, (p[i] - lo) * k));
       // Helle Schrift auf dunklem oder farbigem Balken (Summenzeilen in Rechnungen): gefüllte Rechtecke umkehren – sonst hält die Linienentfernung den Balken für eine Linie und die Schrift darin geht verloren.
-      // Als Balken zählt nur eine zusammenhängende, fast lückenlos dunkle Fläche (mindestens 12 Blöcke breit, 2 hoch); fette Überschriften haben Lücken zwischen den Buchstaben und bleiben unberührt.
+      // Als Balken zählt nur eine zusammenhängende, fast lückenlos farbige oder schwarze Fläche (mindestens 12 Blöcke breit, 2 hoch); fette Überschriften haben Lücken zwischen den Buchstaben und bleiben unberührt.
       { const B = Math.max(8, Math.round(Math.min(Wd, Ht) / 200)), bw = Math.ceil(Wd / B), bh = Math.ceil(Ht / B); const cnt = new Uint16Array(bw * bh);
-        for (let y = 0; y < Ht; y++) { const o = y * Wd, by = ((y / B) | 0) * bw; for (let x = 0; x < Wd; x++) if (gray[o + x] < 190) cnt[by + ((x / B) | 0)]++; }
+        for (let y = 0; y < Ht; y++) { const o = y * Wd, by = ((y / B) | 0) * bw; for (let x = 0; x < Wd; x++) if (sat[o + x] || gray[o + x] < 60) cnt[by + ((x / B) | 0)]++; }
         const dark = new Uint8Array(bw * bh); for (let i = 0; i < cnt.length; i++) if (cnt[i] >= B * B * 0.5) dark[i] = 1; const seen = new Uint8Array(bw * bh); const stack = [];
         for (let i0 = 0; i0 < dark.length; i0++) { if (!dark[i0] || seen[i0]) continue; let x0 = bw, x1 = -1, y0 = bh, y1 = -1, num = 0, sum = 0; stack.push(i0); seen[i0] = 1;
           while (stack.length) { const i = stack.pop(); const bx = i % bw, by = (i / bw) | 0; num++; sum += cnt[i]; if (bx < x0) x0 = bx; if (bx > x1) x1 = bx; if (by < y0) y0 = by; if (by > y1) y1 = by;
