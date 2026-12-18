@@ -119,7 +119,9 @@
     else if (f.fmt === 'num') { v = parseNum(el.value); if (!final && v === '' && el.value.trim() && el.value.trim() !== '-') return; }
     else if (f.fmt && f.fmt.startsWith('date')) v = final ? normDate(el.value, f.fmt.slice(5)) : el.value;
     else v = el.value;
-    const old = this.store.v[f.n];
+    const old = this.store.v[f.n]; FormInstance.editing = final ? null : f.n;
+    // Ein von Hand geleertes Feld gilt wieder als automatisch: Der Wert aus dem Assistenten kommt zurück (sonst bliebe das Feld für immer leer)
+    if (final && this.store.manual[f.n] && f.t !== 'check' && f.t !== 'radio' && String(v === undefined || v === null ? '' : v).trim() === '') { delete this.store.manual[f.n]; delete this.store.v[f.n]; this.recalc(); this.refresh(); if (this.opts.onChange) this.opts.onChange(f.n, ''); if (window.FormSync) window.FormSync(); return; }
     if (old === v || (old === undefined && (v === '' || v === false))) { if (final) this.refresh(el); return; }
     this.store.v[f.n] = v; this.store.manual[f.n] = true;
     this.recalc(); this.refresh(final ? null : el);
@@ -143,7 +145,7 @@
     const st = this.store; const seen = new Set();
     for (const [k, raw] of Object.entries(cases || {})) {
       const f = this.byName.get(k); if (!f || (f.ro && f.calc)) continue; seen.add(k);
-      if (st.manual[k] && !force) continue;
+      if (st.manual[k] && !force) { const cur = st.v[k]; if (f.t !== 'check' && f.t !== 'radio' && FormInstance.editing !== k && String(cur === undefined || cur === null ? '' : cur).trim() === '') delete st.manual[k]; else continue; }
       let v = raw; if (f.fmt === 'num') v = parseNum(raw); else if (f.fmt && f.fmt.startsWith('date')) v = normDate(raw, f.fmt.slice(5)); else if (f.t === 'check') v = !!raw; else if (f.t === 'choice') { const o = (f.opt || []).find((x) => x.trim().toLowerCase() === String(raw).trim().toLowerCase()); v = o || String(raw); } else v = String(raw);
       if (f.comb && f.fmt === 'num') v = String(raw).replace(/\D/g, '');
       st.v[k] = v; st.auto[k] = true; if (force) delete st.manual[k];
