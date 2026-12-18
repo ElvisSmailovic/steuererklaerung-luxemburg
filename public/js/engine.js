@@ -238,7 +238,7 @@
         let assigned = 0;
         arr.forEach((it) => {
           const d = it.data || {}; const base = ['1033', '1038', '1043'][lineNo];
-          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - num(d.subvention)) * s * factor); assigned += v; per[p].L -= v; add('N.' + col(cp, '1021', '1022'), -v); /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
+          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - num(d.subvention)) * s * factor); assigned += v; const tp = collective ? persons[0] : p; per[tp].L -= v; add('N.' + col(colOf(tp), '1021', '1022'), -v); /* bei Zusammenveranlagung steht der ganze Abzug in der ersten Spalte – für die Steuer zählt nur die Summe */ /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
           if (base) { set('A.' + base, d.banque || ''); set('A.' + String(+base + 1).padStart(4, '0'), d.relation || 'Erwerb/Bau Eigenheim'); set('N.' + String(+base + 2).padStart(4, '0'), num(d.dette)); }
           lineNo++;
         });

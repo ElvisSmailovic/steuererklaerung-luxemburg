@@ -57,6 +57,15 @@
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
   const READER = 6;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
+  // Hausnummer des Haushalts fehlt: aus der Straßenzeile oder aus den gelesenen Belegen ablesen (Zahl direkt vor dem Straßennamen, häufigster Treffer)
+  function learnHouseNo(s) {
+    const ad = (s.hh && s.hh.adresse) || {}; if (String(ad.numero || '').trim()) return; const hl = (s.items || []).find((i) => i && i.type === 'homeLoan' && i.data && i.data.rue);
+    const full = String(ad.rue || (hl && hl.data.rue) || ''); const lead = full.match(/^\s*(\d{1,4}\s?[a-zA-Z]?)\s*[, ]\s*(\D.*)$/); if (lead) { s.hh.adresse = Object.assign({}, ad, { numero: lead[1].replace(/\s/g, ''), rue: ad.rue ? lead[2].trim() : ad.rue }); return; }
+    const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const street = plain(full).trim(); if (street.length < 4) return;
+    const re = new RegExp('(?:^|[^\\d.,/-])(\\d{1,4}\\s?[a-zA-Z]?)\\s*,?\\s*' + street.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i'); const hits = {};
+    (s.docs || []).forEach((d) => { const m = plain(d && d.text).match(re); if (m) { const n = m[1].replace(/\s/g, ''); hits[n] = (hits[n] || 0) + 1; } });
+    const best = Object.entries(hits).sort((a, b) => b[1] - a[1])[0]; if (best) s.hh.adresse = Object.assign({}, ad, { numero: best[0] });
+  }
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
     const docOf = (id) => s.docs.find((d) => d.id === id) || {}; const isSP = (i) => i.type === 'salary' || i.type === 'pension'; const brut = (i) => +E.num(i.data && i.data.brut) || 0;
@@ -76,6 +85,9 @@
       if (i.prevYear && !Array.isArray(i.stale)) i.stale = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'].filter((k) => d[k] !== undefined && d[k] !== '' && d[k] !== null); });
     // 2c) Mietobjekt, bei dem nur noch die Grundsteuer aus dem Vorjahr stammt und dessen Belege geprüft sind → erledigt
     s.items.forEach((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.patches || !Object.keys(i.patches).length) return; if (i.stale.some((k) => k !== 'impotFoncier')) return; const ds = Object.keys(i.patches).map((id) => s.docs.find((d) => d.id === id)).filter(Boolean); if (!ds.length || !ds.every((d) => d.verified)) return; if (i.prevYear) i.prevYear = undefined; if (i.status === 'review') i.status = 'ok'; });
+    // 2d) In einer älteren Version mit „Geprüft“ bestätigte Vorjahreswerte blieben als „Vorlage“ markiert (kein Knopf mehr, Schritt dauerhaft gelb) → gelten als bestätigt
+    s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && !(i.type === 'rental' && Array.isArray(i.stale) && i.stale.some((k) => k !== 'impotFoncier'))) i.prevYear = undefined; });
+    learnHouseNo(s);
     // 3) Derselbe Beleg steht zweimal in der Liste (alt und ohne Ergebnis, neu und geprüft) → den alten Listeneintrag entfernen
     s.docs = s.docs.filter((d) => d.prev || d.verified || d.status === 'liest …' || s.items.some((i) => i.docId === d.id) || !s.docs.some((o) => o !== d && o.verified && o.name === d.name && (d.size === undefined || o.size === d.size)));
   }
@@ -234,9 +246,9 @@
   function itemCard(it) {
     const T = TYPES[it.type] || TYPES.note; const open = UI.open[it.id] ?? (it.status === 'review' || !it.docId);
     const extra = it.type === 'rental' ? rentalInfo(it) : it.type === 'homeLoan' ? homeInfo(it) : '';
-    return `<div class="item ${it.status === 'review' ? 'review' : ''} ${it.disabled ? 'off' : ''}" id="it_${it.id}"><div class="item-h" data-toggle="${it.id}"><span class="badge">${T.icon}</span><div class="item-t"><b>${esc(T.label)}</b><small>${esc(nameOf(it.person))} · ${esc(itemHeadline(it) || '—')}</small></div>${it.prevYear ? `<span class="pill">Vorlage ${esc(it.prevYear)}</span>` : ''}${it.status === 'review' ? '<span class="pill warn">prüfen</span>' : it.docId ? '<span class="pill">aus Dokument</span>' : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
+    return `<div class="item ${it.status === 'review' ? 'review' : ''} ${it.disabled ? 'off' : ''}" id="it_${it.id}"><div class="item-h" data-toggle="${it.id}"><span class="badge">${T.icon}</span><div class="item-t"><b>${esc(T.label)}</b><small>${esc(nameOf(it.person))} · ${esc(itemHeadline(it) || '—')}</small></div>${it.prevYear ? `<span class="pill">Vorlage ${esc(it.prevYear)}</span>` : ''}${it.status === 'review' || it.prevYear ? `<button class="btn sm primary okbtn" data-ok="${it.id}" title="Angaben stimmen – als geprüft markieren">Geprüft ✓</button>` : it.docId ? '<span class="pill">aus Dokument</span>' : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
       ${open ? `<div class="item-b"><div class="grid">${personSel(it)}${T.fields.map(([k, l, ty, op]) => fieldFor(it, k, l, ty, op)).join('')}</div>${it.prevYear && (it.type === 'salary' || it.type === 'pension') ? `<p class="warnline">Platzhalter aus ${esc(it.prevYear)} (Arbeitsort, Fahrtkosten). Lohnbescheinigung 2025 hochladen – sie ersetzt diesen Eintrag automatisch.</p>` : it.prevYear ? `<p class="warnline">Werte aus der Erklärung ${esc(it.prevYear)} übernommen – Beträge auf 2025 aktualisieren (neue Bescheinigung hochladen oder hier ändern). Vertrag beendet? „Nicht berücksichtigen“.</p>` : ''}${it.evidence ? `<p class="evi">Fundstelle: ${esc(it.evidence)}</p>` : ''}${extra}
-        <div class="item-a">${it.status === 'review' ? `<button class="btn sm primary" data-ok="${it.id}">Geprüft</button>` : ''}<button class="btn sm" data-dup="${it.id}">Duplizieren</button><button class="btn sm" data-dis="${it.id}">${it.disabled ? 'Aktivieren' : 'Nicht berücksichtigen'}</button><button class="btn sm ghost" data-del="${it.id}">Löschen</button></div></div>` : ''}</div>`;
+        <div class="item-a">${it.status === 'review' || it.prevYear ? `<button class="btn sm primary" data-ok="${it.id}">Geprüft</button>` : ''}<button class="btn sm" data-dup="${it.id}">Duplizieren</button><button class="btn sm" data-dis="${it.id}">${it.disabled ? 'Aktivieren' : 'Nicht berücksichtigen'}</button><button class="btn sm ghost" data-del="${it.id}">Löschen</button></div></div>` : ''}</div>`;
   }
   function fieldFor(it, k, l, ty, op) {
     const v = it.data?.[k];
@@ -628,6 +640,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     // Haushaltsdaten nur ergänzen, nie überschreiben
     const hh = res.household || {};
     mergeHousehold(hh, doc);
+    try { learnHouseNo(S); } catch (e) { /* Hausnummer bleibt offen */ }
     (Array.isArray(res.items) ? res.items : []).forEach((x) => {
       if (!x || !TYPES[x.type]) return; const data = {}; const allowed = new Set(TYPES[x.type].fields.map((f) => f[0]));
       Object.entries(x.data || {}).forEach(([k, v]) => { if (allowed.has(k) && v !== null && v !== '') { const ty = TYPES[x.type].fields.find((f) => f[0] === k)[2]; data[k] = ty === 'n' ? cleanNum(v) : ty === 'b' ? !!v : v; } });
@@ -1290,7 +1303,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
       else if (sp && !(E.num(i.data?.brut) > 0)) { if (!stale.some((d) => d.id === i.docId)) li.push(`${T} für <b>${who}</b>: Der Bruttobetrag fehlt – so wird nichts ins Formular eingetragen. Bescheinigung hochladen oder Brutto unten eintragen.`); }
-      else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann unten auf „Geprüft“ klicken.`);
+      else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. Eigene Wohnung → beim Eintrag auf „Geprüft ✓“ klicken. Mietobjekt → Eintrag löschen und die Zinsen beim Mietobjekt eintragen. Auto, Photovoltaik oder anderer Konsum → Eintrag löschen und im Schritt „Versicherungen & Konsumkredite“ eintragen.`);
+      else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
     if (li.length) return `<div class="need warnbox openbox"><b>Noch offen in diesem Schritt</b><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></div>`;
     if (its.length && stepState(st) === 'done') return `<div class="need okbox"><b>✓ Schritt erledigt</b><p>${its.some((i) => i.docId) ? 'Die Belege sind gelesen und rechts im Formular eingetragen.' : 'Die Angaben sind rechts im Formular eingetragen.'} Hier ist nichts mehr zu tun – weiter zum nächsten Schritt.</p></div>`;
