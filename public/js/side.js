@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 8;
+  const READER = 9;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -442,7 +442,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
   const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
-  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
+  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src'], prevoyance: ['no', 'src'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
   const adrKey = (d) => nrm([d && d.adresse, d && d.cp].filter(Boolean).join(' '));
   function findRental(match) {
     const rs = S.items.filter((i) => i.type === 'rental' && !i.disabled); match = match || {};
@@ -539,7 +539,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (c) return certToResult(c, r.text || '');
       { const dl = readDividendList(r.text || ''); if (dl) return dl; }
       const pw = readPagewise(String(r.text || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())); if (pw) return pw;
-      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx) || readCreditAttest(tx) || readInsurance(tx);
+      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx);
     } catch (e) { return null; }
   }
   // ---------- Zinsbescheinigung der Bank („Certificat … pour l'Administration des contributions directes“) ----------
@@ -677,7 +677,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return { docType: 'Dividendenliste ' + year, issuer: '', year, summary: `${verified ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} Wertpapiere, brutto ${eur2(sum(rows, 'g'))}, Steuern ${eur2(sum(rows, 't'))}${verified ? ' (jede Zeile und die Summenzeile gehen auf)' : ''}. Aufgeteilt nach Sitzstaat laut ISIN in ${items.length} Einträge.`, household: {}, items, warnings, _verified: verified };
   }
   // Wer steht auf dem Beleg? Beide Namen → gemeinsamer Eintrag
-  function whoOnPage(text) { const hay = ' ' + nrm(text) + ' '; const has = (P) => !!(P && P.nom && hay.includes(' ' + nrm(P.nom) + ' ') && (!P.prenom || hay.includes(' ' + nrm(P.prenom).split(' ')[0] + ' '))); const a = has(S.hh.A), b = (S.hh.regime === 'married' || S.hh.regime === 'partners') && has(S.hh.B); return a && b ? 'AB' : b ? 'B' : 'A'; }
+  function whoOnPage(text) {
+    const hay = ' ' + nrm(text) + ' '; const tok = (v) => { const t = nrm(v).split(' ')[0]; return t.length >= 3 && hay.includes(' ' + t + ' '); }; const A = S.hh.A || {}, B = S.hh.B || {}; const two = S.hh.regime === 'married' || S.hh.regime === 'partners';
+    const aP = tok(A.prenom), bP = two && tok(B.prenom), aN = tok(A.nom), bN = two && tok(B.nom);
+    if (aP || bP) return aP && bP ? 'AB' : bP ? 'B' : 'A'; if (bN && !aN) return 'B'; return 'A';
+  }
   let OCRMODE = false;      // Text stammt aus der Texterkennung: Beträge ohne Rechenprobe gelten dann nicht als geprüft
   // ---------- Steuerbescheinigung eines Konsumkredits (Auto, Möbel …): „fällig im Jahr X, davon Y Kapital und Z Zinsen“ – Rechenprobe Kapital + Zinsen = fälliger Betrag ----------
   function readCreditAttest(text) {
@@ -686,8 +690,31 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const m = t.match(new RegExp(A + '\\s*,?\\s*dont\\s*' + A + '\\s*en\\s*capital\\s*et\\s*' + A + '\\s*en\\s*int.r.ts', 'i')) || t.match(new RegExp(A + '\\s*,?\\s*davon\\s*' + A + '\\s*(?:Kapital|Tilgung)\\s*und\\s*' + A + '\\s*Zinsen', 'i')); if (!m) return null;
     const tot = num2(m[1]), cap = num2(m[2]), int = num2(m[3]); const ok = Math.abs(cap + int - tot) < 0.02; const ym = t.match(/(?:[ée]chu en|f[äa]llig (?:in|im Jahr))\s*(20\d\d)/i); const year = ym ? +ym[1] : 2025;
     const cr = (t.match(/pr[ée]sente,?\s*(.{3,60}?)\s*,?\s*ayant son si[èe]ge/i) || [])[1] || findName(t, BANKS) || ''; const but = ((t.match(/but du pr[êe]t\s*:?\s*(.{2,60}?)\s*(?:montant|date)\b/i) || t.match(/(?:verwendungszweck|zweck des (?:kredits|darlehens))\s*:?\s*(.{2,60}?)\s*(?:betrag|nettobetrag|datum)\b/i) || [])[1] || '').trim();
-    const data = { creancier: cr.trim(), interets: int }; if (but) data.relation = but;
+    // Briefkopf nennt oft die Marke (z. B. die Autobank), der Text den rechtlichen Kreditgeber: beide zeigen
+    const head = String(text || '').split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter((l) => l && !/^--- Seite/.test(l)).slice(0, 3); let brand = ''; for (let n = 2; n >= 1 && !brand; n--) { const h = head.slice(0, n).join(' '); if (h.length <= 60 && /(financial|bank|banque|cr[ée]dit|leasing|finance)/i.test(h) && /^[A-Za-zÀ-ÿ0-9 .&'-]+$/.test(h)) brand = h; }
+    const crName = brand && cr.trim() && nrm(brand) !== nrm(cr) ? `${brand} (${cr.trim()})` : (cr.trim() || brand);
+    const data = { creancier: crName, interets: int }; if (but) data.relation = but;
     return { docType: 'Steuerbescheinigung Konsumkredit' + (cr ? ' · ' + cr.trim() : ''), issuer: cr.trim(), year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: Zinsen ${year} ${eur2(int)}${but ? ' (Zweck: ' + but + ')' : ''}${ok ? ' – Kapital ' + eur2(cap) + ' + Zinsen = fälliger Betrag ' + eur2(tot) : ''}. Abziehbar als Schuldzinsen (Vordruck 100 Seite 14), zusammen mit Versicherungsprämien bis zum Höchstbetrag.`, household: {}, items: [{ type: 'consumerLoan', person: whoOnPage(t), data, confidence: ok ? 0.97 : 0.6 }], warnings: ok ? [] : ['Kapital + Zinsen ergeben nicht den fälligen Betrag – bitte mit dem Beleg vergleichen.'], _verified: ok };
+  }
+  // Vertragsnummer vereinheitlicht (00/123456, ohne Anhängsel) – damit derselbe Vertrag aus Steuerbescheinigung und Prämienrechnung nicht doppelt zählt
+  const contractKey = (x) => (String(x || '').match(/\d{2}\/\d{5,}/) || [''])[0];
+  const itemContract = (i) => (i && i.data && (i.data.no || contractKey([i.data.compagnie, i.data.risque].join(' ')))) || '';
+  const insKey = (name) => { const t = nrm(name); if (!t) return ''; const al = [['lalux', /lalux|luxembourgeoise/], ['foyer', /foyer/], ['baloise', /baloise/], ['axa', /\baxa\b/], ['cardif', /cardif/], ['dkv', /\bdkv\b/], ['cmcm', /\bcmcm\b/], ['allianz', /allianz/], ['swisslife', /swiss ?life/], ['generali', /generali/], ['zurich', /zurich/]].find((a) => a[1].test(t)); return al ? al[0] : t.split(' ')[0]; };
+  // ---------- Prämienrechnung / Zahlungsaufforderung des Versicherers („Avis d'échéance“) – kein Steuerbeleg: Betrag und Vertrag stehen drauf, die Vertragsart nicht ----------
+  function readPremiumNotice(text) {
+    const t = String(text || ''); if (!/(avis d.[ée]ch[ée]ance|d[ée]compte de la prime|pr[äa]mienrechnung|beitragsrechnung)/i.test(t)) return null; const flat = t.replace(/\s+/g, ' ');
+    const no = contractKey((flat.match(/contrat\s*(?:n[°ºo]\.?)?\s*:?\s*(\d{2}\/\d{5,})/i) || [])[1]); const comp = findName(flat, INSURERS) || ''; const person = whoOnPage(flat);
+    // Betrag hinter „Total à payer“; bei Tausendern trennt die Texterkennung die führende Ziffer manchmal ab („payer 1 … 700,00 EUR“)
+    const m = flat.match(/payer\s*(?:(\d{1,3})\s+)?[^\d]{0,15}?(\d{1,3}(?:[ .]\d{3})+,\d{2}|\d+,\d{2})\s*(?:EUR|€)/i) || flat.match(/(?:zu zahlen|zahlbetrag|gesamtbetrag)\s*:?\s*()(\d{1,3}(?:[ .]\d{3})+,\d{2}|\d+,\d{2})\s*(?:EUR|€)/i);
+    let amt = m ? num2(m[2]) : null; if (m && m[1] && /^\d{3},\d{2}$/.test(m[2])) amt = +m[1] * 1000 + amt; const ef = (flat.match(/prend effet le\s*(\d{2})\D{1,3}(\d{2})\D{1,3}(\d{4})/i) || []).slice(1, 4); const d1 = ef.length === 3 ? `${ef[2]}-${ef[1]}-${ef[0]}` : '';
+    const life = /viag[èeé]re|lebenslang/i.test(flat); const ex = (flat.match(/expire le\s*(\d{2})\D{1,3}(\d{2})\D{1,3}(\d{4})/i) || []).slice(1, 4); const d2 = ex.length === 3 ? `${ex[2]}-${ex[1]}-${ex[0]}` : '';
+    const ey = flat.match(/[ée]ch[ée]ance(?: annuelle du)?\s*:?\s*\d{2}\D{1,3}\d{2}\D{1,3}(20\d\d)/i); const year = ey ? +ey[1] : 2025; if (!no && amt == null) return null;
+    // derselbe Vertrag steht schon mit Steuerbescheinigung da → nicht doppelt
+    const known = no && S.items.find((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !i.disabled && !(i.data && i.data.src === 'avis') && itemContract(i) === no);
+    if (known) return { docType: 'Prämienrechnung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `Vertrag ${no}${amt != null ? ' (' + eur2(amt) + ')' : ''} ist schon über die Steuerbescheinigung erfasst – nicht doppelt übernommen.`, household: {}, items: [], warnings: [], _verified: true };
+    const type = life ? 'prevoyance' : 'insurance'; const ok = !OCRMODE && amt != null; const label = (comp || 'Versicherer') + (no ? ' · Vertrag ' + no : '');
+    const data = type === 'prevoyance' ? { compagnie: label, src: 'avis' } : { compagnie: comp || 'Versicherer', risque: 'Lebensversicherung' + (no ? ' · Vertrag ' + no : ''), src: 'avis' }; if (amt != null) data[type === 'prevoyance' ? 'montant' : 'prime'] = amt; if (no) data.no = no; if (type === 'prevoyance' && d1) data.debut = d1; if (type === 'prevoyance' && d2) data.fin = d2;
+    return { docType: 'Prämienrechnung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen' : 'Gelesen (Texterkennung, Betrag bitte vergleichen)'}: Vertrag ${no || '—'}, Prämie ${year} ${amt != null ? eur2(amt) : 'nicht lesbar'}, angesetzt als ${type === 'prevoyance' ? 'Altersvorsorge (Art. 111bis), weil die Laufzeit lebenslang ist' : 'Versicherungsprämie'}.`, household: {}, items: [{ type, person: type === 'prevoyance' && person === 'AB' ? 'A' : person, shareA: person === 'AB' && type === 'insurance' ? 50 : undefined, data, confidence: ok ? 0.85 : 0.5 }], warnings: amt == null ? [`Vertrag ${no}: Der Betrag war nicht lesbar – bitte beim Eintrag eintragen.`] : [], _verified: ok };
   }
   // ---------- Bescheinigung des Versicherers für die Steuer: Altersvorsorge (Art. 111bis) oder Prämienliste (Art. 109–111) mit Summenzeile ----------
   function readInsurance(text) {
@@ -696,7 +723,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const ym = flat.match(/(?:exercice|ann[ée]e|jahr|certificat d.assurance)\s*(20\d\d)/i); const year = ym ? +ym[1] : 2025; const iso = (x) => { const m = String(x || '').match(/(\d{2})[./](\d{2})[./](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
     if (/pr[ée]voyance-vieillesse|111\s?bis|altersvorsorgevertrag/i.test(flat)) {      // ein Vertrag je Seite, Betrag steht hinter seiner Bezeichnung
       const m = flat.match(new RegExp('(?:prime [ée]mise de l.exercice|primes? (?:pay[ée]es?|vers[ée]es?)(?: en \\d{4})?|eingezahlte pr[äa]mien?|jahrespr[äa]mie)\\s*:?\\s*(' + AMT2.source + ')', 'i')); if (!m) return null; const montant = num2(m[1]);
-      const no = (flat.match(/num[ée]ro de contrat\s*:?\s*([\w/.-]{4,20})/i) || [])[1] || ''; const data = { compagnie: (comp || 'Versicherer') + (no ? ' · Vertrag ' + no : ''), montant }; const d1 = iso((flat.match(/effet du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]), d2 = iso((flat.match(/expiration du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]); if (d1) data.debut = d1; if (d2) data.fin = d2;
+      const no = (flat.match(/num[ée]ro de contrat\s*:?\s*([\w/.-]{4,20})/i) || [])[1] || ''; const data = { compagnie: (comp || 'Versicherer') + (no ? ' · Vertrag ' + no : ''), montant }; if (contractKey(no)) data.no = contractKey(no); const d1 = iso((flat.match(/effet du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]), d2 = iso((flat.match(/expiration du contrat\s*:?\s*(\d{2}[./]\d{2}[./]\d{4})/i) || [])[1]); if (d1) data.debut = d1; if (d2) data.fin = d2;
       const ok = !OCRMODE; return { docType: 'Bescheinigung Altersvorsorge (Art. 111bis)' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und geprüft' : 'Gelesen'}: Altersvorsorge${no ? ' Vertrag ' + no : ''}, Prämie ${year} ${eur2(montant)}. Abziehbar bis 3.200 € je Person (Vordruck 100 Seite 15).`, household: {}, items: [{ type: 'prevoyance', person: person === 'AB' ? 'A' : person, data, confidence: ok ? 0.95 : 0.6 }], warnings: [], _verified: ok };
     }
     const ti = lines.findIndex((l) => /^(total|summe|gesamt)\b/i.test(l) && AMT2.test(l)); if (ti < 1) return null; let hi = -1; for (let i = ti - 1; i >= 0; i--) if (/prime|pr[äa]mie/i.test(lines[i]) && !AMT2.test(lines[i])) { hi = i; break; } if (hi < 0) return null;
@@ -704,10 +731,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     for (let i = hi + 1; i < ti; i++) { const l = lines[i]; const m = l.match(new RegExp('^(.*?)\\s*(' + AMT2.source + ')\\s*(?:EUR|€)?$')); if (!m) continue; const no = (m[1].match(/\b\d{2}\/\d{5,}\b|\b\d{6,}\b/) || [''])[0]; let name = m[1].replace(no, '').replace(/\d{2}[./]\d{2}[./]\d{4}/g, '').replace(/\s[-–]\s/g, ' ').trim();
       if (!name) for (let j = i - 1; j > used; j--) if (!isDate(lines[j]) && !AMT2.test(lines[j])) { name = lines[j]; break; } rows.push({ name: name || 'Versicherung', no, prime: num2(m[2]) }); used = i; }
     if (!rows.length) return null; const sum = Math.round(rows.reduce((a, r) => a + r.prime, 0) * 100) / 100; const ok = Math.abs(sum - total) < 0.02;
-    const items = (ok ? rows : [{ name: 'Versicherungen laut Bescheinigung', no: '', prime: total }]).map((r) => ({ type: 'insurance', person, shareA: person === 'AB' ? 50 : undefined, data: { compagnie: comp || 'Versicherer', risque: r.name + (r.no ? ' · Vertrag ' + r.no : ''), prime: r.prime }, confidence: ok ? 0.97 : 0.6 }));
+    const items = (ok ? rows : [{ name: 'Versicherungen laut Bescheinigung', no: '', prime: total }]).map((r) => ({ type: 'insurance', person, shareA: person === 'AB' ? 50 : undefined, data: Object.assign({ compagnie: comp || 'Versicherer', risque: r.name + (r.no ? ' · Vertrag ' + r.no : ''), prime: r.prime }, contractKey(r.no) ? { no: contractKey(r.no) } : {}), confidence: ok ? 0.97 : 0.6 }));
     return { docType: 'Prämienbescheinigung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} ${rows.length === 1 ? 'Vertrag' : 'Verträge'}, Prämien ${year} ${eur2(total)}${ok ? ' (Summe der Zeilen = Summenzeile)' : ''}. Abziehbar als Versicherungsprämien (Vordruck 100 Seite 14) bis zum Höchstbetrag.`, household: {}, items, warnings: ok ? [] : ['Die Zeilen ergeben nicht die Summenzeile – eingetragen ist die Summe; bitte vergleichen.'], _verified: ok };
   }
-  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readInsurance(t)); }
+  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readPremiumNotice(t) || readInsurance(t)); }
   function readPagewise(pages) {
     if (!pages || pages.length < 2) return null; const hits = [], miss = [];
     pages.forEach((t, i) => { let r = null; try { r = readOnePage(t || ''); } catch (e) { r = null; } if (r) hits.push({ p: i + 1, r }); else if (String(t || '').replace(/\s/g, '').length > 40) miss.push(i + 1); });
@@ -785,6 +812,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (prev && (x.type === 'salary' || x.type === 'pension')) Object.keys(data).forEach((k) => { if (!['employer', 'lieu', 'fd', 'caisse'].includes(k)) delete data[k]; });
       if (!prev) {
         const isSP = x.type === 'salary' || x.type === 'pension';
+        if (!x.target && x.type === 'prevoyance') { const tI = S.items.find((i) => i.prevYear && i.type === 'prevoyance' && i.person === person && ((data.debut && i.data && i.data.debut === data.debut) || (insKey(i.data && i.data.compagnie) === insKey(data.compagnie) && Math.abs(E.num(i.data && i.data.montant) - E.num(data.montant)) < 1.5))); if (tI) x.target = tI.id; }
+        // Vorjahres-Vorlage, die denselben Vertrag als gewöhnliche Versicherung führte (gleicher Versicherer, gleiche Prämie): Die Bescheinigung nach Art. 111bis ersetzt sie
+        if (!x.target && x.type === 'prevoyance' && data.src !== 'avis') S.items = S.items.filter((i) => !(i.prevYear && i.type === 'insurance' && insKey(i.data && i.data.compagnie) === insKey(data.compagnie) && Math.abs(E.num(i.data && i.data.prime) - E.num(data.montant)) < 1.5));
+        if (!x.target && x.type === 'insurance') { const tI = S.items.find((i) => i.prevYear && i.type === 'insurance' && insKey(i.data && i.data.compagnie) === insKey(data.compagnie) && Math.abs(E.num(i.data && i.data.prime) - E.num(data.prime)) < 1.5); if (tI) x.target = tI.id; }
+        if ((x.type === 'insurance' || x.type === 'prevoyance') && data.no && data.src !== 'avis') S.items = S.items.filter((i) => !((i.type === 'insurance' || i.type === 'prevoyance') && i.data && i.data.src === 'avis' && i.data.no === data.no));
         let tpl = (x.target && S.items.find((i) => i.prevYear && i.type === x.type && i.id === x.target)) || S.items.find((i) => i.prevYear && i.type === x.type && (sameContract(i.data, data) || (isSP && i.person === person))); let partial = false;
         // geprüfte Bescheinigung trifft auf einen unvollständigen Eintrag derselben Person (ohne Brutto, z. B. von einer älteren Programmversion): ersetzen statt daneben stellen
         if (!tpl && res._verified && isSP) { tpl = S.items.find((i) => i.type === x.type && i.person === person && !i.prevYear && !i.disabled && !(E.num(i.data?.brut) > 0)); partial = !!tpl; }
@@ -913,6 +945,16 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const lo = fg + (bg - fg) * 0.30, hi = bg - (bg - fg) * 0.18, k = 255 / Math.max(1, hi - lo);
       const Wd = c.width, Ht = c.height; const gray = new Uint8Array(n);
       for (let i = 0, j = 0; i < p.length; i += 4, j++) gray[j] = Math.max(0, Math.min(255, (p[i] - lo) * k));
+      // Helle Schrift auf dunklem oder farbigem Balken (Summenzeilen in Rechnungen): gefüllte Rechtecke umkehren – sonst hält die Linienentfernung den Balken für eine Linie und die Schrift darin geht verloren.
+      // Als Balken zählt nur eine zusammenhängende, fast lückenlos dunkle Fläche (mindestens 12 Blöcke breit, 2 hoch); fette Überschriften haben Lücken zwischen den Buchstaben und bleiben unberührt.
+      { const B = Math.max(8, Math.round(Math.min(Wd, Ht) / 200)), bw = Math.ceil(Wd / B), bh = Math.ceil(Ht / B); const cnt = new Uint16Array(bw * bh);
+        for (let y = 0; y < Ht; y++) { const o = y * Wd, by = ((y / B) | 0) * bw; for (let x = 0; x < Wd; x++) if (gray[o + x] < 190) cnt[by + ((x / B) | 0)]++; }
+        const dark = new Uint8Array(bw * bh); for (let i = 0; i < cnt.length; i++) if (cnt[i] >= B * B * 0.5) dark[i] = 1; const seen = new Uint8Array(bw * bh); const stack = [];
+        for (let i0 = 0; i0 < dark.length; i0++) { if (!dark[i0] || seen[i0]) continue; let x0 = bw, x1 = -1, y0 = bh, y1 = -1, num = 0, sum = 0; stack.push(i0); seen[i0] = 1;
+          while (stack.length) { const i = stack.pop(); const bx = i % bw, by = (i / bw) | 0; num++; sum += cnt[i]; if (bx < x0) x0 = bx; if (bx > x1) x1 = bx; if (by < y0) y0 = by; if (by > y1) y1 = by;
+            if (bx > 0 && dark[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack.push(i - 1); } if (bx < bw - 1 && dark[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack.push(i + 1); } if (by > 0 && dark[i - bw] && !seen[i - bw]) { seen[i - bw] = 1; stack.push(i - bw); } if (by < bh - 1 && dark[i + bw] && !seen[i + bw]) { seen[i + bw] = 1; stack.push(i + bw); } }
+          const w = x1 - x0 + 1, h = y1 - y0 + 1; if (w < 12 || h < 2 || num < w * h * 0.7 || sum < num * B * B * 0.6) continue;
+          const px0 = x0 * B, px1 = Math.min(Wd, (x1 + 1) * B), py0 = y0 * B, py1 = Math.min(Ht, (y1 + 1) * B); for (let y = py0; y < py1; y++) { const o = y * Wd; for (let x = px0; x < px1; x++) gray[o + x] = 255 - gray[o + x]; } } }
       // Tabellen- und Kästchenlinien entfernen: lange dunkle Läufe waagerecht/senkrecht sind keine Schrift – ohne sie findet die Texterkennung die Beträge in den Kästchen
       const LEN = Math.max(40, Math.round(Math.min(Wd, Ht) * 0.03)), DARK = 150; const kill = new Uint8Array(n);
       for (let y = 0; y < Ht; y++) { let run = 0; const o = y * Wd; for (let x = 0; x <= Wd; x++) { if (x < Wd && gray[o + x] < DARK) run++; else { if (run >= LEN) for (let q = x - run; q < x; q++) kill[o + q] = 1; run = 0; } } }
@@ -966,7 +1008,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { const dl = readDividendList(text); if (dl) return dl; }
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
-    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readInsurance(text); if (j) return j; }
+    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text); if (j) return j; }
     return heuristic(text, hint, file.name);
   }
   // ---------- Text anzeigen & zuweisen ----------
@@ -1399,7 +1441,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // Nach einem Programm-Update: Belege, die bisher nicht vollständig gelesen wurden und deren Datei auf dem Gerät liegt, mit den verbesserten Lesern neu lesen.
   // Nur ohne KI, und nur wenn danach alles rechnerisch aufgeht; von Hand bestätigte oder geänderte Einträge bleiben unberührt.
   async function autoReread() {
-    const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && (i.status === 'ok' || i.edited) && !(i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0))));
+    const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || '') && !S.items.some((i) => i.docId === d.id && i.edited));
     if (!todo.length) return; let n = 0;
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
     const fromText = (t, ocr) => { OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
@@ -1408,7 +1450,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       // der Schritt, in dem der Beleg hochgeladen wurde, entscheidet mit (z. B. Bankkredit im Schritt Versicherungen = Konsumkredit)
       { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
       // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
-      try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); if (res && (res._verified || (ded && d.offline))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+      try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); if (res && (res._verified || (ded && d.offline && !hasOk))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
     }
     if (n) UI.flash = { text: `${n} ${n === 1 ? 'Beleg wurde' : 'Belege wurden'} mit der neuen Programmversion neu gelesen und ${n === 1 ? 'ist' : 'sind'} jetzt vollständig eingetragen.`, kind: 'info' };
     touch(); render();
@@ -1426,6 +1468,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
       else if (sp && !(E.num(i.data?.brut) > 0)) { if (!stale.some((d) => d.id === i.docId)) li.push(`${T} für <b>${who}</b>: Der Bruttobetrag fehlt – so wird nichts ins Formular eingetragen. Bescheinigung hochladen oder Brutto unten eintragen.`); }
+      else if ((i.type === 'insurance' || i.type === 'prevoyance') && i.data && i.data.src === 'avis' && !(E.num(i.type === 'insurance' ? i.data.prime : i.data.montant) > 0)) li.push(`${T} „${esc(i.data.no || i.data.compagnie || '')}“ (${who}): Der <b>Betrag</b> der Prämienrechnung war nicht lesbar – beim Eintrag eintragen und „Geprüft ✓“ klicken.`);
       else if (i.type === 'capital' && !(E.num(i.data && i.data.gross) > 0)) li.push(`Kapitalerträge „${esc((i.data && i.data.broker) || '—')}“: Der <b>Bruttoertrag fehlt</b> – so wird nichts ins Formular eingetragen. Bruttoertrag beim Eintrag eintragen oder den Eintrag löschen.`);
       else if (i.status === 'review' && i.type === 'capital' && i.data && (i.data.noIsin || i.data.missGross)) {
         if (i.data.noIsin) li.push(`<b>${i.data.noIsin.length} Wertpapiere ohne ISIN</b> (${esc(i.data.noIsin.join(', '))}): Der Sitzstaat ist nicht erkennbar. Sitzen alle in einem Staat mit Abkommen (EU, USA, Japan, Großbritannien …)? Dann beim Eintrag auf „Geprüft ✓“ klicken – sie sind als Aktien mit 50 % Befreiung angesetzt. Sonst die ISIN in der Liste ergänzen und die Datei neu hereinziehen.`);
@@ -1450,6 +1493,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!(hh.A && hh.A.nom) || dg(hh.A && hh.A.matricule).length !== 13) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) der ersten Person fehlt.');
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
     if (!(hh.adresse && hh.adresse.cp && hh.adresse.localite)) add(open, 'hh', 'Anschrift (Postleitzahl und Ort) fehlt.');
+    { const av = S.items.filter((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !i.disabled && i.data && i.data.src === 'avis');
+      if (av.length) { const who = Array.from(new Set(av.map((i) => nameOf(i.person)))).join(' und '); const pv = av.filter((i) => i.type === 'prevoyance');
+        add(assume, av.some((i) => i.type === 'insurance') ? 'ins' : 'vors', `${av.length} ${av.length === 1 ? 'Vertrag' : 'Verträge'} von ${who} ${av.length === 1 ? 'stammt' : 'stammen'} aus Prämienrechnungen, nicht aus einer Steuerbescheinigung. Die Vertragsart steht dort nicht${pv.length ? ': Verträge mit lebenslanger Laufzeit sind als Altersvorsorge (Art. 111bis) angesetzt, die übrigen als Versicherungsprämien' : ''}. Für die Abgabe die Steuerbescheinigung des Versicherers für ${who} besorgen und hereinziehen – sie ersetzt diese Einträge.`); } }
     { const caps = S.items.filter((i) => i.type === 'capital' && !i.disabled);
       caps.forEach((i) => { const d = i.data || {};
         if (!(E.num(d.gross) > 0)) add(open, 'cap', `Kapitalerträge „${d.broker || '—'}“: Der Bruttoertrag fehlt – so wird nichts eingetragen.`);

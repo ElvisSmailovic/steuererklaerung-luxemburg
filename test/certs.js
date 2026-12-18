@@ -102,6 +102,14 @@ async function versicherer(file) {
   pg(['BALOISE VIE LUXEMBOURG', "Certificat d'Assurance 2025", 'Type de contrat / effet - expiration Contrat n° Prime totale (*)', 'Solde restant', '01.01.2016 - 01.01.2031', '00/555555 600,00 EUR', 'Total 600,00 EUR', 'Monsieur Max MUSTER', 'Madame Mia MUSTER']);
   fs.writeFileSync(file, await pdf.save());
 }
+// Prämienrechnungen (erfunden): zwei Verträge der Partnerin (einer lebenslang, einer mit Ablauf) und ein Vertrag, der auch in der Steuerbescheinigung steht
+async function praemien(file) {
+  const pdf = await PDFDocument.create(); const f = await pdf.embedFont(StandardFonts.Helvetica);
+  const pg = (lines) => { const page = pdf.addPage([595, 842]); lines.forEach((t, i) => page.drawText(t, { x: 50, y: 790 - i * 16, size: 10, font: f })); };
+  const av = (nr, name, dauer, betrag) => ['BALOISE VIE LUXEMBOURG', 'Contrat n° ' + nr + '-0 Échéance: 01.12.2025', "Avis d'échéance", name, "5, rue de l'Exemple", 'Décompte de la prime à payer', 'Le contrat ' + nr + '-0 prend effet le 01.12.2014 et ' + dauer, "Le présent décompte est effectué pour l'échéance annuelle du 01.12.2025.", 'Total à payer ' + betrag + ' EUR'];
+  pg(av('00/777777', 'MUSTER MIA', 'sa durée est viagère.', '1 500,00')); pg(av('00/888888', 'MUSTER MIA', 'expire le 01.12.2046.', '157,89')); pg(av('00/333333', 'MUSTER MAX', 'expire le 01.12.2045.', '157,28'));
+  fs.writeFileSync(file, await pdf.save());
+}
 // Steuerbescheinigung eines Konsumkredits (erfunden) und Zinsbescheinigung eines 2025 neu aufgenommenen Kredits
 const autokredit = (file) => textPdf(file, [[780, 60, 'ATTESTATION FISCALE'], [760, 60, 'Par la présente, Beispiel Credit SA ayant son siège social à Bruxelles, déclare avoir accordé le 04/10/2022 un prêt à :'], [744, 60, 'MAX MUSTER, domicilié(e) à RUE DE L EXEMPLE 5, 9999 MUSTERDORF.'], [724, 60, 'But du prêt : voiture exemple'], [708, 60, 'Montant net : 12.000,00 EUR'], [692, 60, 'Montant échu en 2025 : 2.400,00 EUR dont 2.200,00 EUR en capital et 200,00 EUR en intérêts.'], [676, 60, 'Date : 31/12/2025']]);
 const neukredit = (file) => textPdf(file, [[780, 60, 'Certificat émis au nom de'], [766, 60, 'MUSTER MAX'], [740, 60, 'Co-demandeur'], [726, 60, 'MUSTER MIA'], [690, 60, 'Solde redû au 31.12.2025 : 13.000,00 EUR'], [676, 60, 'Solde redû au 30.01.2025 : 16.000,00 EUR'], [662, 60, 'Intérêts échus 2025 en notre faveur : 500,00 EUR'], [648, 60, 'Subvention / Bonification étatique : 0,00 EUR'], [600, 60, 'Date: 31.12.2025 No: IBAN LU00 0011 0000 0000 1111'], [580, 60, "CERTIFICAT POUR L'ADMINISTRATION DES CONTRIBUTIONS DIRECTES"]]);
@@ -111,8 +119,8 @@ async function makeCerts(dir) {
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160f_text.pdf'), false); await official(path.join(forms, '160d-2025.pdf'), p('lohn_160d_text.pdf'), false);
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160_felder.pdf'), true);
   await stapel(p('stapel_mehrere_belege.pdf'));
-  await jetons(p('sitzungsgelder.pdf')); await annex(p('anlage190_vorjahr_2024.pdf')); await pret(p('zinsbescheinigung.pdf')); await mieten(p('mieten_2025.pdf')); await dividenden(p('dividenden.pdf')); await versicherer(p('versicherer.pdf')); await autokredit(p('autokredit.pdf')); await neukredit(p('neukredit.pdf'));
-  return { stapel: p('stapel_mehrere_belege.pdf'), annex: p('anlage190_vorjahr_2024.pdf'), pret: p('zinsbescheinigung.pdf'), mieten: p('mieten_2025.pdf'), div: p('dividenden.pdf'), vers: p('versicherer.pdf'), auto: p('autokredit.pdf'), neu: p('neukredit.pdf'), jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
+  await jetons(p('sitzungsgelder.pdf')); await annex(p('anlage190_vorjahr_2024.pdf')); await pret(p('zinsbescheinigung.pdf')); await mieten(p('mieten_2025.pdf')); await dividenden(p('dividenden.pdf')); await versicherer(p('versicherer.pdf')); await praemien(p('praemienrechnungen.pdf')); await autokredit(p('autokredit.pdf')); await neukredit(p('neukredit.pdf'));
+  return { stapel: p('stapel_mehrere_belege.pdf'), annex: p('anlage190_vorjahr_2024.pdf'), pret: p('zinsbescheinigung.pdf'), mieten: p('mieten_2025.pdf'), div: p('dividenden.pdf'), vers: p('versicherer.pdf'), praem: p('praemienrechnungen.pdf'), auto: p('autokredit.pdf'), neu: p('neukredit.pdf'), jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
 }
 module.exports = { makeCerts };
 if (require.main === module) makeCerts(path.join(__dirname, 'out')).then((r) => console.log(r));
