@@ -348,6 +348,13 @@ async function server(version) {
   await drop(certs.bsOcr, () => APP.state().items.some((x) => x.type === 'epargneLogement' && x.data.montant === 729.12));
   { const h = await c.evaluate(() => { const s = APP.state(); const cc = APP.compute().out.AB.cases; return { its: s.items.filter((x) => x.type === 'epargneLogement').map((x) => x.data.montant), f: [cc['T.1549'], cc['T.1550']] }; });
     ok(JSON.stringify(h.its) === '[729.12]' && h.f[1] === 729.12, '24d Bauspar-Eintrag der Vorjahreserklärung (schon bestätigt) wird durch den Jahresauszug 2025 derselben Person ersetzt', h); }
+  // 25) Gemeinsamer Kredit centgenau auf zwei Spalten; unbekannte Restschuld bleibt leer statt 0,00
+  { const h = await c.evaluate(() => { const st = { hh: { regime: 'married', collective: true, A: { nom: 'M', prenom: 'Max' }, B: { nom: 'M', prenom: 'Mia' } }, children: [], items: [{ id: 's', type: 'salary', person: 'A', data: { brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'k', type: 'consumerLoan', person: 'AB', shareA: 50, data: { creancier: 'Bank', interets: 538.63, dette: 1000 } }, { id: 'k2', type: 'consumerLoan', person: 'A', data: { creancier: 'X', interets: 206.91 } }] }; const cc = TaxEngine.compute(st, 'AB').cases; return [cc['N.1404'], cc['N.1405'], cc['N.1408']]; });
+    ok(JSON.stringify(h) === '[269.32,269.31,null]', '25 Gemeinsamer Kredit 538,63 € → 269,32 + 269,31 (centgenau); Kredit ohne bekannte Restschuld: Feld bleibt leer', h); }
+  // 26) Vorjahres-Wert in Feld 1501 (freiwillige Sozialbeiträge): Schritt erklärt, wofür das Feld ist, statt nur „vergleichen“
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'vo', type: 'volontaire', person: 'A', prevYear: '2024', status: 'review', data: { montant: 400 } }], docs: [] });
+  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
+  { const box = await c.evaluate(() => (document.querySelector('.openbox') || {}).innerText || ''); ok(/Feld 1501/.test(box) && /gesetzliche Sozialversicherung/.test(box) && /private Krankenversicherung/.test(box), '26 Vorjahres-Eintrag in Feld 1501: der Schritt erklärt, dass dort nur gesetzliche Sozialversicherung hingehört, nicht die private Krankenversicherung', box.slice(0, 200)); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
