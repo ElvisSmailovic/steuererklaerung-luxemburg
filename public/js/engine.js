@@ -83,7 +83,9 @@
     const qp = (d.quotePart === undefined || d.quotePart === '' ? 100 : num(d.quotePart)) / 100;
     const entretien = (d.entretien || []).reduce((s, e) => s + num(e.montant) * ((e.qp === undefined || e.qp === '' ? 100 : num(e.qp)) / 100), 0) + num(d.entretienTotal);
     const amortBase = num(d.amortBase), amortRate = num(d.amortRate);
-    const amort = r2(amortBase * amortRate / 100 * qp * (num(d.amortMois || 12) / 12));
+    const mf = num(d.amortMois || 12) / 12;
+    const amort1 = r2(amortBase * amortRate / 100 * qp * mf), amort2 = r2(num(d.amort2Base) * num(d.amort2Rate) / 100 * qp * mf);
+    const amort = r2(amort1 + amort2);
     const fraisD = (d.fraisD || []).reduce((s, e) => s + num(e.montant), 0) + num(d.fraisDTotal);
     const couverts = r2(entretien + amort + fraisD);
     const ageOk = d.acheve && (P.year - +String(d.acheve).slice(0, 4)) >= P.rentForfaitAge;
@@ -100,7 +102,7 @@
     if (d.forfait && !forfaitPossible) hint = 'Pauschale (35 %, max. 2.700 €) nur bei Gebäuden ≥ 15 Jahre – tatsächliche Kosten angesetzt.';
     if (!d.forfait && forfaitPossible) { const f = Math.min(P.rentForfaitPct * loyers, P.rentForfaitMax); if (f > couverts + 1) hint = `Pauschale wäre günstiger (${f.toFixed(0)} € statt ${couverts.toFixed(0)} €).`; }
     const hintAmount = (!d.forfait && forfaitPossible) ? Math.max(0, Math.min(P.rentForfaitPct * loyers, P.rentForfaitMax) - couverts) : 0;
-    return { hintAmount, loyers: r2(loyers), entretien: r2(entretien), amort, fraisD: r2(fraisD), couverts, forfait: r2(forfait), part402: r2(part402), interets, autres, non, frais, exo90, net, forfaitPossible, hint };
+    return { hintAmount, loyers: r2(loyers), entretien: r2(entretien), amort, amort1, amort2, fraisD: r2(fraisD), couverts, forfait: r2(forfait), part402: r2(part402), interets, autres, non, frais, exo90, net, forfaitPossible, hint };
   }
 
   // ---------- Hauptberechnung ----------
@@ -207,7 +209,9 @@
     byType('rental').forEach((it) => {
       const R = rental(it); const d = it.data || {};
       rentals.push({ id: it.id, label: d.adresse || 'Mietobjekt', R, it });
-      persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(R.net * s); if (d.exempt) { per[p].exL += v; add('N.' + col(cp, '1003', '1004'), v); } else { per[p].L += v; add('N.' + col(cp, '1001', '1002'), v); } });
+      // der letzte Miteigentümer erhält den Rest: Summe der Anteile = Nettoergebnis, kein Rundungscent
+      let rest = R.net; const owners = persons.filter((p) => shareOf(it, p) > 0); const full = Math.abs(owners.reduce((x, p) => x + shareOf(it, p), 0) - 1) < 1e-9;
+      persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const last = full && p === owners[owners.length - 1]; const v = last ? r2(rest) : r2(R.net * s); rest -= v; if (d.exempt) { per[p].exL += v; add('N.' + col(cp, '1003', '1004'), v); } else { per[p].L += v; add('N.' + col(cp, '1001', '1002'), v); } });
       L('L', `Vermietung ${d.adresse || ''}: Mieten ${R.loyers.toFixed(2)} − Kosten ${R.frais.toFixed(2)} (davon AfA ${R.amort.toFixed(2)}, Zinsen ${R.interets.toFixed(2)})`, R.net, 'Anlage 190/210 → Feld 1001/1002');
       if (R.hint) tips.push({ text: R.hint, amount: R.hintAmount || 0 });
     });
@@ -409,19 +413,27 @@
   // Felder für Anlage 190/210 je Objekt
   function cases190(it, state, R) {
     const d = it.data || {}; const C = {}; const s = (k, v) => { if (v === undefined || v === null || v === '' || (typeof v === 'number' && !isFinite(v))) return; C[k] = typeof v === 'number' ? r2(v) : v; };
-    const A = state.hh?.A || {};
-    s('A.p1NomContribuable', [A.nom, A.prenom].filter(Boolean).join(' ')); s('A.p1100', d.numero || ''); s('A.p1101', d.adresse || ''); s('A.p1103', d.cp || ''); s('A.p1104', d.localite || ''); s('A.p1105', d.pays || 'Luxembourg'); s('A.p1106', d.cadastre || '');
+    const A = state.hh?.A || {}, B = state.hh?.B || {}; const both = it.person === 'AB' || it.person === 'common';
+    // Unveränderliche Angaben aus der Anlage des Vorjahres (Aktennummer, Steuerbüro, Kaufpreisblock, Eigentümer) wörtlich übernehmen
+    const F = d.form && typeof d.form === 'object' ? d.form : {}; Object.keys(F).forEach((k) => s(k, F[k]));
+    const nm = (P) => [P.prenom, P.nom].filter(Boolean).join(' ');
+    if (!F['A.p1NomContribuable']) s('A.p1NomContribuable', both && nm(B) ? nm(A) + ' / ' + nm(B) : [A.nom, A.prenom].filter(Boolean).join(' '));
+    if (both && !F['A.113'] && nm(A) && nm(B)) { const sa = it.shareA === undefined || it.shareA === '' ? 50 : num(it.shareA); s('A.113', nm(A)); s('F.p1113', String(A.matricule || '').replace(/\D/g, '')); s('A.p1113a', sa); s('A.114', nm(B)); s('F.p1114', String(B.matricule || '').replace(/\D/g, '')); s('A.p1114a', 100 - sa); }
+    if (d.etage) s('A.0102', d.etage); { const no = String(d.numero || '').trim(), ad = String(d.adresse || ''); s('A.p1100', no); s('A.p1101', no && ad.startsWith(no + ' ') ? ad.slice(no.length + 1) : ad); } s('A.p1103', d.cp || ''); s('A.p1104', d.localite || ''); s('A.p1105', d.pays || 'Luxembourg'); s('A.p1106', d.cadastre || '');
     s('D.p1107', fmtDate(d.acheve)); s('D.p1108', fmtDate(d.achete)); s('D.p1111', fmtDate(d.premiereLocation)); s('R.110', 'non');
     if (num(d.prix)) { s('A.p2209', num(d.prix)); s('A.p2210', num(d.fraisActe)); s('A.p2211', num(d.prix) + num(d.fraisActe)); s('A.p2212', num(d.terrain)); s('A.p2213', num(d.prix) + num(d.fraisActe) - num(d.terrain)); s('A.p2214', num(d.tvaRemb)); s('A.p2215', num(d.investissements)); s('A.p2216', num(d.amortBase)); }
     s('A.p2217', num(d.mois || 12)); s('A.p2218', num(d.loyers)); if (num(d.loyersAnt)) s('A.p2219', num(d.loyersAnt)); if (num(d.garages)) s('A.p2220', num(d.garages)); if (num(d.caution)) s('A.p2221', num(d.caution)); if (num(d.chargesLoc)) s('A.p2222', num(d.chargesLoc)); s('T.p2223', R.loyers);
     (d.entretien || []).slice(0, 4).forEach((e, i) => { const b = 300 + i * 6; s('A.p3' + b, e.entreprise || ''); s('A.p3' + (b + 1), e.nature || ''); if (e.date) s('D.p3' + (b + 2), fmtDate(e.date)); s('A.p3' + (b + 3), num(e.montant)); s('A.p3' + (b + 4), num(e.qp === undefined || e.qp === '' ? 100 : e.qp)); s('A.p3' + (b + 5), r2(num(e.montant) * num(e.qp === undefined || e.qp === '' ? 100 : e.qp) / 100)); });
     if (R.entretien) s('T.p3324', R.entretien);
-    if (R.amort) { s('A.p3351', d.amortDesignation || 'Gebäude / Wohnung'); s('A.p3352', num(d.amortRate)); s('A.p3353', num(d.amortBase)); s('A.p3354', r2(num(d.amortBase) * num(d.amortRate) / 100 * num(d.amortMois || 12) / 12)); s('A.p3355', num(d.quotePart === undefined || d.quotePart === '' ? 100 : d.quotePart)); s('A.p3356', R.amort); s('T.p3369', R.amort); }
+    if (R.amort) { s('A.p3351', d.amortDesignation || 'Gebäude / Wohnung'); const tx = (r) => (d.tauxFraction ? r2(num(r) / 100 * 1e4) / 1e4 : num(r)), qpv = num(d.quotePart === undefined || d.quotePart === '' ? 100 : d.quotePart), mf = num(d.amortMois || 12) / 12;
+      if (R.amort1) { s('A.p3352', tx(d.amortRate)); s('A.p3353', num(d.amortBase)); s('A.p3354', r2(num(d.amortBase) * num(d.amortRate) / 100 * mf)); s('A.p3355', qpv); s('A.p3356', R.amort1); }
+      if (R.amort2) { s('A.p3357', d.amort2Desc || 'Einrichtung'); s('A.p3358', tx(d.amort2Rate)); s('A.p3359', num(d.amort2Base)); s('A.p3360', r2(num(d.amort2Base) * num(d.amort2Rate) / 100 * mf)); s('A.p3361', qpv); s('A.p3362', R.amort2); }
+      s('T.p3369', R.amort); }
     (d.fraisD || []).slice(0, 4).forEach((e, i) => { const b = 370 + i * 4; s('A.p3' + b, e.description || ''); s('A.p3' + (b + 1), num(e.montant)); s('A.p3' + (b + 2), 100); s('A.p3' + (b + 3), num(e.montant)); });
     if (num(d.fraisDTotal) && !(d.fraisD || []).length) { s('A.p3370', 'Nicht umgelegte Nebenkosten / Versicherung'); s('A.p3371', num(d.fraisDTotal)); s('A.p3372', 100); s('A.p3373', num(d.fraisDTotal)); }
     if (R.fraisD) s('T.p3386', R.fraisD);
     s('T.p4400', R.couverts); s('R.401', d.forfait && R.forfaitPossible ? 'oui' : 'non'); s('A.p4402', R.part402);
-    if (num(d.interets)) { s('A.p4403', d.banque || ''); s('A.p4404', 'Erwerb Mietobjekt'); s('A.p4405', num(d.dette)); s('A.p4406', num(d.interets)); s('A.p4407', num(d.interetsQP === undefined || d.interetsQP === '' ? 100 : d.interetsQP)); s('A.p4408', R.interets); s('T.p4421', R.interets); }
+    if (num(d.interets)) { s('A.p4403', d.banque || ''); s('A.p4404', d.relation || 'Erwerb Mietobjekt'); s('A.p4405', num(d.dette)); s('A.p4406', num(d.interets)); s('A.p4407', num(d.interetsQP === undefined || d.interetsQP === '' ? 100 : d.interetsQP)); s('A.p4408', R.interets); s('T.p4421', R.interets); }
     if (num(d.rentes)) { s('A.p4422', num(d.rentes)); s('A.p4423', 100); s('A.p4424', num(d.rentes)); }
     if (num(d.gerance)) { s('A.p4425', num(d.gerance)); s('A.p4426', 100); s('A.p4427', num(d.gerance)); }
     if (num(d.impotFoncier)) { s('A.p4428', num(d.impotFoncier)); s('A.p4429', 100); s('A.p4430', num(d.impotFoncier)); }

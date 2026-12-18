@@ -59,13 +59,32 @@ async function jetons(file) {
   T(345, 420, '(montant brut)'); T(62, 385, 'Renseignements pour la déclaration d\'impôt'); T(420, 230, 'Musterdorf, le 15 avril 2026'); T(120, 40, 'Administration communale de Musterdorf - 1, Grand-Rue - L-9999 Musterdorf', false, 8);
   fs.writeFileSync(file, await pdf.save());
 }
+// Anlage 190/210 des Vorjahres, ausgefüllt wie in der Praxis: Kauf vom Plan (Felder 200–207), Abschreibungssatz als Bruchteil, zweite Zeile „Cuisine“, Grundsteuer in der freien Zeile, zwei Eigentümer
+async function annex(file) {
+  const blank = fs.readdirSync(path.join(__dirname, '..', 'public', 'assets')).find((f) => /190/.test(f) && /\.pdf$/i.test(f));
+  const pdf = await PDFDocument.load(fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', blank))); const form = pdf.getForm();
+  const V = { 'F.1': '00123456789', 'A.p1Bureau_Imposition': 'Musterbüro', 'A.p1NomContribuable': 'Max Muster/Mia Muster', 'A.p1100': '5', 'A.p1101': "Rue de l'Exemple", 'A.0102': '2', 'A.p1103': '9999', 'A.p1104': 'Musterdorf', 'A.p1106': '1234', 'D.p1107': '01/06/2017', 'D.p1108': '01/10/2015', 'D.p1111': '01/12/2017',
+    'A.113': 'Max Muster', 'F.p1113': '1980010112345', 'A.p1113a': '50', 'A.114': 'Mia Muster', 'F.p1114': '1982020212345', 'A.p1114a': '50', 'A.p2200': '40000', 'A.p2202': '150000', 'A.p2203': '25000', 'A.p2204': '7000', 'A.p2217': '12', 'A.p2218': '12000', 'A.p2220': '1200',
+    'A.p3300': 'Firma', 'A.p3301': 'Pumpe', 'A.p3303': '300', 'A.p3304': '100', 'A.p3305': '300', 'T.p3324': '300', 'A.p3351': 'Appartement', 'A.p3352': '0,02', 'A.p3353': '200000', 'A.p3354': '4000', 'A.p3355': '100', 'A.p3356': '4000', 'A.p3357': 'Cuisine', 'A.p3358': '0,1', 'A.p3359': '6000', 'A.p3360': '600', 'A.p3361': '100', 'A.p3362': '600',
+    'A.p4403': 'BCEE', 'A.p4404': 'Crédit', 'A.p4405': '150000,50', 'A.p4406': '5000', 'A.p4407': '100', 'A.p4408': '5000', 'A.p4425': '700', 'A.p4426': '100', 'A.p4427': '700', 'A.p4431': 'Impôt foncier', 'A.p4432': '40', 'A.p4433': '100', 'A.p4434': '40' };
+  Object.entries(V).forEach(([k, v]) => { try { const f = form.getTextField(k); try { f.setMaxLength(undefined); } catch (e) { /* */ } f.setText(v); } catch (e) { /* Feld in dieser Ausgabe nicht vorhanden */ } });
+  fs.writeFileSync(file, await pdf.save({ updateFieldAppearances: false }));
+}
+async function textPdf(file, lines) { const pdf = await PDFDocument.create(); const page = pdf.addPage([595, 842]); const f = await pdf.embedFont(StandardFonts.Helvetica); lines.forEach(([y, x, t]) => page.drawText(t, { x, y, size: 9, font: f })); fs.writeFileSync(file, await pdf.save()); }
+// Zinsbescheinigung der Bank: Anfangssaldo = Restschuld der Vorjahres-Anlage
+const pret = (file) => textPdf(file, [[780, 60, 'Certificat émis au nom de'], [766, 60, 'MUSTER MAX'], [740, 60, 'Co-demandeur'], [726, 60, 'MUSTER MIA'], [690, 60, 'Solde redû au 31.12.2025 : 144.000,25 EUR'], [676, 60, 'Solde redû au 01.01.2025 : 150.000,50 EUR'], [662, 60, 'Intérêts échus 2025 en notre faveur : 4.800,10 EUR'], [648, 60, 'Subvention / Bonification étatique : 0,00 EUR'], [634, 60, "Taux d'intérêt : 3,03 % p.a."], [600, 60, 'Date: 31.12.2025 No: IBAN LU00 0011 0000 0000 0000'], [580, 60, "CERTIFICAT POUR L'ADMINISTRATION DES CONTRIBUTIONS DIRECTES"]]);
+// Mietaufstellung der Verwaltung: je Einheit Kaltmiete + Nebenkosten = Brutto, Brutto − Verwaltung = Auszahlung; darunter Monatsübersicht
+const mieten = (file) => { const L = [[800, 40, 'Mieteinnahmen & -ausgaben 2025 – Zusammenfassung'], [786, 40, "Vermietete Immobilie: 5 Rue de l'Exemple, Musterdorf   Verwalter: Beispiel Gestion"], [760, 40, 'Objekt / Einheit Mandat Mieter Kaltmiete NK-VZ Brutto-Einn. Verwaltung Netto-Ausz.'],
+    [746, 40, 'Appartement (Lot 1)'], [734, 40, '11 Mieter Eins 13.200,00 € 3.000,00 € 16.200,00 € 772,20 € 15.427,80 €'], [720, 40, 'Parking (Lot 2) 12'], [708, 40, 'Mieter Zwei'], [696, 40, '1.200,00 € 240,00 € 1.440,00 € 70,20 € 1.369,80 €'], [680, 40, 'GESAMT BEIDE EINHEITEN 14.400,00 € 3.240,00 € 17.640,00 € 842,40 € 16.797,60 €']];
+  ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'].forEach((m, i) => L.push([640 - i * 13, 40, `${m} 2025 2 1.200,00 € 270,00 € 1.470,00 € 70,20 € 1.399,80 €`]));
+  L.push([470, 40, 'JAHRESSUMME 2025 24 14.400,00 € 3.240,00 € 17.640,00 € 842,40 € 16.797,60 €']); return textPdf(file, L); };
 async function makeCerts(dir) {
   fs.mkdirSync(dir, { recursive: true }); const p = (n) => path.join(dir, n); const forms = path.join(__dirname, 'fixtures', 'forms');
   await staat(p('lohn_staat.pdf')); await overlay(p('lohn_overlay.pdf'));
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160f_text.pdf'), false); await official(path.join(forms, '160d-2025.pdf'), p('lohn_160d_text.pdf'), false);
   await official(path.join(forms, '160f-2025.pdf'), p('lohn_160_felder.pdf'), true);
-  await jetons(p('sitzungsgelder.pdf'));
-  return { jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
+  await jetons(p('sitzungsgelder.pdf')); await annex(p('anlage190_vorjahr_2024.pdf')); await pret(p('zinsbescheinigung.pdf')); await mieten(p('mieten_2025.pdf'));
+  return { annex: p('anlage190_vorjahr_2024.pdf'), pret: p('zinsbescheinigung.pdf'), mieten: p('mieten_2025.pdf'), jetons: p('sitzungsgelder.pdf'), staat: p('lohn_staat.pdf'), overlay: p('lohn_overlay.pdf'), f: p('lohn_160f_text.pdf'), d: p('lohn_160d_text.pdf'), felder: p('lohn_160_felder.pdf') };
 }
 module.exports = { makeCerts };
 if (require.main === module) makeCerts(path.join(__dirname, 'out')).then((r) => console.log(r));

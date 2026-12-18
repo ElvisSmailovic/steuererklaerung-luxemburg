@@ -19,7 +19,7 @@
     jetons: { label: 'Sitzungsgelder', group: 'Einkünfte', icon: 'J', fields: [['payeur', 'Auszahlende Stelle (Gemeinde, Kammer …)', 't'], ['brut', 'Sitzungsgelder brutto', 'n'], ['frais', 'Abzug für Auslagen (pauschal 15 € je Sitzung, max. 45 €/Monat und 540 €/Jahr – oder tatsächliche Kosten)', 'n'], ['rts', 'Einbehaltene Steuer', 'n']] },
     capital: { label: 'Kapitalerträge', group: 'Einkünfte', icon: 'CM', fields: [['broker', 'Bank / Broker', 't'], ['kind', 'Art', 's', [['dtt_div', 'Dividenden Aktien aus DBA-Staat (50 % frei)'], ['lux_div', 'Dividenden Luxemburger AG (50 % frei, 15 % QSt)'], ['dtt_other', 'Fonds/ETF-Ausschüttungen aus DBA-Staat (voll)'], ['lux_fund', 'Ausschüttungen Luxemburger Fonds/SICAV'], ['nondtt', 'Erträge aus Nicht-DBA-Staaten'], ['interest', 'Zinsen (ohne 20 % RELIBI)'], ['other', 'Sonstige Kapitalerträge']]], ['gross', 'Bruttoertrag', 'n'], ['whtLux', 'Luxemburger Quellensteuer', 'n'], ['whtForeign', 'Ausländische Quellensteuer', 'n'], ['dttRate', 'Anrechenbarer DBA-Satz in % (Standard 15)', 'n'], ['fees', 'Depot-/Bankgebühren', 'n']] },
     speculation: { label: 'Spekulationsgewinne (≤ 6 Monate)', group: 'Einkünfte', icon: 'D', fields: [['description', 'Beschreibung', 't'], ['gain', 'Netto-Gewinn (Verluste negativ)', 'n']] },
-    rental: { label: 'Vermietetes Objekt (190/210)', group: 'Immobilien', icon: 'L', fields: [['adresse', 'Straße + Hausnummer', 't'], ['cp', 'PLZ', 't'], ['localite', 'Ort', 't'], ['cadastre', 'Kataster / Urkunde', 't'], ['acheve', 'Fertigstellung', 'd'], ['achete', 'Kaufdatum', 'd'], ['premiereLocation', 'Erste Vermietung', 'd'], ['mois', 'Monate vermietet 2025', 'n'], ['loyers', 'Kaltmiete 2025 (ohne Nebenkosten)', 'n'], ['garages', 'Miete Garage/Stellplatz (separat)', 'n'], ['chargesLoc', 'Nebenkosten ohne Abrechnung an Mieter', 'n'], ['prix', 'Kaufpreis (Urkunde)', 'n'], ['fraisActe', 'Notarkosten', 'n'], ['terrain', 'Anteil Grundstück (oft 20 %)', 'n'], ['tvaRemb', 'Rückerstattete TVA', 'n'], ['amortBase', 'AfA-Basis (Gebäudeanteil)', 'n'], ['amortRate', 'AfA-Satz %', 'n'], ['entretienTotal', 'Instandhaltung/Reparaturen', 'n'], ['fraisDTotal', 'Nicht umgelegte Kosten (Versicherung, Strom, Fonds de travaux)', 'n'], ['banque', 'Kreditinstitut Mietobjekt', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Schuldzinsen 2025', 'n'], ['gerance', 'Verwaltungskosten (Gérance)', 'n'], ['impotFoncier', 'Grundsteuer, Kanal, Müll', 'n'], ['autresF', 'Sonstige Kosten', 'n'], ['forfait', 'Pauschale 35 % (nur Gebäude ≥ 15 Jahre)', 'b'], ['quotePart', 'Vermieteter Anteil % (Standard 100)', 'n'], ['exempt', 'Objekt im Ausland (DBA-befreit)', 'b']] },
+    rental: { label: 'Vermietetes Objekt (190/210)', group: 'Immobilien', icon: 'L', fields: [['adresse', 'Straße + Hausnummer', 't'], ['cp', 'PLZ', 't'], ['localite', 'Ort', 't'], ['etage', 'Etage', 't'], ['cadastre', 'Kataster / Urkunde', 't'], ['acheve', 'Fertigstellung', 'd'], ['achete', 'Kaufdatum', 'd'], ['premiereLocation', 'Erste Vermietung', 'd'], ['mois', 'Monate vermietet 2025', 'n'], ['loyers', 'Kaltmiete 2025 (ohne Nebenkosten)', 'n'], ['garages', 'Miete Garage/Stellplatz (separat)', 'n'], ['chargesLoc', 'Nebenkosten ohne Abrechnung an Mieter', 'n'], ['prix', 'Kaufpreis (Urkunde)', 'n'], ['fraisActe', 'Notarkosten', 'n'], ['terrain', 'Anteil Grundstück (oft 20 %)', 'n'], ['tvaRemb', 'Rückerstattete TVA', 'n'], ['amortBase', 'AfA-Basis (Gebäudeanteil)', 'n'], ['amortRate', 'AfA-Satz %', 'n'], ['amort2Desc', '2. Abschreibung: Bezeichnung (z. B. Küche)', 't'], ['amort2Base', '2. Abschreibung: Wert', 'n'], ['amort2Rate', '2. Abschreibung: Satz in %', 'n'], ['entretienTotal', 'Instandhaltung/Reparaturen', 'n'], ['fraisDTotal', 'Nicht umgelegte Kosten (Versicherung, Strom, Fonds de travaux)', 'n'], ['banque', 'Kreditinstitut Mietobjekt', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Schuldzinsen 2025', 'n'], ['gerance', 'Verwaltungskosten (Gérance)', 'n'], ['impotFoncier', 'Grundsteuer, Kanal, Müll', 'n'], ['autresF', 'Sonstige Kosten', 'n'], ['forfait', 'Pauschale 35 % (nur Gebäude ≥ 15 Jahre)', 'b'], ['quotePart', 'Vermieteter Anteil % (Standard 100)', 'n'], ['exempt', 'Objekt im Ausland (DBA-befreit)', 'b']] },
     homeLoan: { label: 'Kredit Eigenheim (Zinsen)', group: 'Immobilien', icon: 'L2', fields: [['banque', 'Kreditinstitut', 't'], ['relation', 'Zweck (Kauf, Bau, Renovierung)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Schuldzinsen 2025', 'n'], ['subvention', 'Zinszuschuss / Bonifikation', 'n'], ['habitation', 'Wohnung (Bezeichnung)', 't'], ['rue', 'Straße + Nr.', 't'], ['localite', 'Ort', 't'], ['annee', 'Jahr der Verfügbarkeit (Einzug/Fertigstellung)', 'n']] },
     consumerLoan: { label: 'Konsumkredit (Zinsen)', group: 'Sonderausgaben', icon: 'DS', fields: [['creancier', 'Kreditgeber', 't'], ['relation', 'Zweck (Auto, PV-Anlage …)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Zinsen 2025', 'n']] },
     insurance: { label: 'Versicherung', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Versicherer', 't'], ['risque', 'Risiko (Leben, Haftpflicht, Unfall, Kranken …)', 't'], ['prime', 'Prämie 2025 (inkl. Steuern)', 'n']] },
@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 3;
+  const READER = 4;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Stände früherer Programmversionen in Ordnung bringen. Läuft bei jedem Laden und fasst nur eindeutige Fälle an.
   function heal(s) {
@@ -69,6 +69,11 @@
       const g = s.items.find((i) => i !== j && i.type === j.type && i.person === j.person && good(i)); if (!g) return true;
       if (j.data && j.data.lieu && !g.data.lieu) g.data.lieu = j.data.lieu; return false;
     });
+    // 2b) Mietobjekt aus einer älteren Version: Abschreibungssatz stand als Bruchteil (0,02 statt 2 %) → wurde hundertfach zu niedrig gerechnet; offene Vorjahreswerte kennzeichnen
+    s.items.forEach((i) => { if (i.type !== 'rental' || !i.data) return; const d = i.data;
+      ['amortRate', 'amort2Rate'].forEach((k) => { const r = +E.num(d[k]) || 0; if (r > 0 && r < 1) { d[k] = Math.round(r * 1e6) / 1e4; d.tauxFraction = true; } });
+      if (i.prevYear && !i.tplYear) i.tplYear = i.prevYear;
+      if (i.prevYear && !Array.isArray(i.stale)) i.stale = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'].filter((k) => d[k] !== undefined && d[k] !== '' && d[k] !== null); });
     // 3) Derselbe Beleg steht zweimal in der Liste (alt und ohne Ergebnis, neu und geprüft) → den alten Listeneintrag entfernen
     s.docs = s.docs.filter((d) => d.prev || d.verified || d.status === 'liest …' || s.items.some((i) => i.docId === d.id) || !s.docs.some((o) => o !== d && o.verified && o.name === d.name && (d.size === undefined || o.size === d.size)));
   }
@@ -387,12 +392,31 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     };
   })();
   function keepFile(doc, file) { if (!file || file.size > 40e6) { doc.kept = false; return; } doc.kept = true; Files.put(doc.id, file).then((ok) => { if (!ok) doc.kept = false; }); }
+  // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
+  const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
+  const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
+  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
+  const adrKey = (d) => nrm([d && d.adresse, d && d.cp].filter(Boolean).join(' '));
+  function findRental(match) {
+    const rs = S.items.filter((i) => i.type === 'rental' && !i.disabled); match = match || {};
+    if (match.id) { const t = rs.find((i) => i.id === match.id); if (t) return t; }
+    if (match.text) { const hay = ' ' + nrm(match.text) + ' '; const t = rs.filter((i) => { const a = nrm(i.data && i.data.adresse); return a.length > 4 && hay.includes(' ' + a + ' '); }); if (t.length === 1) return t[0]; }
+    return rs.length === 1 ? rs[0] : null;
+  }
+  // Vorlage aus dem Vorjahr gilt als aktualisiert, sobald kein Vorjahreswert mehr offen ist; erledigt ist sie, wenn alle ergänzenden Belege rechnerisch geprüft sind
+  function settleRental(it) {
+    if (it.prevYear && !(it.stale || []).length) it.prevYear = undefined;
+    if (!it.prevYear) { const ds = Object.keys(it.patches || {}).map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); if (ds.length && ds.every((d) => d.verified) && !it.edited) it.status = 'ok'; }
+  }
+  const docItems = (id) => S.items.filter((i) => i.docId === id || (i.patches && i.patches[id]));
   // Einträge eines Belegs lösen (Beleg wird entfernt oder neu gelesen): Was aus einer Vorjahres-Vorlage entstanden ist, wird wieder zur Vorlage – der Rest wird entfernt
   function legacyTpl(it) {       // Stände älterer Programmversionen (ohne it.tpl): Lohnplatzhalter aus dem Vorjahr ist am Arbeitsort erkennbar
     const pd = S.docs.find((d) => d.prev); if (!pd || it.tpl || it.r || it.type !== 'salary' || !it.data || !it.data.lieu) return null;
     return { data: { employer: 'Arbeitgeber (Vorjahr)', lieu: it.data.lieu }, prevYear: pd.prevYear || 'Vorjahr', docId: pd.id };
   }
   function detachItems(docId) {
+    // Ergänzungen an einem Mietobjekt zurücknehmen: vorherige Werte wiederherstellen
+    S.items.forEach((it) => { const pv = it.patches && it.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete it.data[k]; else it.data[k] = pv[k]; if (it.tplYear && YEARLY.includes(k) && pv[k] !== null && !(it.stale || []).includes(k)) (it.stale = it.stale || []).push(k); }); delete it.patches[docId]; if (it.tplYear && (it.stale || []).length) { it.prevYear = it.tplYear; it.status = 'review'; } });
     S.items = S.items.filter((it) => {
       if (it.docId !== docId) return true;
       const t = it.tpl || legacyTpl(it); if (!t) return false;
@@ -461,8 +485,54 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const viaFields = window.Cert160.fromFields(await readFormFields(bytes.slice(0)));
       const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 30000); doc.pages = r.pages; }
       const c = viaFields || window.Cert160.parse(r.layout);
-      return c ? certToResult(c, r.text || '') : readJetons(r.text || '');
+      return c ? certToResult(c, r.text || '') : (readJetons(r.text || '') || readLoanCert(r.text || '') || readRentSummary(r.text || ''));
     } catch (e) { return null; }
+  }
+  // ---------- Zinsbescheinigung der Bank („Certificat … pour l'Administration des contributions directes“) ----------
+  // Wohin gehört der Kredit? Der Anfangssaldo wird mit der Restschuld des Vorjahres verglichen: Mietobjekt, Eigenheim oder sonstiger Kredit.
+  const AMT2 = /(?<![\d.,])-?\d{1,3}(?:[.\s\u00a0\u202f']\d{3})*,\d{2}(?!\d)/;
+  const num2 = (x) => parseFloat(String(x).replace(/[.\s\u00a0\u202f']/g, '').replace(',', '.'));
+  function readLoanCert(text) {
+    const t = String(text || ''); if (!/(solde (re)?d[ûu]|solde restant|capital restant|restschuld|restsaldo)/i.test(t) || !/int[ée]r[êe]ts|zinsen/i.test(t) || !/(certificat|attestation|bescheinigung|contributions directes)/i.test(t)) return null;
+    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const amt = (re) => { for (let i = 0; i < lines.length; i++) { const k = lines[i].search(re); if (k < 0) continue; const m = lines[i].slice(k).match(AMT2) || (lines[i + 1] || '').match(AMT2); if (m) return num2(m[0]); } return null; };
+    const fin = amt(/(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}31[./]12/i), deb = amt(/(solde (re)?d[ûu]|solde restant d[ûu]|capital restant d[ûu]|restschuld|restsaldo)[^\d]{0,12}0?1[./]0?1/i);
+    const int = amt(/int[ée]r[êe]ts ([ée]chus|d[ée]biteurs|pay[ée]s|d[ée]bit[ée]s)|(gezahlte|belastete|f[äa]llige) zinsen|sollzinsen/i); if (int == null || fin == null) return null;
+    const sub = amt(/subvention|bonification|zinssubvention|zinsverg[üu]tung/i) || 0; const ym = t.match(/31[./]12[./](20\d\d)/); const year = ym ? +ym[1] : 2025;
+    const ib = t.replace(/\s/g, '').match(/LU\d{2}(\d{3})/); const bank = (ib && { '001': 'BCEE (Spuerkeess)', '002': 'BIL', '003': 'BGL BNP Paribas' }[ib[1]]) || findName(t, BANKS) || '';
+    const near = (a, b) => a != null && b != null && isFinite(a) && isFinite(b) && Math.abs(a - b) < 1; const debt = (i) => E.num(i.data && i.data.dette);
+    const hit = (ty) => S.items.find((i) => i.type === ty && !i.disabled && (near(debt(i), deb) || near(debt(i), fin)));
+    const rent = hit('rental'), home = hit('homeLoan'), cons = hit('consumerLoan'); const hint = UI.stepHintFor; const rentals = S.items.filter((i) => i.type === 'rental' && !i.disabled);
+    const net = Math.round((int - sub) * 100) / 100; const base = `Zinsen ${year} ${eur2(int)}${sub ? ' (abzüglich Zuschuss ' + eur2(sub) + ')' : ''}, Restschuld am 31.12.${year} ${eur2(fin)}`; const warnings = [];
+    if (rent || (!home && !cons && hint === 'rental' && rentals.length === 1)) {
+      const tr = rent || rentals[0]; const data = { interets: net, dette: fin }; if (!(tr.data && tr.data.banque) && bank) data.banque = bank;
+      if (!rent) warnings.push('Der Kredit wurde dem Mietobjekt zugeordnet, weil der Beleg in diesem Schritt hochgeladen wurde – bitte prüfen.');
+      return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${rent ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}. Dem Mietobjekt „${tr.data.adresse || ''}“ zugeordnet${rent ? ' – der Anfangssaldo stimmt mit der Restschuld aus der Anlage des Vorjahres überein' : ''}. Eintrag in der Anlage 190/210, Abschnitt E.`, household: {}, items: [{ type: 'rental', patch: true, match: { id: tr.id }, person: tr.person, data }], warnings, _verified: !!rent };
+    }
+    const tpl = home || cons; const type = home ? 'homeLoan' : cons ? 'consumerLoan' : hint === 'consumerLoan' ? 'consumerLoan' : 'homeLoan'; const two = /co-?demandeur|co-?emprunteur|mitantragsteller|mitkreditnehmer/i.test(t) && S.hh.regime !== 'single';
+    const data = type === 'homeLoan' ? { banque: (tpl && tpl.data.banque) || bank, dette: fin, interets: int } : { creancier: (tpl && tpl.data.creancier) || bank, dette: fin, interets: net }; if (type === 'homeLoan' && sub) data.subvention = sub;
+    if (!tpl) warnings.push(rentals.length ? 'Wofür ist dieser Kredit? Er passt zu keiner Restschuld aus dem Vorjahr. Gehört er zum Mietobjekt, diesen Eintrag löschen und die Zinsen beim Mietobjekt eintragen.' : 'Bitte prüfen, wofür dieser Kredit ist (Eigenheim oder sonstiger Kredit).');
+    return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${tpl ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}.${tpl ? ' Der Anfangssaldo stimmt mit der Restschuld des Vorjahres überein.' : ''}`, household: {}, items: [{ type, target: tpl && tpl.id, person: tpl ? tpl.person : two ? 'AB' : 'A', personFixed: true, data, confidence: tpl ? 0.97 : 0.6, evidence: 'Zinsbescheinigung ohne KI gelesen' }], warnings, _verified: !!tpl };
+  }
+  // ---------- Mietaufstellung / Abrechnung der Hausverwaltung mit Tabelle je Einheit: Kaltmiete + Nebenkosten = Brutto, Brutto − Verwaltung = Auszahlung ----------
+  function readRentSummary(text) {
+    const t = String(text || ''); if (!/(miet|loyer)/i.test(t) || !/(verwalt|g[ée]rance|honoraires|gestion)/i.test(t)) return null;
+    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()); const G = new RegExp(AMT2.source, 'g'); const rows = [];
+    lines.forEach((l, i) => { const m = l.match(G) || []; if (m.length !== 5) return; const [a, b, c, d, e] = m.map(num2); if (Math.abs(a + b - c) > 0.02 || Math.abs(c - d - e) > 0.02) return; rows.push({ i, a, b, c, d, e, head: l.slice(0, l.search(AMT2)) }); });
+    if (rows.length < 2) return null;
+    const isRow = new Set(rows.map((r) => r.i)); const label = (r) => { const parts = [r.head]; for (let k = r.i - 1, n = 0; k >= 0 && n < 4; k--) { if (isRow.has(k) || AMT2.test(lines[k])) break; if (lines[k]) { parts.unshift(lines[k]); n++; } } return parts.join(' '); };
+    const TOT = /gesamt|total|summe/i; const ti = rows.findIndex((r) => TOT.test(label(r))); if (ti < 1) return null; const T = rows[ti];
+    // Einheiten = die Zeilen direkt vor der Summenzeile, deren Spaltensummen die Summenzeile ergeben
+    let units = null; for (let n = 1; n <= ti && !units; n++) { const u = rows.slice(ti - n, ti); if (['a', 'b', 'c', 'd', 'e'].every((k) => Math.abs(u.reduce((x, r) => x + r[k], 0) - T[k]) < 0.05)) units = u; }
+    if (!units) return null;
+    const park = units.filter((u) => /parking|garage|stellplatz|emplacement|carport|\bbox\b/i.test(label(u))); const dwell = units.filter((u) => !park.includes(u)); const sum = (arr, k) => Math.round(arr.reduce((x, r) => x + r[k], 0) * 100) / 100;
+    const data = { loyers: sum(dwell, 'a'), gerance: T.d }; if (park.length) data.garages = sum(park, 'a');
+    const MON = /januar|februar|m[äa]rz|april|mai|juni|juli|august|september|oktober|november|dezember|janvier|f[ée]vrier|mars|avril|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre/i; const months = new Set(rows.filter((r) => MON.test(r.head)).map((r) => (r.head.match(MON) || [''])[0].toLowerCase())); if (months.size >= 1 && months.size <= 12) data.mois = months.size;
+    const ym = t.match(/\b(20\d\d)\b/); const year = ym ? +ym[1] : 2025; const tr = findRental({ text: t });
+    const warnings = []; if (T.b) warnings.push(`Nebenkosten-Vorauszahlungen ${eur2(T.b)} sind nicht als Miete angesetzt – sie werden mit dem Mieter abgerechnet. Nur wenn es keine Abrechnung gibt, beim Mietobjekt unter „Nebenkosten“ eintragen.`);
+    if (!tr && S.items.some((i) => i.type === 'rental')) warnings.push('Die Aufstellung konnte keinem der Mietobjekte sicher zugeordnet werden – als eigenes Objekt angelegt, bitte prüfen.');
+    const summary = `Gelesen und rechnerisch geprüft: Kaltmiete ${eur2(data.loyers)}${data.garages ? ', Garage/Stellplatz ' + eur2(data.garages) : ''}, Verwaltungskosten ${eur2(T.d)}${data.mois ? ' (' + data.mois + ' Monate)' : ''}.${tr ? ' Dem Mietobjekt „' + (tr.data.adresse || '') + '“ zugeordnet.' : ''} Eintrag in der Anlage 190/210 (Felder 218, 220, 425).`;
+    return { docType: 'Mietaufstellung ' + year, issuer: '', year, summary, household: {}, items: [{ type: 'rental', patch: true, match: tr ? { id: tr.id } : { text: t }, person: tr ? tr.person : 'AB', shareA: 50, data, confidence: 0.97, evidence: 'Mietaufstellung ohne KI gelesen; je Einheit und in der Summe rechnerisch geprüft' }], warnings, _verified: true };
   }
   // ---------- Bescheinigung über Sitzungsgelder (jetons de présence) – z. B. der Gemeinde für Gemeinderat und beratende Kommissionen ----------
   // Rundschreiben L.I.R. Nr. 91/1: Gewinn aus freiem Beruf → Vordruck 100 Seite 6 Abschnitt D. Rechenprobe: Brutto − Pauschalabzug = steuerpflichtiger Betrag.
@@ -506,7 +576,23 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     (Array.isArray(res.items) ? res.items : []).forEach((x) => {
       if (!x || !TYPES[x.type]) return; const data = {}; const allowed = new Set(TYPES[x.type].fields.map((f) => f[0]));
       Object.entries(x.data || {}).forEach(([k, v]) => { if (allowed.has(k) && v !== null && v !== '') { const ty = TYPES[x.type].fields.find((f) => f[0] === k)[2]; data[k] = ty === 'n' ? cleanNum(v) : ty === 'b' ? !!v : v; } });
+      (HIDDEN[x.type] || []).forEach((k) => { const v = (x.data || {})[k]; if (v !== undefined && v !== null && v !== '') data[k] = v; });
       const person = ['A', 'B', 'AB'].includes(x.person) ? x.person : 'A';
+      if (x.type === 'rental' && prev) {      // Anlage des Vorjahres (erneut) eingelesen: vorhandenes Objekt auffrischen, bereits für 2025 aktualisierte Werte behalten
+        const t = adrKey(data) && S.items.find((i) => i.type === 'rental' && adrKey(i.data) === adrKey(data));
+        if (t) {
+          // „frisch“ = Jahreswert, der schon für 2025 aktualisiert wurde (Beleg oder Handeingabe) – bleibt; alle übrigen Jahreswerte kommen neu aus der Vorjahres-Anlage
+          const fresh = YEARLY.filter((k) => t.data[k] !== undefined && t.data[k] !== '' && Array.isArray(t.stale) && !t.stale.includes(k));
+          YEARLY.forEach((k) => { if (!fresh.includes(k)) delete t.data[k]; }); Object.keys(data).forEach((k) => { if (!fresh.includes(k)) t.data[k] = data[k]; });
+          t.stale = YEARLY.filter((k) => !fresh.includes(k) && t.data[k] !== undefined); if (!t.tplYear) t.tplYear = res.year || t.prevYear || 'Vorjahr'; if (!S.docs.some((d) => d.id === t.docId)) t.docId = doc.id; if (x.shareA !== undefined) t.shareA = x.shareA;
+          if (t.stale.length) { if (!t.prevYear) { t.prevYear = t.tplYear; t.status = 'review'; } } else settleRental(t);
+          return;
+        }
+      }
+      if (x.type === 'rental' && x.patch && !prev) {      // Beleg ergänzt ein vorhandenes Mietobjekt
+        const t = findRental(x.match);
+        if (t) { const old = {}; Object.keys(data).forEach((k) => { old[k] = t.data[k] === undefined ? null : t.data[k]; t.data[k] = data[k]; }); t.patches = t.patches || {}; t.patches[doc.id] = old; t.stale = (t.stale || []).filter((k) => !(k in data)); if (!res._verified) t.status = 'review'; settleRental(t); return; }
+      }
       const dup = S.items.find((i) => i.type === x.type && i.person === person && JSON.stringify(i.data) === JSON.stringify(data));
       if (dup) { if (!prev) doc.warnings.push(`${TYPES[x.type].label}: diese Angaben sind bereits erfasst – nicht doppelt übernommen.`); return; }
       if ((x.type === 'salary' || x.type === 'pension') && data.brut && S.items.some((i) => i.type === x.type && i.person === person && !i.prevYear && Math.abs(E.num(i.data?.brut) - E.num(data.brut)) < 1)) { doc.warnings.push(`${TYPES[x.type].label} mit ${data.brut} € brutto ist bereits erfasst – nicht doppelt übernommen.`); return; }
@@ -514,7 +600,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (prev && (x.type === 'salary' || x.type === 'pension')) Object.keys(data).forEach((k) => { if (!['employer', 'lieu', 'fd', 'caisse'].includes(k)) delete data[k]; });
       if (!prev) {
         const isSP = x.type === 'salary' || x.type === 'pension';
-        let tpl = S.items.find((i) => i.prevYear && i.type === x.type && (sameContract(i.data, data) || (isSP && i.person === person))); let partial = false;
+        let tpl = S.items.find((i) => i.prevYear && i.type === x.type && (i.id === x.target || sameContract(i.data, data) || (isSP && i.person === person))); let partial = false;
         // geprüfte Bescheinigung trifft auf einen unvollständigen Eintrag derselben Person (ohne Brutto, z. B. von einer älteren Programmversion): ersetzen statt daneben stellen
         if (!tpl && res._verified && isSP) { tpl = S.items.find((i) => i.type === x.type && i.person === person && !i.prevYear && !i.disabled && !(E.num(i.data?.brut) > 0)); partial = !!tpl; }
         if (tpl) {
@@ -525,7 +611,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         }
       }
       if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data))) return;
-      S.items.push({ id: uid(), type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : st0, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
+      if (x.type === 'rental' && prev) { x._tplYear = res.year || 'Vorjahr'; x._stale = YEARLY.filter((k) => data[k] !== undefined); }
+      S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : st0, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
   }
   async function freeText() {
@@ -691,7 +778,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     else throw new Error('Dateityp nicht unterstützt.');
     doc.text = text.slice(0, 30000);
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
-    { const j = readJetons(text); if (j) return j; }
+    { const j = readJetons(text) || readLoanCert(text) || readRentSummary(text); if (j) return j; }
     return heuristic(text, hint, file.name);
   }
   // ---------- Text anzeigen & zuweisen ----------
@@ -769,7 +856,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const sd = $('#side'); if (sd) sd.scrollTop = 0;
   }
   function docCard(d) {
-    const its = S.items.filter((i) => i.docId === d.id);
+    const its = docItems(d.id);
     return `<div class="doc ${esc(d.status)}"><div class="doc-h"><b>${esc(d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}" data-docstatus="${d.id}">${esc(d.status)}</span></div>
       ${d.prev ? '<div class="pill">Vorjahr · Basisdaten</div>' : ''}${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
       ${docStale(d) ? '<p class="warnline"><b>Mit einer älteren Programmversion gelesen.</b> Datei noch einmal in dieses Fenster ziehen – der alte Stand wird ersetzt.</p>' : ''}${(d.warnings || []).map((w) => `<p class="warnline">${esc(w)}</p>`).join('')}
@@ -871,7 +958,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function onInput(e) {
     const t = e.target;
     if (t.dataset.bind) { const v = t.type === 'checkbox' ? t.checked : t.value; deepSet(S, t.dataset.bind, v); if (t.dataset.bind === 'hh.regime') { if (v === 'married') { S.hh.etatCivil = 'marie'; S.hh.collective = true; } else if (v === 'partners') { S.hh.collective = true; } else { S.hh.collective = false; if (v === 'single') S.hh.etatCivil = S.hh.etatCivil === 'marie' ? 'celibataire' : S.hh.etatCivil; } touch(); render(); return; } if (/collective|settings\.lang|classeManuelle/.test(t.dataset.bind)) { touch(); render(); return; } touch(); return; }
-    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; it.edited = true; touch(); render(); return; } deepSet(it, f, v); it.edited = true; touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
+    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; it.edited = true; touch(); render(); return; } deepSet(it, f, v); it.edited = true; if (it.type === 'rental' && Array.isArray(it.stale)) { const k = f.replace(/^data\./, ''); if (it.stale.includes(k)) { it.stale = it.stale.filter((x) => x !== k); if (!it.stale.length) it.prevYear = undefined; } } touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
   }
   function onClick(e) {
     const t = e.target.closest('button, a[data-tab], [data-toggle], [data-go], [data-jump]'); if (!t || t.closest('#forms')) return;
@@ -879,7 +966,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.tab) { e.preventDefault(); go(d.tab); return; }
     if (d.go) { go(d.go); return; }
     if (d.toggle) { UI.open[d.toggle] = !(UI.open[d.toggle] ?? $('#it_' + d.toggle).querySelector('.item-b')); render(); return; }
-    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; UI.open[it.id] = false; touch(); render(); return; }
+    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if (it.prevYear && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; } UI.open[it.id] = false; touch(); render(); return; }
     if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
     if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
     if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
@@ -951,8 +1038,14 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       list = rest; if (!list.length) return;
     }
     // höchstens 2 parallel
-    const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); const sameAll = redo ? [] : S.docs.filter((d) => !d.prev && d.name === f.name && (d.size === undefined || d.size === f.size) && !/^(liest|OCR)/.test(d.status || '')); const same = sameAll[0] || null; sameAll.slice(1).forEach((d) => { detachItems(d.id); Files.del(d.id); S.docs = S.docs.filter((x) => x !== d); }); await processFile(f, redo && list.length === 1 ? redo : same ? same.id : null, same ? { step: st.k } : null); } };
+    const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); if (redo && list.length === 1) await processFile(f, redo); else await readCurrent(f, st.k); } };
     await Promise.all([run(), run()]);
+  }
+  // Beleg lesen; liegt dieselbe Datei schon in der Liste, wird der alte Stand ersetzt (auch wenn sie früher mehrfach hochgeladen wurde)
+  async function readCurrent(f, stepKey) {
+    const sameAll = S.docs.filter((d) => !d.prev && d.name === f.name && (d.size === undefined || d.size === f.size) && !/^(liest|OCR)/.test(d.status || '')); const same = sameAll[0] || null;
+    sameAll.slice(1).forEach((d) => { detachItems(d.id); Files.del(d.id); S.docs = S.docs.filter((x) => x !== d); });
+    UI.stepForFile = stepKey; await processFile(f, same ? same.id : null, same ? { step: stepKey } : null);
   }
   // ---------- Vorjahreserklärung ----------
   const PREV_TYPES = new Set(['rental', 'homeLoan', 'consumerLoan', 'insurance', 'prevoyance', 'epargneLogement', 'regCompl', 'volontaire', 'don', 'childcare', 'childOutside', 'liberal', 'commercial', 'salary', 'pension', 'note']);
@@ -1019,9 +1112,27 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return { docType: `Steuererklärung ${year || 'Vorjahr'} (Vordruck 100, ausgefülltes PDF)`, issuer: 'ACD', year, summary: `${Object.keys(v).length} ausgefüllte Formularfelder exakt gelesen.`, household: hh, items, warnings: [] };
   }
   function mapForm190(v, year) {
-    const d = { numero: v['A.p1100'], adresse: [v['A.p1100'], v['A.p1101']].filter(Boolean).join(' '), cp: v['A.p1103'], localite: v['A.p1104'], cadastre: v['A.p1106'], acheve: isoDate(v['D.p1107']), achete: isoDate(v['D.p1108']), premiereLocation: isoDate(v['D.p1111']), mois: 12, prix: fnum(v['A.p2209']), fraisActe: fnum(v['A.p2210']), terrain: fnum(v['A.p2212']), tvaRemb: fnum(v['A.p2214']), amortBase: fnum(v['A.p2216']) || fnum(v['A.p3353']), amortRate: fnum(v['A.p3352']), loyers: fnum(v['A.p2218']), garages: fnum(v['A.p2220']), banque: v['A.p4403'], dette: fnum(v['A.p4405']), interets: fnum(v['A.p4406']), gerance: fnum(v['A.p4425']), impotFoncier: fnum(v['A.p4428']), autresF: fnum(v['A.p4432']), quotePart: fnum(v['A.p3355']) || 100 };
+    const txt = (k) => { const x = v[k]; return x === undefined || x === null ? '' : String(x).trim(); };
+    // Der Abschreibungssatz steht im Vordruck oft als Bruchteil (0,02) statt in Prozent (2): intern immer Prozent, die Schreibweise wird gemerkt
+    const rawRates = [fnum(v['A.p3352']), fnum(v['A.p3358'])].filter((x) => x); const frac = rawRates.length > 0 && rawRates.every((x) => x < 1); const pct = (x) => { const n = fnum(x); return n && n < 1 ? Math.round(n * 1e6) / 1e4 : n; };
+    const d = { numero: txt('A.p1100'), adresse: [txt('A.p1100'), txt('A.p1101')].filter(Boolean).join(' '), etage: txt('A.0102') || txt('A.0120'), cp: txt('A.p1103'), localite: txt('A.p1104'), cadastre: txt('A.p1106'), acheve: isoDate(v['D.p1107']), achete: isoDate(v['D.p1108']), premiereLocation: isoDate(v['D.p1111']), mois: 12,
+      prix: fnum(v['A.p2209']), fraisActe: fnum(v['A.p2210']), terrain: fnum(v['A.p2212']), tvaRemb: fnum(v['A.p2214']),
+      amortDesignation: txt('A.p3351'), amortBase: fnum(v['A.p3353']) || fnum(v['A.p2216']) || fnum(v['A.p2208']), amortRate: pct(v['A.p3352']), amort2Desc: txt('A.p3357'), amort2Base: fnum(v['A.p3359']), amort2Rate: pct(v['A.p3358']),
+      loyers: fnum(v['A.p2218']), garages: fnum(v['A.p2220']), chargesLoc: fnum(v['A.p2222']), banque: txt('A.p4403'), relation: txt('A.p4404'), dette: fnum(v['A.p4405']), interets: fnum(v['A.p4406']), gerance: fnum(v['A.p4425']), impotFoncier: fnum(v['A.p4428']), quotePart: fnum(v['A.p3355']) || 100 };
+    if (frac) d.tauxFraction = true;
+    // freie Zeilen unter „Sonstige Kosten“: Grundsteuer dorthin, wo sie hingehört
+    [['A.p4431', 'A.p4432'], ['A.p4435', 'A.p4436']].forEach(([a, b]) => { const n = fnum(v[b]); if (!n) return; if (/foncier|grundsteuer/i.test(txt(a))) d.impotFoncier = (d.impotFoncier || 0) + n; else { d.autresF = (d.autresF || 0) + n; if (txt(a)) d.autresFDesc = txt(a); } });
+    // unveränderliche Blöcke wörtlich mitnehmen: Aktennummer, Steuerbüro, Name, Kaufpreis bei Kauf vom Plan (200–207), Eigentümer (113–118), unentgeltlich abgetretener Anteil
+    const form = {}; const keep = ['F.1', 'A.p1Bureau_Imposition', 'A.p1NomContribuable', 'A.p1112', 'A.p2200', 'A.p2201', 'A.p2202', 'A.p2203', 'A.p2204', 'A.p2205', 'A.p2206', 'A.p2207', 'A.p2215'];
+    for (let n = 113; n <= 118; n++) keep.push('A.' + n, 'F.p1' + n, 'A.p1' + n + 'a', 'A.p1' + n + 'b', 'A.p1' + n + 'c', 'A.p1' + n + 'd');
+    keep.forEach((k) => { if (txt(k)) form[k] = txt(k); }); if (Object.keys(form).length) d.form = form;
     Object.keys(d).forEach((k) => (d[k] === undefined || d[k] === '') && delete d[k]);
-    return { docType: `Anlage 190/210 ${year || 'Vorjahr'} (ausgefülltes PDF)`, issuer: 'ACD', year, summary: `Mietobjekt ${d.adresse || ''} mit Kaufdaten und AfA übernommen.`, household: {}, items: [{ type: 'rental', person: 'AB', shareA: 50, data: d }], warnings: ['Eigentumsanteil (Standard 50/50) und Mieten 2025 prüfen.'] };
+    // Anteil der ersten Person: Zeile mit ihrer Matrikelnummer, sonst erste Zeile
+    const dg = (x) => String(x || '').replace(/\D/g, ''); const mA = dg(S.hh.A && S.hh.A.matricule); let shareA = 50; const rows = [113, 114].map((n) => ({ m: dg(v['F.p1' + n]), q: fnum(v['A.p1' + n + 'a']) || fnum(v['A.p1' + n + 'b']) }));
+    if (rows[0].q && rows[1].q) shareA = (mA && rows[1].m === mA) ? rows[1].q : rows[0].q;
+    const single = !(rows[0].q && rows[1].q) && !txt('A.114');
+    const once = []; if (fnum(v['T.p3324'])) once.push(`Reparaturen ${eur(fnum(v['T.p3324']))} aus ${year || 'dem Vorjahr'} sind einmalig und nicht übernommen.`);
+    return { docType: `Anlage 190/210 ${year || 'Vorjahr'} (ausgefülltes PDF)`, issuer: 'ACD', year, summary: `Mietobjekt ${d.adresse || ''}: Kaufdaten, Eigentümer${d.amort2Base ? ', beide Abschreibungen' : ' und Abschreibung'} übernommen; Miete, Zinsen und Kosten als Vorjahreswerte vorgemerkt.`, household: {}, items: [{ type: 'rental', person: single ? 'A' : 'AB', shareA: single ? undefined : shareA, data: d }], warnings: once };
   }
   function prevPromptExtra() {
     return `\n\nWICHTIG: Dies ist eine Steuererklärung oder ein Steuerbescheid aus einem VORJAHR. Ziel ist, die Stammdaten für 2025 zu übernehmen:
@@ -1033,7 +1144,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const list = Array.from(files || []); if (!list.length) return;
     if (window.WIZ && window.WIZ.onPrevStart) window.WIZ.onPrevStart(); else if (UI.tab !== 'dokumente') go('dokumente');
     for (const file of list) {
-      const doc = { id: uid(), name: file.name, size: file.size, added: new Date().toISOString(), status: 'liest …', prev: true, step: 'prev' }; S.docs.push(doc); render();
+      const again = S.docs.find((d) => d.prev && d.name === file.name && (d.size === undefined || d.size === file.size));
+      const doc = again || { id: uid(), name: file.name, size: file.size, added: new Date().toISOString(), prev: true, step: 'prev' }; Object.assign(doc, { status: 'liest …', error: '', summary: '', warnings: [], hhFilled: 0 }); if (!again) S.docs.push(doc); render();
       try {
         let res = null; const isPdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
         if (isPdf) {
@@ -1044,6 +1156,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
             if (Object.keys(v).some((k) => /^A\.p1101|^A\.p2209|^A\.p2218/.test(k))) res = mapForm190(v, yr);
             else if (v['A.0101'] || v['F.0105'] || v['A.0103']) res = mapForm100(v, yr);
           }
+        }
+        if (!res) {
+          UI.stepHintFor = null; const exact = isPdf ? await tryCert(file, {}) : null;
+          if (exact) { const ty = exact.items && exact.items[0] && exact.items[0].type; const stepKey = (WSTEPS.find((x) => (x.types || []).includes(ty)) || {}).k || 'check'; if (!again) S.docs = S.docs.filter((d) => d !== doc); await readCurrent(file, stepKey); continue; }
         }
         if (!res) {
           if (!CAP.sample) throw new Error('Kein ausfüllbares ACD-PDF erkannt. Für Scans/Fotos der Vorjahreserklärung wird die KI benötigt (API-Schlüssel unter Einstellungen) – oder Daten im nächsten Schritt von Hand eintragen.');
@@ -1109,6 +1225,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     stale.forEach((d) => li.push(`<b>${esc(d.name)}</b> wurde von einer älteren Programmversion nicht vollständig gelesen. Zieh die Datei einfach noch einmal in dieses Fenster – der alte Stand wird ersetzt, mehr ist nicht nötig.`));
     its.forEach((i) => {
       const who = esc(nameOf(i.person)), T = esc(TYPES[i.type]?.label || i.type), sp = i.type === 'salary' || i.type === 'pension';
+      if (i.type === 'rental' && i.prevYear) { const sv = (i.stale || []).filter((k) => i.data[k] !== undefined && i.data[k] !== ''); li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: ${sv.length ? 'noch Werte aus ' + esc(i.prevYear) + ' – ' + sv.map((k) => esc(RLABEL[k] || k) + ' ' + esc(eur2(E.num(i.data[k])))).join(', ') + '. Beleg 2025 hierher ziehen oder unten ändern; stimmt der Wert weiterhin, unten auf „Geprüft“ klicken.' : 'Angaben aus ' + esc(i.prevYear) + ' – unten prüfen und auf „Geprüft“ klicken.'}`); return; }
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
       else if (sp && !(E.num(i.data?.brut) > 0)) { if (!stale.some((d) => d.id === i.docId)) li.push(`${T} für <b>${who}</b>: Der Bruttobetrag fehlt – so wird nichts ins Formular eingetragen. Bescheinigung hochladen oder Brutto unten eintragen.`); }
