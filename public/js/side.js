@@ -109,6 +109,9 @@
     // 2d) In einer älteren Version mit „Geprüft“ bestätigte Vorjahreswerte blieben als „Vorlage“ markiert (kein Knopf mehr, Schritt dauerhaft gelb) → gelten als bestätigt
     s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && !(i.type === 'rental' && Array.isArray(i.stale) && i.stale.some((k) => k !== 'impotFoncier'))) i.prevYear = undefined; });
     learnHouseNo(s); s.items.forEach(vefaRule);
+    // 2e) Bankkredit im Schritt „Versicherungen & Konsumkredite“ hochgeladen, von einer älteren Version aber als Eigenheim-Kredit angelegt → Konsumkredit; der Zweck wird noch erfragt
+    s.items.forEach((i) => { if (i.type !== 'homeLoan' || i.edited || i.prevYear || i.tpl || i.tplYear || !i.docId || (i.data && (i.data.annee || i.data.rue))) return; const dc = docOf(i.docId); if (dc.step !== 'ins') return; const d = i.data || {};
+      i.type = 'consumerLoan'; i.data = { creancier: d.banque || '', dette: d.dette, interets: Math.round(((+E.num(d.interets) || 0) - (+E.num(d.subvention) || 0)) * 100) / 100 }; i.status = 'review'; });
     // 3) Derselbe Beleg steht zweimal in der Liste (alt und ohne Ergebnis, neu und geprüft) → den alten Listeneintrag entfernen
     s.docs = s.docs.filter((d) => d.prev || d.verified || d.status === 'liest …' || s.items.some((i) => i.docId === d.id) || !s.docs.some((o) => o !== d && o.verified && o.name === d.name && (d.size === undefined || o.size === d.size)));
   }
@@ -264,11 +267,20 @@
     const opts = S.hh.regime === 'single' ? [['A', nameOf('A')]] : [['A', nameOf('A')], ['B', nameOf('B')], ['AB', 'Gemeinsam']];
     return `<label class="fld sm"><span>Person</span><select data-ip="${it.id}" data-f="person">${opts.map(([k, l]) => `<option value="${k}" ${it.person === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>${it.person === 'AB' ? `<label class="fld sm"><span>Anteil ${esc(nameOf('A'))} %</span><input data-ip="${it.id}" data-f="shareA" value="${esc(it.shareA ?? 50)}" inputmode="decimal"></label>` : ''}`;
   }
+  // Kredit aus einer Bankbescheinigung: Der Zweck steht nicht auf dem Beleg – ein Klick ordnet ihn zu (Konsumkredit mit Zweck oder eigene Wohnung)
+  function purposeBtns(it) { const b = (what, label) => `<button class="btn sm" data-purpose="${it.id}|${what}">${label}</button>`; return `<span class="purpose">${b('Auto', 'Auto')}${b('PV-Anlage', 'PV-Anlage')}${b('Konsumkredit', 'Anderer Konsum')}${b('home', 'Eigene Wohnung')}</span>`; }
+  function setPurpose(id, what) {
+    const it = S.items.find((i) => i.id === id); if (!it || (it.type !== 'homeLoan' && it.type !== 'consumerLoan')) return; const d = it.data || {};
+    if (what === 'home') { if (it.type === 'consumerLoan') { it.type = 'homeLoan'; it.data = { banque: d.creancier || '', dette: d.dette, interets: d.interets }; } }
+    else { if (it.type === 'homeLoan') { it.type = 'consumerLoan'; it.data = { creancier: d.banque || '', dette: d.dette, interets: Math.round((E.num(d.interets) - E.num(d.subvention)) * 100) / 100 }; } it.data.relation = what; }
+    Object.keys(it.data).forEach((k) => (it.data[k] === undefined || it.data[k] === '') && delete it.data[k]); it.status = 'ok'; it.edited = true; UI.open[it.id] = false; touch(); render();
+  }
   function itemCard(it) {
     const T = TYPES[it.type] || TYPES.note; const open = UI.open[it.id] ?? (it.status === 'review' || !it.docId);
     const extra = it.type === 'rental' ? rentalInfo(it) : it.type === 'homeLoan' ? homeInfo(it) : '';
     return `<div class="item ${it.status === 'review' ? 'review' : ''} ${it.disabled ? 'off' : ''}" id="it_${it.id}"><div class="item-h" data-toggle="${it.id}"><span class="badge">${T.icon}</span><div class="item-t"><b>${esc(T.label)}</b><small>${esc(nameOf(it.person))} · ${esc(itemHeadline(it) || '—')}</small></div>${it.prevYear ? `<span class="pill">Vorlage ${esc(it.prevYear)}</span>` : ''}${it.status === 'review' || it.prevYear ? `<button class="btn sm primary okbtn" data-ok="${it.id}" title="Angaben stimmen – als geprüft markieren">Geprüft ✓</button>` : it.docId ? '<span class="pill">aus Dokument</span>' : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
       ${open ? `<div class="item-b"><div class="grid">${personSel(it)}${T.fields.map(([k, l, ty, op]) => fieldFor(it, k, l, ty, op)).join('')}</div>${it.prevYear && (it.type === 'salary' || it.type === 'pension') ? `<p class="warnline">Platzhalter aus ${esc(it.prevYear)} (Arbeitsort, Fahrtkosten). Lohnbescheinigung 2025 hochladen – sie ersetzt diesen Eintrag automatisch.</p>` : it.prevYear ? `<p class="warnline">Werte aus der Erklärung ${esc(it.prevYear)} übernommen – Beträge auf 2025 aktualisieren (neue Bescheinigung hochladen oder hier ändern). Vertrag beendet? „Nicht berücksichtigen“.</p>` : ''}${it.evidence ? `<p class="evi">Fundstelle: ${esc(it.evidence)}</p>` : ''}${extra}
+        ${(it.type === 'homeLoan' || it.type === 'consumerLoan') && it.docId && !it.prevYear && !(it.data && it.data.annee) ? `<p class="hint">Wofür ist dieser Kredit? ${purposeBtns(it)}</p>` : ''}
         <div class="item-a">${it.status === 'review' || it.prevYear ? `<button class="btn sm primary" data-ok="${it.id}">Geprüft</button>` : ''}<button class="btn sm" data-dup="${it.id}">Duplizieren</button><button class="btn sm" data-dis="${it.id}">${it.disabled ? 'Aktivieren' : 'Nicht berücksichtigen'}</button><button class="btn sm ghost" data-del="${it.id}">Löschen</button></div></div>` : ''}</div>`;
   }
   function fieldFor(it, k, l, ty, op) {
@@ -1144,6 +1156,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.tab) { e.preventDefault(); go(d.tab); return; }
     if (d.go) { go(d.go); return; }
     if (d.toggle) { UI.open[d.toggle] = !(UI.open[d.toggle] ?? $('#it_' + d.toggle).querySelector('.item-b')); render(); return; }
+    if (d.purpose) { const k = d.purpose.indexOf('|'); setPurpose(d.purpose.slice(0, k), d.purpose.slice(k + 1)); return; }
     if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if (it.prevYear && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; } UI.open[it.id] = false; touch(); render(); return; }
     if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
     if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
@@ -1418,8 +1431,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         if (i.data.noIsin) li.push(`<b>${i.data.noIsin.length} Wertpapiere ohne ISIN</b> (${esc(i.data.noIsin.join(', '))}): Der Sitzstaat ist nicht erkennbar. Sitzen alle in einem Staat mit Abkommen (EU, USA, Japan, Großbritannien …)? Dann beim Eintrag auf „Geprüft ✓“ klicken – sie sind als Aktien mit 50 % Befreiung angesetzt. Sonst die ISIN in der Liste ergänzen und die Datei neu hereinziehen.`);
         if (i.data.missGross) li.push(`Bei <b>${esc(i.data.missGross.join(', '))}</b> fehlt in der Liste der Bruttobetrag. Angesetzt ist nur der ausgezahlte Betrag – zu erklären ist aber der Bruttobetrag vor Quellensteuer. Brutto in der Liste ergänzen und die Datei neu hereinziehen, oder den Bruttoertrag beim Eintrag „${esc(i.data.broker || '')}“ erhöhen und „Geprüft ✓“ klicken.`);
       }
-      else if (i.status === 'review' && i.type === 'consumerLoan' && !(i.data && i.data.relation)) li.push(`Kredit ${esc((i.data && i.data.creancier) || '')} (Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}${E.num(i.data && i.data.dette) ? ', Restschuld ' + esc(eur2(E.num(i.data.dette))) : ''}): <b>Wofür ist er?</b> Die Bescheinigung sagt es nicht. Auto, Möbel, PV-Anlage oder anderer Konsum → beim Eintrag den Zweck eintragen und „Geprüft ✓“ klicken. Kauf, Bau oder Umbau der eigenen Wohnung → hier löschen und im Schritt „Eigenheim“ eintragen. Mietobjekt → hier löschen und die Zinsen beim Mietobjekt eintragen.`);
-      else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. Eigene Wohnung → beim Eintrag auf „Geprüft ✓“ klicken. Mietobjekt → Eintrag löschen und die Zinsen beim Mietobjekt eintragen. Auto, Photovoltaik oder anderer Konsum → Eintrag löschen und im Schritt „Versicherungen & Konsumkredite“ eintragen.`);
+      else if (i.status === 'review' && i.type === 'consumerLoan' && !(i.data && i.data.relation)) li.push(`Kredit ${esc((i.data && i.data.creancier) || '')} (Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}${E.num(i.data && i.data.dette) ? ', Restschuld ' + esc(eur2(E.num(i.data.dette))) : ''}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. ${purposeBtns(i)} Gehört er zu einem Mietobjekt, den Eintrag löschen und die Zinsen beim Mietobjekt eintragen.`);
+      else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. ${purposeBtns(i)} Gehört er zu einem Mietobjekt, den Eintrag löschen und die Zinsen beim Mietobjekt eintragen.`);
       else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
     if (li.length) return `<div class="need warnbox openbox"><b>Noch offen in diesem Schritt</b><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></div>`;
