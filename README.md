@@ -4,7 +4,7 @@ Führt Schritt für Schritt durch die luxemburgische Einkommensteuererklärung 2
 Beträge prüfen, der offizielle Vordruck 100 (und die Anlage 190/210) füllt sich dabei von selbst und lässt sich
 am Ende als ausgefülltes PDF speichern.
 
-**Live:** wird nach dem ersten Deploy hier eingetragen.
+**Live:** https://steuererklaerung-production.up.railway.app
 
 ## So kommen Änderungen ins Programm
 
@@ -59,4 +59,5 @@ npm test
 
 ## Hosting
 
-Railway, Dienst aus diesem Repository (Zweig `main`), Start mit `npm start`. Keine Datenbank, keine Variablen nötig.
+Railway-Projekt „Steuererklaerung Luxemburg“, Dienst `steuererklaerung` aus diesem Repository (Zweig `main`), Start mit `npm start`,
+Healthcheck `/healthz`. Keine Datenbank, keine Variablen nötig. Jeder Push auf `main` wird automatisch veröffentlicht.

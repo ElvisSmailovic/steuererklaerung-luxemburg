@@ -541,7 +541,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   const WSTEPS = [
     { k: 'start', t: 'Willkommen', s: 'Start', pages: [1] },
     { k: 'prev', t: 'Vorjahreserklärung als Grundlage', s: 'Vorjahr', opt: true, pages: [1, 2, 3], q: 'Hast du deine Steuererklärung vom Vorjahr (oder den Steuerbescheid) zur Hand?',
-      need: ['Ausgefüllte Erklärung 2024 als PDF – in MyGuichet.lu unter „Meine Vorgänge“ herunterladbar (am genauesten)', 'oder Scan/Foto der Erklärung bzw. des Steuerbescheids 2024', 'Anlage 190/210 des Vorjahres, falls du vermietest'], when: 'Sofort – hast du bereits' },
+      need: ['Ausgefüllte Erklärung 2024 als PDF – am genauesten der ausfüllbare Vordruck 100 der Steuerverwaltung, so wie du ihn eingereicht hast (in MyGuichet.lu unter „Meine Vorgänge“)', 'oder Scan/Foto der Erklärung bzw. des Steuerbescheids 2024', 'Anlage 190/210 des Vorjahres, falls du vermietest'], when: 'Sofort – hast du bereits' },
     { k: 'hh', t: 'Persönliche Angaben & Familie', s: 'Familie', pages: [1, 2, 3],
       need: ['Nationale Matrikelnummer (13 Ziffern) von dir, deinem Partner und den Kindern – steht auf der CNS-Karte', 'Aktennummer der Steuerverwaltung (falls vorhanden, steht auf dem letzten Bescheid)', 'Datum der Heirat bzw. Partnerschaftserklärung'], when: 'Direkt jetzt' },
     { k: 'salary', t: 'Lohn- und Rentenbescheinigungen 2025', s: 'Lohn', types: ['salary', 'pension'], hint: 'salary', pages: [7, 8, 16, 19],
@@ -635,7 +635,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     if (st.k === 'prev') {
       const docs = S.docs.filter((d) => d.prev);
-      h += `${needBox(st)}<label class="drop" for="prevIn"><b>Vorjahreserklärung hierher ziehen oder klicken</b><span>Du kannst die Datei irgendwo in dieses Fenster ziehen. Ausgefülltes PDF aus MyGuichet wird exakt gelesen, Scans/Fotos per KI. Übernommen werden Personalien, Kinder, Adresse, Aktennummer und alle wiederkehrenden Verträge – als Vorlage zum Aktualisieren.</span></label>
+      h += `${needBox(st)}<label class="drop" for="prevIn"><b>Vorjahreserklärung hierher ziehen oder klicken</b><span>Du kannst die Datei irgendwo in dieses Fenster ziehen. Der ausfüllbare Vordruck 100 (PDF mit Formularfeldern) wird exakt gelesen. Scans, Fotos und PDFs ohne Formularfelder brauchen die KI (⚙ Einstellungen). Übernommen werden Personalien, Kinder, Adresse, Aktennummer und alle wiederkehrenden Verträge – als Vorlage zum Aktualisieren.</span></label>
         <div class="doclist">${docs.map(docCard).join('')}</div>${docs.length ? '<p class="hint">Die übernommenen Verträge findest du in den folgenden Schritten mit dem Vermerk „Vorlage“. Dort lädst du jeweils die neue Bescheinigung 2025 hoch – sie ersetzt die Vorlage.</p>' : ''}`;
       return h + `</section>` + navFooter(st);
     }
