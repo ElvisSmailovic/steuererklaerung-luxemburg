@@ -28,11 +28,10 @@ async function server(version) {
 
   // ---------- 1) Seite lädt, Version sichtbar ----------
   await p.goto(URL); await p.waitForTimeout(1200); let s = await st();
-  ok(s.ver === 'v1' && /Version v1/.test(s.tag) && s.step === 'start', '1 Seite lädt vom Server, Version wird angezeigt', s.tag);
+  ok(s.ver === 'v1' && /Version v1/.test(s.tag) && s.step === 'hh' && (await p.evaluate(() => WIZ.steps().length)) === 12 && (await p.$('#prevIn')) && (await p.$('label.prevzone')), '1 Seite lädt vom Server, Version wird angezeigt; erster Schritt enthält Vorjahr und Familie (12 Schritte)', s.tag);
   ok(await p.evaluate(() => document.querySelectorAll('#f100 .fpage img').length === 20 && document.querySelector('#f100 .fpage img').naturalWidth > 500), '1b Formularseiten (Bilder) vom Server geladen');
 
   // ---------- 2) Geführter Ablauf: Vorjahr → Lohn → Prüfen → PDF speichern ----------
-  await p.click('#wNext'); await p.waitForTimeout(300); await p.click('[data-ans="yes"]'); await p.waitForTimeout(200);
   await p.setInputFiles('#prevIn', [path.join(FX, 'Erklaerung_2024.pdf'), path.join(FX, 'Anlage190_2024.pdf')]); await p.waitForTimeout(3500); s = await st();
   ok(s.nom === 'Muster' && s.items >= 9 && s.docs.every((d) => /fertig/.test(d)), '2a Vorjahreserklärung + Anlage übernommen', { items: s.items, docs: s.docs });
   await jump('salary'); await p.waitForTimeout(300); await p.setInputFiles('#fileIn', path.join(FX, 'cert_A.pdf')); await p.waitForTimeout(3500); s = await st();
@@ -102,7 +101,7 @@ async function server(version) {
   await p.evaluate(() => { localStorage.clear(); }); await p.reload(); await p.waitForTimeout(900);
   await p.evaluate(async (b64) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'Erklaerung_2024.pdf', { type: 'application/pdf' })); for (const t of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt })); }, fs.readFileSync(path.join(FX, 'Erklaerung_2024.pdf')).toString('base64'));
   await p.waitForTimeout(3500); s = await st();
-  ok(s.step === 'prev' && s.nom === 'Muster', '7 Hineingezogene Vorjahreserklärung wird übernommen', s.docs);
+  ok(s.step === 'hh' && s.nom === 'Muster', '7 Hineingezogene Vorjahreserklärung wird übernommen', s.docs);
 
   // ---------- 8) Server: Kopfzeilen und Schutz ----------
   const get = (u, h) => new Promise((r) => http.get(URL + u, { headers: h || {} }, (x) => { let n = 0; x.on('data', (c) => { n += c.length; }); x.on('end', () => r({ s: x.statusCode, h: x.headers, n })); }));
@@ -180,7 +179,7 @@ async function server(version) {
   const hh2 = JSON.parse(JSON.stringify(pair.hh)); hh2.A.matricule = '1980010112345'; hh2.B.matricule = '1982020212345';
   const rs = () => c.evaluate(() => { const s = APP.state(); const r = APP.compute(); const o = r.out[Object.keys(r.out)[0]]; const its = s.items.filter((i) => i.type === 'rental'); const it = its[0] || { data: {} }; const rt = (o.rentals || []).find((x) => x.it && x.it.id === it.id); const c190 = rt ? TaxEngine.cases190(rt.it, s, rt.R) : (its[0] ? TaxEngine.cases190(it, s, TaxEngine.rental(it)) : {});      /* Mietobjekt nur aus dem Vorjahr: steht nicht in der Erklärung – die Zuordnung der festen Angaben wird direkt geprüft */ const view = (s.annex && s.annex[it.id] && s.annex[it.id].v) || {}; const stp = (k) => { const i = WIZ.steps().findIndex((x) => x.k === k); return ((document.querySelector('[data-jump="' + i + '"]') || {}).className || '').replace(/stp|cur/g, '').trim(); };
     return { n: its.length, id: it.id, d: it.data, tpl: !!it.prevYear, st: it.status, stale: (it.stale || []).slice().sort().join(','), shareA: it.shareA, net: rt && rt.R.net, c: c190, L: [o.cases['N.1001'], o.cases['N.1002']], view: { loyers: view['A.p2218'], taux: view['A.p3352'], kueche: view['A.p3360'], netto: view['A.p4443'] }, docs: s.docs.filter((d) => !d.prev).map((d) => d.step + ':' + d.status + ':' + (d.verified ? 'geprüft' : 'offen')), prevDocs: s.docs.filter((d) => d.prev).length, other: s.items.filter((i) => ['homeLoan', 'consumerLoan'].includes(i.type)).length, step: WIZ.current().k, rent: stp('rent'), box: Array.from(document.querySelectorAll('.openbox, .okbox, .notebox')).map((e) => e.innerText).join(' | ') }; });
-  const drop = async (files, cond, arg) => { const sel = (await c.evaluate(() => WIZ.current().k)) === 'prev' ? '#prevIn' : '#fileIn'; await c.setInputFiles(sel, files); await c.waitForFunction(cond, arg, { timeout: 20000 }).catch(() => {}); await c.waitForFunction(() => APP.state().docs.every((d) => !/^(liest|OCR)/.test(d.status)), null, { timeout: 20000 }); await c.waitForTimeout(600); };
+  const drop = async (files, cond, arg) => { const sel = '#fileIn'; await c.setInputFiles(sel, files); await c.waitForFunction(cond, arg, { timeout: 20000 }).catch(() => {}); await c.waitForFunction(() => APP.state().docs.every((d) => !/^(liest|OCR)/.test(d.status)), null, { timeout: 20000 }); await c.waitForTimeout(600); };
   const toRent = async () => { await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'rent'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400); };
   await fresh({ hh: hh2, items: [] }); await toRent(); await drop(certs.annex, () => APP.state().items.some((i) => i.type === 'rental')); let v = await rs();
   ok(v.n === 1 && v.tpl && v.d.amortRate === 2 && v.d.amort2Rate === 10 && v.d.amort2Base === 6000 && v.d.tauxFraction === true && v.d.impotFoncier === 40 && v.d.autresF === undefined && v.d.entretienTotal === undefined && v.d.form && v.d.form['A.p2200'] === '40000' && v.shareA === 50 && /impotFoncier/.test(v.stale) && /loyers/.test(v.stale) && v.c['A.p3354'] === 4000 && v.c['A.p3360'] === 600 && v.c['A.p3352'] === 0.02 && v.c['A.0102'] === '2' && v.c['A.p1100'] === '5' && v.c['A.p1101'] === "Rue de l'Exemple" && v.c['A.113'] === 'Max Muster' && v.c['F.1'] === '00123456789' && v.c['A.p2202'] === '150000',
@@ -387,6 +386,11 @@ async function server(version) {
   ok(JSON.stringify(h28) === JSON.stringify({ n: 1, f: 3, st: 'ok', cases: [317.5, 2, 635], abz: -550 }), '28a Rechnungen Chèque-Service: Elternanteil je Rechnung (Probe gegen „Montant à régler“), ein Eintrag für alle Rechnungen, 2 Monate; Pauschale je Monat höchstens 450 € (März 535 € → 450 €)', h28);
   await drop(certs.csa, () => true); h28 = await k28();
   ok(h28.n === 1 && h28.f === 3 && h28.cases[2] === 635, '28b Dieselben Rechnungen noch einmal hochgeladen: nichts doppelt', h28);
+  // 29) Prämienrechnung (Scan) mit falsch gelesenem Betrag, den eine ältere Version schon als geprüft führt: Neu-Lesen zieht den Betrag nach
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'av1', type: 'insurance', person: 'B', status: 'ok', docId: 'dav', data: { compagnie: 'Baloise', risque: 'Lebensversicherung · Vertrag 00/888888', prime: 2157.89, no: '00/888888', src: 'avis' } }],
+    docs: [{ id: 'dav', name: 'praemien_scan.pdf', size: 1, status: 'fertig', step: 'ins', ocr: true, offline: true, reader: 13, summary: 'Seite 1 (bitte vergleichen): Vertrag 00/888888', text: "--- Seite 1 ---\nBALOISE VIE LUXEMBOURG\nContrat n° 00/888888-0 Échéance: 01.12.2025\nAvis d'échéance\nMUSTER MIA\nDécompte de la prime à payer\nLe contrat 00/888888-0 prend effet le 01.12.2014 et expire le 01.12.2046.\n| Total à payer\n157,89 EUR |" }] });
+  await c.reload(); await c.waitForFunction(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return it && it.data.prime < 1000; }, null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(300);
+  { const h = await c.evaluate(() => { const it = APP.state().items.find((i) => i.id === 'av1'); return [it.data.prime, it.status]; }); ok(JSON.stringify(h) === '[157.89,"review"]', '29 Falsch gelesener Betrag einer Prämienrechnung (schon „geprüft“) wird beim Neu-Lesen berichtigt und wieder zum Vergleichen markiert', h); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
@@ -406,7 +410,7 @@ async function server(version) {
   srv.kill(); await new Promise((r) => srv.once('exit', r)); srv = null;
   await p.reload(); await p.waitForTimeout(1800); s = await st();
   const imgs = await p.evaluate(async () => { const urls = window.ASSETS.img100.concat(window.ASSETS.img190, [window.ASSETS.blank100Url, window.ASSETS.blank190Url]); const r = await Promise.all(urls.map((u) => fetch(u).then((x) => x.ok && x.blob()).then((bl) => !!bl && bl.size > 10000).catch(() => false))); return r.filter(Boolean).length + '/' + urls.length; });
-  ok(s.step === 'prev' && s.nom === 'Muster' && /Version v3/.test(s.tag) && /^(\d+)\/\1$/.test(imgs), '9d Start ohne Server: Programm, Daten, alle Formularseiten und leeren Vordrucke sind da', { step: s.step, nom: s.nom, tag: s.tag, dateien: imgs });
+  ok(s.step === 'hh' && s.nom === 'Muster' && /Version v3/.test(s.tag) && /^(\d+)\/\1$/.test(imgs), '9d Start ohne Server: Programm, Daten, alle Formularseiten und leeren Vordrucke sind da', { step: s.step, nom: s.nom, tag: s.tag, dateien: imgs });
   // so startet die Windows-Programmdatei (.exe): Adresse mit ?app=desktop, auch ohne Server
   await p.goto(URL + '?app=desktop'); await p.waitForTimeout(1500);
   const desk = await p.evaluate(() => { const ok = PWA.desktop() && PWA.standalone() && APP.state().hh.A.nom === 'Muster'; document.querySelector('[data-jump="0"]').click(); const start = !!document.querySelector('.appbox'); document.querySelector('#openSettings').click(); const set = (document.querySelector('.appbox') || {}).innerText || ''; const data = document.querySelector('#side').innerText; document.querySelector('#closeSettings').click(); return { ok, start, set: set.slice(0, 22), dataHint: /Datenverzeichnis des Programms/.test(data) }; });

@@ -50,12 +50,12 @@
   const SECTIONS = [['01', 'Personalien', 1], ['02', 'Kinder', 2], ['03', 'Familienstand', 3], ['05', 'Gewerbe (C/A)', 5], ['06', 'Freiberuf (I)', 6], ['07', 'Lohn (S)', 7], ['08', 'Renten (P)', 8], ['09', 'Kapitalvermögen (CM)', 9], ['10', 'Vermietung (L)', 10], ['11', 'Sonstige Einkünfte (D)', 11], ['13', 'Sonderausgaben (DS)', 13], ['14', 'Sonderausgaben (DS)', 14], ['15', 'Sonderausgaben (DS)', 15], ['16', 'Sonderausgaben (DS)', 16], ['17', 'Außergewöhnliche Belastungen (CE)', 17], ['18', 'Diverse Anträge (DD)', 18], ['19', 'Quellensteuern (RD)', 19], ['20', 'Einkommen', 20]];
 
   // ---------- Zustand ----------
-  function defaultState() { return { v: 1, year: 2025, hh: { regime: 'single', collective: false, etatCivil: 'celibataire', classeManuelle: 'auto', A: {}, B: {}, adresse: { pays: 'Luxembourg' } }, children: [], items: [], docs: [], settings: { lang: 'D' }, wiz: { step: 0, ans: {} }, updated: null }; }
+  function defaultState() { return { v: 1, year: 2025, hh: { regime: 'single', collective: false, etatCivil: 'celibataire', classeManuelle: 'auto', A: {}, B: {}, adresse: { pays: 'Luxembourg' } }, children: [], items: [], docs: [], settings: { lang: 'D' }, wiz: { step: 0, layout: 2, ans: {} }, updated: null }; }
   // Gespeicherte Stände älterer Programmversionen auf die aktuelle Struktur bringen.
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 13;
+  const READER = 14;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -155,7 +155,8 @@
     if (!s.hh || typeof s.hh !== 'object') s.hh = d.hh; ['A', 'B', 'adresse'].forEach((k) => { if (!s.hh[k] || typeof s.hh[k] !== 'object') s.hh[k] = d.hh[k]; });
     ['children', 'items', 'docs'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
     if (!s.settings || typeof s.settings !== 'object') s.settings = d.settings;
-    if (!s.wiz || typeof s.wiz !== 'object') s.wiz = d.wiz; if (!s.wiz.ans || typeof s.wiz.ans !== 'object') s.wiz.ans = {}; s.wiz.step = Math.max(0, Math.min(+s.wiz.step || 0, 13));
+    if (!s.wiz || typeof s.wiz !== 'object') s.wiz = d.wiz; if (!s.wiz.ans || typeof s.wiz.ans !== 'object') s.wiz.ans = {}; if (!s.wiz.layout) { s.wiz.step = Math.max(0, (+s.wiz.step || 0) - 2); s.wiz.layout = 2; }      /* Start, Vorjahr und Familie sind ein Schritt geworden */
+    s.wiz.step = Math.max(0, Math.min(+s.wiz.step || 0, 11));
     try { heal(s); } catch (e) { /* unerwarteter Stand: nichts anfassen */ }
     // Auslesen, das durch Schließen/Neuladen unterbrochen wurde
     s.docs.forEach((x) => { if (/^(liest|OCR)/.test(x.status || '')) { x.status = 'Fehler'; x.error = 'Das Auslesen wurde unterbrochen – bitte die Datei noch einmal hochladen.'; } });
@@ -932,6 +933,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : sx, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
     try { mergeLoanTemplates(S); mergeInsuranceTemplates(S); mergeEpargneTemplates(S); } catch (e) { /* Vorlagen bleiben stehen */ }
+    // Beleg des laufenden Jahres im ersten Schritt abgelegt: dorthin einsortieren, wo seine Einträge stehen (dort ist er sichtbar und entfernbar)
+    if (!prev && (!doc.step || doc.step === 'hh' || doc.step === 'prev')) { const it = S.items.find((i) => i.docId === doc.id || (i.patches && i.patches[doc.id]) || (i.data && Array.isArray(i.data.factures) && i.data.factures.some((f) => f.doc === doc.id))); const st = it && WSTEPS.find((x) => (x.types || []).includes(it.type)); if (st) doc.step = st.k; }
   }
   async function freeText() {
     const t = $('#freeText').value.trim(); if (!t || !CAP.sample) return;
@@ -1133,10 +1136,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
 
   // ================= Geführter Assistent =================
   const WSTEPS = [
-    { k: 'start', t: 'Willkommen', s: 'Start', pages: [1] },
-    { k: 'prev', t: 'Vorjahreserklärung als Grundlage', s: 'Vorjahr', opt: true, pages: [1, 2, 3], q: 'Hast du deine Steuererklärung vom Vorjahr (oder den Steuerbescheid) zur Hand?',
-      need: ['Ausgefüllte Erklärung 2024 als PDF – am genauesten der ausfüllbare Vordruck 100 der Steuerverwaltung, so wie du ihn eingereicht hast (in MyGuichet.lu unter „Meine Vorgänge“)', 'oder Scan/Foto der Erklärung bzw. des Steuerbescheids 2024', 'Anlage 190/210 des Vorjahres, falls du vermietest'], when: 'Sofort – hast du bereits' },
-    { k: 'hh', t: 'Persönliche Angaben & Familie', s: 'Familie', pages: [1, 2, 3],
+    { k: 'hh', t: 'Start: Vorjahr, Personen & Familie', s: 'Start', pages: [1, 2, 3],
       need: ['Nationale Matrikelnummer (13 Ziffern) von dir, deinem Partner und den Kindern – steht auf der CNS-Karte', 'Aktennummer der Steuerverwaltung (falls vorhanden, steht auf dem letzten Bescheid)', 'Datum der Heirat bzw. Partnerschaftserklärung'], when: 'Direkt jetzt' },
     { k: 'salary', t: 'Lohn- und Rentenbescheinigungen 2025', s: 'Lohn', types: ['salary', 'pension'], hint: 'salary', pages: [7, 8, 16, 19],
       need: ['Certificat de rémunération 2025 von jedem Arbeitgeber – für dich und deinen Partner', 'Staatsbeamte: Bescheinigung des CGPO', 'Rentner: Rentenbescheinigung der Pensionskasse'], when: 'Bis Ende Februar 2026 vom Arbeitgeber (Post oder Lohnportal)', req: true },
@@ -1159,12 +1159,12 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { k: 'check', t: 'Prüfen', s: 'Prüfen', pages: 'all' },
     { k: 'save', t: 'Speichern & abgeben', s: 'Abgeben', pages: [20] }
   ];
+  const STEP_ALIAS = { start: 'hh', prev: 'hh' };      // „Start“ und „Vorjahr“ sind im ersten Schritt aufgegangen
+  const stepIndex = (k) => WSTEPS.findIndex((x) => x.k === (STEP_ALIAS[k] || k));
   function wStep() { const i = Math.max(0, Math.min(WSTEPS.length - 1, (S.wiz && S.wiz.step) || 0)); return WSTEPS[i]; }
   function stepItems(st) { return S.items.filter((i) => (st.types || []).includes(i.type)); }
   function stepState(st) {
     const ans = S.wiz.ans[st.k];
-    if (st.k === 'start') return S.wiz.step > 0 ? 'done' : 'todo';
-    if (st.k === 'prev') return ans === 'no' ? 'skip' : S.docs.some((d) => d.prev && d.status === 'fertig') ? 'done' : 'todo';
     if (st.k === 'hh') return S.hh.A?.nom && S.hh.A?.matricule && S.hh.adresse?.cp ? 'done' : 'todo';
     if (st.k === 'check') return S.items.length && !openPoints().open.length ? 'done' : 'todo';
     if (st.k === 'save') return S.savedPdf ? 'done' : 'todo';
@@ -1201,7 +1201,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const msg = s === 'review' ? '<span class="pill warn">Noch offen – siehe oben</span>' : s === 'done' ? '<span class="pill good">Schritt erledigt</span>' : s === 'skip' ? '<span class="pill">Übersprungen</span>' : '';
     return `${warn}<div class="wfoot">${i > 0 ? '<button class="btn" id="wPrev">← Zurück</button>' : '<span></span>'}${msg}${last ? '' : `<button class="btn primary" id="wNext">${i === 0 ? 'Los geht’s →' : 'Weiter →'}</button>`}</div>`;
   }
-  function head(st) { const i = S.wiz.step; return `<div class="wnum">Schritt ${i} von ${WSTEPS.length - 1}</div><h1>${esc(st.t)}</h1>`; }
+  function head(st) { const i = S.wiz.step; return `<div class="wnum">Schritt ${i + 1} von ${WSTEPS.length}</div><h1>${esc(st.t)}</h1>`; }
   function needBox(st) { return st.need ? `<div class="need"><b>Das brauchst du</b><ul>${st.need.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${st.when ? `<small>Wann: ${esc(st.when)}</small>` : ''}</div>` : ''; }
   function uploadBox(st) {
     const mode = aiMode();
@@ -1211,16 +1211,6 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function vStep(r) {
     const st = wStep(); let h = `<section class="wstep">${head(st)}${flashBox()}`;
     const ownDocs = () => { const ds = S.docs.filter((d) => d.step === st.k && !d.prev); return ds.length ? `<h3>Hochgeladen</h3><div class="doclist">${ds.slice().reverse().map(docCard).join('')}</div>` : ''; };
-    if (st.k === 'start') {
-      const has = S.items.length || S.docs.length || S.hh.A?.nom;
-      if (window.PWA && !window.PWA.standalone()) h += appBox();   // im installierten Programm steht der Status nur in den Einstellungen
-      h += `<p class="lead">Dieser Assistent führt dich Schritt für Schritt durch die Einkommensteuererklärung 2025. In jedem Schritt steht, welche Unterlagen du brauchst und wann sie kommen. Du lädst sie hoch, prüfst die erkannten Beträge – rechts füllt sich dabei der offizielle Vordruck 100 von selbst.</p>
-        <ol class="howto"><li><b>Unterlagen hochladen</b> oder Beträge eintippen</li><li><b>Prüfen</b>: gelb markierte Werte mit dem Beleg vergleichen</li><li><b>Weiter</b> zum nächsten Schritt – Fragen mit „Nein“ beantworten überspringt, was dich nicht betrifft</li><li>Am Ende: <b>ausgefülltes PDF speichern</b>, unterschreiben, über MyGuichet.lu abgeben (Frist 31.12.2026)</li></ol>
-        <div class="need"><b>Am besten vorher bereitlegen</b><ul><li>Steuererklärung 2024 (PDF aus MyGuichet.lu)</li><li>Lohnbescheinigungen 2025</li><li>Zins- und Versicherungsbescheinigungen 2025</li><li>Abrechnungen Mietobjekt, Broker, Kinderbetreuung</li></ul></div>
-        <p class="hint">${aiMode() === 'offline' ? 'Hinweis: Ohne KI-Schlüssel liest die Datei digitale PDFs per Textsuche und Fotos per Texterkennung. Zuverlässiger geht es mit einem Anthropic-API-Schlüssel unter ⚙ Einstellungen.' : 'Claude liest deine Dokumente aus.'} Deine Daten bleiben in diesem Browser gespeichert.${window.Updater ? ' Programm-Updates kommen von selbst – deine Angaben bleiben dabei erhalten.' : ''}</p>
-        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>${ownDocs()}`;
-      return h + `</section>` + navFooter(st);
-    }
     if (st.opt && !S.wiz.ans[st.k] && !stepItems(st).length && !(st.k === 'prev' && S.docs.some((d) => d.prev))) {
       h += `<div class="question"><p>${esc(st.q)}</p><div class="btnrow"><button class="btn primary" data-ans="yes">Ja</button><button class="btn" data-ans="no">Nein, betrifft mich nicht</button></div></div>${needBox(st)}`;
       return h + `</section>` + navFooter(st);
@@ -1229,13 +1219,17 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       h += `<div class="question skip"><p>Betrifft dich nicht – dieser Schritt wird übersprungen.</p><button class="btn sm" data-ans="yes">Doch, betrifft mich</button></div>`;
       return h + `</section>` + navFooter(st);
     }
-    if (st.k === 'prev') {
-      const docs = S.docs.filter((d) => d.prev);
-      h += `${needBox(st)}<label class="drop" for="prevIn"><b>Vorjahreserklärung hierher ziehen oder klicken</b><span>Du kannst die Datei irgendwo in dieses Fenster ziehen. Der ausfüllbare Vordruck 100 (PDF mit Formularfeldern) wird exakt gelesen. Scans, Fotos und PDFs ohne Formularfelder brauchen die KI (⚙ Einstellungen). Übernommen werden Personalien, Kinder, Adresse, Aktennummer und alle wiederkehrenden Verträge – als Vorlage zum Aktualisieren.</span></label>
-        <div class="doclist">${docs.map(docCard).join('')}</div>${docs.length ? '<p class="hint">Die übernommenen Verträge findest du in den folgenden Schritten mit dem Vermerk „Vorlage“. Dort lädst du jeweils die neue Bescheinigung 2025 hoch – sie ersetzt die Vorlage.</p>' : ''}`;
+    if (st.k === 'hh') {
+      const has = S.items.length || S.docs.length || S.hh.A?.nom; const pdocs = S.docs.filter((d) => d.prev);
+      if (window.PWA && !window.PWA.standalone()) h += appBox();
+      h += `<p class="lead">Schritt für Schritt zur Einkommensteuererklärung 2025: Belege hochladen, erkannte Beträge prüfen – rechts füllt sich der offizielle Vordruck 100 von selbst. Am Ende das PDF speichern und über MyGuichet.lu abgeben (Frist 31.12.2026).</p>
+        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn sm" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
+        <h3>1. Erklärung des Vorjahres <small class="muted">(empfohlen)</small></h3>
+        <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen oder klicken</b><span>Am genauesten der ausfüllbare Vordruck 100, so wie du ihn eingereicht hast (MyGuichet.lu → „Meine Vorgänge“); Anlage 190/210, falls du vermietest. Übernommen werden Personen, Kinder, Anschrift und Aktennummer. Die Beträge von 2024 kommen <b>nicht</b> in die Erklärung 2025 – sie stehen in den folgenden Schritten nur als Kontrollliste, damit du siehst, wofür noch ein Beleg fehlt.</span></label>
+        ${pdocs.length ? `<div class="doclist">${pdocs.map(docCard).join('')}</div>` : ''}
+        <h3>2. Personen & Familie</h3>${needBox(st)}${ownDocs()}${vHaushalt(r).replace(/<section><h1>Haushalt<\/h1>/, '<section>')}`;
       return h + `</section>` + navFooter(st);
     }
-    if (st.k === 'hh') { h += needBox(st) + ownDocs() + vHaushalt(r).replace(/<section><h1>Haushalt<\/h1>/, '<section>'); return h + `</section>` + navFooter(st); }
     if (st.k === 'check') {
       const op = openPoints();
       h += `<p class="lead">Hier steht, was noch fehlt und was das Programm angenommen hat. Rechts siehst du alle Seiten des Vordrucks – blättere sie einmal durch.</p>`;
@@ -1363,7 +1357,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   async function dropFiles(files) {
     const list = Array.from(files || []).filter(Boolean); if (!list.length) return;
     const st = wStep(); UI.settings = false; UI.assign = null; UI.flash = null;
-    if (st.k === 'prev') { S.wiz.ans.prev = 'yes'; touch(); return onPrevFiles(list); }
+    if (st.k === 'hh' && UI.dropPrev) { UI.dropPrev = false; S.wiz.ans.prev = 'yes'; touch(); return onPrevFiles(list); }
     if (st.opt && st.types && S.wiz.ans[st.k] !== 'yes') { S.wiz.ans[st.k] = 'yes'; touch(); }
     return onFiles(list);
   }
@@ -1373,9 +1367,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!redo) {
       const decl = [], rest = []; for (const f of list) ((await isDeclaration(f)) ? decl : rest).push(f);
       if (decl.length) {
-        const pi = WSTEPS.findIndex((x) => x.k === 'prev'); S.wiz.ans.prev = 'yes';
-        if (!rest.length && st.k !== 'prev') { S.wiz.step = pi; UI.flash = { text: 'Das ist eine ausgefüllte Steuererklärung – sie wird hier als Vorjahres-Grundlage übernommen.', kind: 'info' }; }
-        else if (st.k !== 'prev') UI.flash = { text: `Ausgefüllte Steuererklärung erkannt (${decl.map((f) => esc(f.name)).join(', ')}) – als Vorjahres-Grundlage übernommen. <a href="#" data-jump="${pi}">→ Schritt ${pi} ansehen</a>`, kind: 'info' };
+        const pi = stepIndex('prev'); S.wiz.ans.prev = 'yes';
+        if (!rest.length && st.k !== 'hh') { S.wiz.step = pi; UI.flash = { text: 'Das ist eine ausgefüllte Steuererklärung – sie wird hier als Vorjahres-Grundlage übernommen.', kind: 'info' }; }
+        else if (st.k !== 'hh') UI.flash = { text: `Ausgefüllte Steuererklärung erkannt (${decl.map((f) => esc(f.name)).join(', ')}) – als Vorjahres-Grundlage übernommen. <a href="#" data-jump="${pi}">→ Schritt ${pi + 1} ansehen</a>`, kind: 'info' };
         touch(); await onPrevFiles(decl);
       }
       list = rest; if (!list.length) return;
@@ -1565,6 +1559,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
       // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
       try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
+        // Prämienrechnungen (Scan), bei denen schon etwas bestätigt ist: nur die Beträge je Vertrag nachziehen, wenn die neue Lesung eindeutig etwas anderes ergibt (z. B. 2.450 € → 450 €) – nichts löschen, nichts Neues anlegen
+        if (res && !res._verified && hasOk && !wasHeur && Array.isArray(res.items)) { let ch = 0; res.items.forEach((x) => { const no = x && x.data && x.data.no; if (!no || x.data.alt != null) return; const it = S.items.find((i) => i.docId === d.id && i.data && i.data.no === no && !i.edited && i.type === x.type); if (!it) return; const k = it.type === 'insurance' ? 'prime' : 'montant'; const nv = +E.num(x.data[k]); if (nv > 0 && Math.abs(nv - (+E.num(it.data[k]) || 0)) > 0.005) { it.data[k] = nv; delete it.data.alt; it.status = 'review'; ch++; } }); if (ch) { if (tmp.text) d.text = tmp.text; n++; } }
         if (res && (res._verified || (!res._heur && d.offline && (!hasOk || wasHeur)))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
       d.reader = READER; touch();      // erst jetzt als gelesen merken – ein Abbruch mittendrin wiederholt den Beleg beim nächsten Start
     }
@@ -1607,7 +1603,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const f208 = ['A.p2201', 'A.p2202', 'A.p2203', 'A.p2204', 'A.p2205', 'A.p2207'].reduce((x, k) => x + g(k), 0), base = +E.num(i.data.amortBase) || 0; return f208 > 0 && base > 0 && Math.abs(f208 - base) > 1 ? { f208, base } : null;
   }
   function openPoints() {
-    const open = [], assume = []; const add = (arr, k, text) => arr.push({ k, si: WSTEPS.findIndex((x) => x.k === k), text });
+    const open = [], assume = []; const add = (arr, k, text) => arr.push({ k: STEP_ALIAS[k] || k, si: stepIndex(k), text });
     const hh = S.hh || {}; const two = hh.regime === 'married' || hh.regime === 'partners'; const dg = (x) => String(x || '').replace(/\D/g, '');
     if (!(hh.A && hh.A.nom) || dg(hh.A && hh.A.matricule).length !== 13) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) der ersten Person fehlt.');
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
@@ -1686,7 +1682,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     document.addEventListener('change', (e) => { if (e.target.id === 'formIn') onFormFiles(e.target.files); if (e.target.id === 'importJson') { const f = e.target.files[0]; if (f) f.text().then((t) => { try { const j = JSON.parse(t); if (j && j.v) { if (window.Updater) window.Updater.backup('vor dem Laden einer Projektdatei'); S = migrate(j); UI.settings = false; UI.flash = { text: 'Projektdatei geladen – alle Angaben sind übernommen.', kind: 'info' }; touch(); render(); } else flash('Das ist keine Projektdatei dieses Programms.', 'warn'); } catch (er) { flash('Die Datei konnte nicht gelesen werden.', 'warn'); } }); } });
     const hasFiles = (e) => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.from(t).some((x) => x === 'Files' || x === 'application/x-moz-file'); };
     const dragOff = () => document.body.classList.remove('dragging'); let dragTimer = null;
-    const dragOn = (e) => { if (!hasFiles(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (er) { /* */ } const st = wStep(); document.body.dataset.droplabel = st.k === 'prev' ? 'Loslassen – Vorjahreserklärung wird übernommen' : `Loslassen – wird in „${st.t}“ gelesen`; document.body.classList.add('dragging'); clearTimeout(dragTimer); dragTimer = setTimeout(dragOff, 1500); };
+    const dragOn = (e) => { if (!hasFiles(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (er) { /* */ } const st = wStep(); document.body.dataset.droplabel = st.k === 'hh' && e.target && e.target.closest && e.target.closest('.prevzone') ? 'Loslassen – Vorjahreserklärung wird übernommen' : `Loslassen – wird in „${st.t}“ gelesen`; document.body.classList.add('dragging'); clearTimeout(dragTimer); dragTimer = setTimeout(dragOff, 1500); };
     window.addEventListener('dragenter', dragOn); window.addEventListener('dragover', dragOn);
     window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) dragOff(); });
     window.addEventListener('drop', (e) => {
@@ -1695,7 +1691,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (!fs.length && dt.items) fs = Array.from(dt.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
       fs = fs.filter((f) => f.size > 0 || f.type);
       if (!fs.length) { flash('Hier kam keine Datei an. Speichere das Dokument zuerst auf dem Computer (z. B. aus der E-Mail oder aus MyGuichet in den Ordner „Downloads“) und ziehe es von dort herein – oder klicke auf das gestrichelte Feld und wähle die Datei aus.', 'warn'); return; }
-      dropFiles(fs);
+      UI.dropPrev = !!(e.target && e.target.closest && e.target.closest('.prevzone')); dropFiles(fs);
     });
     render();
     initCaps();
