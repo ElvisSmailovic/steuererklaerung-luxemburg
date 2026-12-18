@@ -379,6 +379,8 @@
     set('A.0107', pA.lieuNaissance); set('A.0110', pA.profession); set('A.0112', pA.tel); set('A.0114', pA.email);
     if (collective) { set('A.0102', B.nom); set('A.0104', B.prenom); if (B.matricule) set('F.0106', String(B.matricule).replace(/\D/g, '')); set('A.0108', B.lieuNaissance); set('A.0111', B.profession); set('A.0113', B.tel); set('A.0115', B.email); }
     const ad = hh.adresse || {}; set('A.0116', ad.numero); set('A.0117', ad.rue); set('A.0120', ad.cp); set('A.0121', ad.localite); set('A.0124', ad.pays || 'Luxembourg');
+    // Zusammen veranlagte Ehepartner/Partner: gleiche Anschrift auch in der Spalte des Partners
+    if (collective) { set('A.0118', ad.numero); set('A.0119', ad.rue); set('A.0122', ad.cp); set('A.0123', ad.localite); set('A.0125', ad.pays || 'Luxembourg'); }
     if (hh.dossier) set('F.0109', String(hh.dossier).replace(/\D/g, ''));
     // Kinder
     const kidA = kidsHH.filter((k) => ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1) === null || ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1) < 21);

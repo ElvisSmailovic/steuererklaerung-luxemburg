@@ -42,6 +42,8 @@ async function server(version) {
   const PDFLib = require(path.join(ROOT, 'public/vendor/pdf-lib.min.js')); const form = (await PDFLib.PDFDocument.load(fs.readFileSync(pdfPath))).getForm();
   const fv = (n) => { try { return form.getTextField(n).getText(); } catch (e) { return null; } };
   ok(fv('A.0101') === 'Muster' && /^\d{13}$/.test(fv('F.0105') || '') && +fv('N.0701') > 1000 && +fv('T.2038') > 1000, '2c Ausgefülltes PDF gespeichert, Eingabe- und Summenfelder stimmen', { nom: fv('A.0101'), brut: fv('N.0701'), zvE: fv('T.2038'), datei: dl.suggestedFilename() });
+  const sel = (n) => { try { return (form.getDropdown(n).getSelected() || [])[0] || ''; } catch (e) { return null; } };
+  ok(fv('A.0117') && fv('A.0118') === fv('A.0116') && fv('A.0119') === fv('A.0117') && fv('A.0122') === fv('A.0120') && fv('A.0123') === fv('A.0121') && sel('A.0125') === sel('A.0124') && /LUXEMBOURG/i.test(sel('A.0125')), '2c2 Verheiratet: gleiche Anschrift auch in der Spalte des Ehepartners', { strasse: fv('A.0118') + ' ' + fv('A.0119'), ort: fv('A.0122') + ' ' + fv('A.0123'), land: sel('A.0125') });
   await p.evaluate(() => { const c = document.querySelector('[data-closedlg]'); if (c) c.click(); }); await p.waitForTimeout(200);
 
   // Handeingaben: links im Assistenten und rechts im Formular
