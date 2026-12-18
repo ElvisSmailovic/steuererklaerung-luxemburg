@@ -52,6 +52,8 @@ auf einem echten Windows aus und prüft, dass das Programmfenster startet.
 - Wird eine vorhandene Struktur umgebaut: in `public/js/side.js` `SCHEMA` um 1 erhöhen und in `MIGRATIONS`
   einen Schritt ergänzen, der alte Stände umwandelt. `migrate()` läuft bei jedem Laden.
 - Wird ein Leser besser (Lohnbescheinigung, Sitzungsgelder, Textsuche, Texterkennung): in `public/js/side.js` `READER` um 1 erhöhen.
+- **Grundregel für jedes Steuerjahr:** Werte aus der Vorjahreserklärung kommen nicht in die neue Erklärung. Sie bleiben nur als Kontrollliste („aus dem Vorjahr – nicht in der Erklärung“). Ein Vorjahres-Eintrag zählt erst, wenn ein Beleg des neuen Jahres ihn ersetzt, wenn er geändert wird oder wenn der Nutzer „Gilt auch 2025“ wählt (`isRef()` / `effState()` in `side.js`). Feste Angaben (Personen, Anschrift, Kinder, Kauf- und Abschreibungsdaten eines Mietobjekts) werden weiter übernommen, Jahresbeträge nicht. Fehlende Einkünfte halten den Schritt offen, fehlende Abzüge nicht.
+- In den langen einzeiligen Anweisungen keine `//`-Kommentare mitten in die Zeile setzen (sie kommentieren den Rest aus) – `/* */` verwenden.
   Dann liest das Programm nach dem Update alle Belege, die bisher nicht vollständig gelesen wurden, von selbst neu
   (die Dateien liegen auf dem Gerät in der IndexedDB `lux-steuer-dateien`; bestätigte oder von Hand geänderte Einträge bleiben unberührt).
 - Keine echten Steuerdaten, Belege oder API-Schlüssel ins Repository legen – auch keine echten Beträge als Beispiele in Kommentaren. Testdaten sind erfunden (Haushalt „Muster“).

@@ -21,7 +21,7 @@
   function blankStore() { return { v: {}, manual: {}, auto: {} }; }
   function annexList() {
     const S = stores(); const out = [];
-    S.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((it) => { S.annex[it.id] = S.annex[it.id] || blankStore(); out.push({ key: 'r:' + it.id, label: 'Anlage 190/210 – ' + (it.data?.adresse || 'Mietobjekt'), store: S.annex[it.id], item: it }); });
+    const E2 = window.APP.eff ? window.APP.eff() : S; E2.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((it) => { S.annex[it.id] = S.annex[it.id] || blankStore(); out.push({ key: 'r:' + it.id, label: 'Anlage 190/210 – ' + (it.data?.adresse || 'Mietobjekt'), store: S.annex[it.id], item: it }); });
     S.annexExtra.forEach((x) => { x.store = x.store || blankStore(); out.push({ key: 'x:' + x.id, label: 'Anlage 190/210 – ' + (x.label || 'eigene'), store: x.store, extra: x }); });
     return out;
   }
@@ -95,7 +95,7 @@
   function pdfFiles() {
     const S = stores(); const r = window.APP.compute(); const files = [];
     Object.keys(r.out).forEach((sc) => { const st = S.forms[sc]; if (!st) return; const nm = sc === 'B' ? S.hh.B : S.hh.A; files.push({ kind: '100', label: 'Vordruck 100' + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Vordruck100_2025_${(nm?.nom || st.v['A.0101'] || 'Erklaerung').replace(/[^\wÀ-ÿ-]+/g, '_')}${sc === 'B' ? '_' + (nm?.prenom || 'B') : ''}.pdf`, store: st }); });
-    Object.keys(r.out).forEach((sc) => { const sheets = window.TaxEngine.cases180(S, sc); sheets.forEach((cs, i) => files.push({ kind: '180', label: 'Anlage 180 – Kapitalerträge je Staat' + (sheets.length > 1 ? ` (Blatt ${i + 1} von ${sheets.length})` : '') + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Anlage180_2025${sc === 'AB' ? '' : '_' + sc}${sheets.length > 1 ? '_Blatt' + (i + 1) : ''}.pdf`, cases: cs })); });
+    Object.keys(r.out).forEach((sc) => { const sheets = window.TaxEngine.cases180(window.APP.eff ? window.APP.eff() : S, sc); sheets.forEach((cs, i) => files.push({ kind: '180', label: 'Anlage 180 – Kapitalerträge je Staat' + (sheets.length > 1 ? ` (Blatt ${i + 1} von ${sheets.length})` : '') + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Anlage180_2025${sc === 'AB' ? '' : '_' + sc}${sheets.length > 1 ? '_Blatt' + (i + 1) : ''}.pdf`, cases: cs })); });
     annexList().forEach((a, i) => files.push({ kind: '190', label: a.label, name: `Anlage190-210_2025_${i + 1}_${(a.item?.data?.adresse || a.extra?.label || 'Objekt').replace(/[^\wÀ-ÿ-]+/g, '_')}.pdf`, store: a.store }));
     return files;
   }

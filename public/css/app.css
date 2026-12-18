@@ -259,3 +259,5 @@ body.dragging::after{content:attr(data-droplabel);position:fixed;inset:10px;z-in
 .appbox{border-left:5px solid var(--accent)} .appbox p{margin:6px 0} .appbox .btnrow{margin:8px 0 4px;align-items:center}
 
 .purpose{display:inline-flex;flex-wrap:wrap;gap:6px;margin:4px 0;vertical-align:middle}
+
+.refbox{border-left:5px solid #8a8f98;background:var(--sheet)} .reflist{margin:6px 0 0;padding-left:18px} .reflist li{margin:6px 0} .reflist small{display:block} .reflist .btnrow{display:inline-flex;gap:6px;margin-left:8px;flex-wrap:wrap}

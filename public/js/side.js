@@ -168,7 +168,24 @@
   function scopes() { const hh = S.hh; if ((hh.regime === 'married' || hh.regime === 'partners') && hh.collective) return ['AB']; const s = ['A']; if (hasB()) s.push('B'); return s; }
   function hasB() { return S.hh.regime !== 'single' && (S.hh.B?.prenom || S.hh.B?.nom || S.items.some((i) => i.person === 'B' || i.person === 'AB')); }
   function nameOf(p) { if (p === 'A') return S.hh.A?.prenom || 'Person A'; if (p === 'B') return S.hh.B?.prenom || 'Person B'; return 'Gemeinsam'; }
+  /* GRUNDREGEL (gilt für jedes Steuerjahr): Werte aus der Vorjahreserklärung kommen NICHT in die neue Erklärung.
+     Sie bleiben im Hintergrund als Kontrollliste („Was hattest du letztes Jahr – fehlt dafür noch ein Beleg?“).
+     In die Erklärung kommt ein Eintrag aus dem Vorjahr erst, wenn ein Beleg des neuen Jahres ihn ersetzt, wenn du ihn änderst
+     oder wenn du ausdrücklich „Gilt auch 2025“ wählst. Fest bleibende Angaben (Personen, Anschrift, Kinder, Kaufdaten und
+     Abschreibung eines Mietobjekts) werden weiter übernommen; nur Jahresbeträge nicht. */
+  const INCOME = new Set(['salary', 'pension', 'rental', 'capital', 'liberal', 'commercial', 'jetons']);
+  function fromPrevDoc(i) { return !!(i && i.docId && (S.docs.find((d) => d.id === i.docId) || {}).prev); }
+  function isRef(i) {
+    if (!i || i.disabled || i.y2025 || i.edited) return false;
+    if (i.type === 'rental') return !!i.prevYear;      // Mietobjekt: wird aktiv, sobald die Jahreswerte 2025 da sind (settleRental)
+    return !!(i.prevYear || fromPrevDoc(i));
+  }
+  // Arbeitskopie für Rechnung und Formular: ohne Vorjahres-Einträge; bei Mietobjekten ohne die noch nicht erneuerten Jahreswerte
+  function effState() {
+    const x = Object.assign({}, S); x.items = S.items.filter((i) => !isRef(i)).map((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.stale.length || i.edited) return i; const c = Object.assign({}, i, { data: Object.assign({}, i.data) }); i.stale.forEach((k) => { delete c.data[k]; }); return c; }); return x;
+  }
   function computeAll() {
+    const S0 = S; S = effState(); try {
     const out = {}; for (const sc of scopes()) out[sc] = E.compute(S, sc);
     let cmp = null;
     if (S.hh.regime === 'married' || S.hh.regime === 'partners') {
@@ -176,6 +193,7 @@
       cmp = { coll: coll.summary, indiv: { A: a.summary, B: b.summary, total: a.summary.soldeInklCadep + b.summary.soldeInklCadep, tax: a.summary.taxTotal + b.summary.taxTotal } };
     }
     UI.lastResult = { out, cmp }; return UI.lastResult;
+    } finally { S = S0; }
   }
 
   // ---------- Speichern ----------
@@ -1125,7 +1143,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (st.k === 'hh') return S.hh.A?.nom && S.hh.A?.matricule && S.hh.adresse?.cp ? 'done' : 'todo';
     if (st.k === 'check') return S.items.length && !openPoints().open.length ? 'done' : 'todo';
     if (st.k === 'save') return S.savedPdf ? 'done' : 'todo';
-    const its = stepItems(st).filter((i) => !i.disabled);
+    const its = stepItems(st).filter((i) => !i.disabled && (!isRef(i) || INCOME.has(i.type)));
     if (st.opt && ans === 'no' && !its.length) return 'skip';
     if (!its.length) return 'todo';
     if (its.some((i) => i.status === 'review' || i.prevYear)) return 'review';
@@ -1215,10 +1233,18 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
     h += openBox(st) + noteBox(st) + needBox(st) + uploadBox(st);
     if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
-    h += `<h3>Erfasste Angaben${its.length ? ` <small class="muted">(${its.length})</small>` : ''}</h3>${its.length ? its.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}
+    const act = its.filter((i) => !isRef(i)), refs = its.filter(isRef);
+    h += `<h3>Erfasste Angaben${act.length ? ` <small class="muted">(${act.length})</small>` : ''}</h3>${act.length ? act.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}${refBox(refs)}
       <div class="btnrow addrow">${st.types.map((ty) => `<button class="btn sm" data-addtype="${ty}">+ ${esc(TYPES[ty].label)} selbst eintragen</button>`).join('')}</div>`;
     if (st.k === 'rent' && its.length) h += '<p class="hint">Rechts oben findest du für jedes Mietobjekt einen eigenen Reiter „Anlage 190/210“.</p>';
     return h + `</section>` + navFooter(st);
+  }
+  // Kontrollliste aus dem Vorjahr: steht NICHT in der Erklärung
+  function refBox(refs) {
+    if (!refs.length) return ''; const yr = refs.map((i) => i.prevYear || (S.docs.find((d) => d.id === i.docId) || {}).prevYear).find(Boolean) || 'Vorjahr';
+    const hint = (i) => (i.type === 'volontaire' ? ' Hinweis: Feld 1501 ist nur für die gesetzliche Sozialversicherung (CNS, Pensionskasse) – nicht für eine private Krankenversicherung.' : '');
+    const row = (i) => { const T = TYPES[i.type] || TYPES.note; const inc = INCOME.has(i.type); return `<li><b>${esc(T.label)}</b> · ${esc(nameOf(i.person))} · ${esc(itemHeadline(i) || '—')}${inc ? ' <span class="pill">Einkünfte – Beleg 2025 nötig</span>' : ''}<small class="muted">${esc(hint(i))}</small><span class="btnrow"><button class="btn sm" data-ok="${i.id}" title="Gleicher Vertrag, gleicher Betrag 2025 – in die Erklärung übernehmen">Gilt auch 2025</button><button class="btn sm" data-y25edit="${i.id}">Betrag 2025 eintragen</button><button class="btn sm ghost" data-dis="${i.id}">Gibt es nicht mehr</button></span></li>`; };
+    return `<div class="need refbox"><b>Aus der Erklärung ${esc(yr)} – nur zur Kontrolle, nicht in der Erklärung 2025</b><p class="hint">Diese Einträge hattest du letztes Jahr. Sie zählen erst, wenn ein Beleg 2025 hochgeladen wird (er ersetzt den Eintrag von selbst) oder wenn du hier „Gilt auch 2025“ oder „Betrag 2025 eintragen“ wählst.</p><ul class="reflist">${refs.map(row).join('')}</ul></div>`;
   }
   function appBox() {
     const P = window.PWA; if (!P || !P.supported()) return '';
@@ -1256,8 +1282,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.tab) { e.preventDefault(); go(d.tab); return; }
     if (d.go) { go(d.go); return; }
     if (d.toggle) { UI.open[d.toggle] = !(UI.open[d.toggle] ?? $('#it_' + d.toggle).querySelector('.item-b')); render(); return; }
+    if (d.y25edit) { const it = S.items.find((i) => i.id === d.y25edit); if (it) { it.y2025 = true; it.prevYear = undefined; it.stale = []; it.status = 'review'; UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } return; }
     if (d.purpose) { const k = d.purpose.indexOf('|'); setPurpose(d.purpose.slice(0, k), d.purpose.slice(k + 1)); return; }
-    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if (it.prevYear && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; } UI.open[it.id] = false; touch(); render(); return; }
+    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if ((it.prevYear || fromPrevDoc(it)) && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; it.y2025 = true; } UI.open[it.id] = false; touch(); render(); return; }
     if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
     if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
     if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
@@ -1524,13 +1551,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function docStale(d) { if (d.prev || d.verified || d.kept || (d.reader || 0) >= READER || d.status !== 'fertig' || !d.offline) return false; const its = S.items.filter((i) => i.docId === d.id); return !its.length || its.some((i) => (i.type === 'salary' || i.type === 'pension') && !(E.num(i.data?.brut) > 0)); }
   // Was ist in diesem Schritt noch offen – in klaren Worten
   function openBox(st) {
-    const its = stepItems(st).filter((i) => !i.disabled); const docs = S.docs.filter((d) => d.step === st.k && !d.prev); const stale = docs.filter(docStale); const li = [];
+    const its = stepItems(st).filter((i) => !i.disabled && (!isRef(i) || INCOME.has(i.type))); const docs = S.docs.filter((d) => d.step === st.k && !d.prev); const stale = docs.filter(docStale); const li = [];
     stale.forEach((d) => li.push(`<b>${esc(d.name)}</b> wurde von einer älteren Programmversion nicht vollständig gelesen. Zieh die Datei einfach noch einmal in dieses Fenster – der alte Stand wird ersetzt, mehr ist nicht nötig.`));
     its.forEach((i) => {
       const who = esc(nameOf(i.person)), T = esc(TYPES[i.type]?.label || i.type), sp = i.type === 'salary' || i.type === 'pension';
       if (annexOld(i)) li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: Die <b>Anlage 190/210 des Vorjahres</b> wurde von einer älteren Programmversion übernommen – ohne Kaufpreis-Block (Felder 200–208), zweite Abschreibung (z. B. Küche), Eigentümer und Aktennummer. Zieh die Datei noch einmal in dieses Fenster; bereits aktualisierte Werte für 2025 bleiben erhalten.`);
       if (i.type === 'rental' && i.prevYear) { const sv = (i.stale || []).filter((k) => i.data[k] !== undefined && i.data[k] !== ''); li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: ${sv.length ? 'noch Werte aus ' + esc(i.prevYear) + ' – ' + sv.map((k) => esc(RLABEL[k] || k) + ' ' + esc(eur2(E.num(i.data[k])))).join(', ') + '. Beleg 2025 hierher ziehen oder unten ändern; stimmt der Wert weiterhin, unten auf „Geprüft“ klicken.' : 'Angaben aus ' + esc(i.prevYear) + ' – unten prüfen und auf „Geprüft“ klicken.'}`); return; }
-      if (i.type === 'volontaire' && (i.prevYear || i.status === 'review')) { li.push(`„Freiwillige Sozialbeiträge“ ${esc(eur2(E.num(i.data && i.data.montant)))} (${who}) stammt aus der Erklärung ${esc(i.prevYear || 'des Vorjahres')} (Feld 1501). Dorthin gehören <b>nur</b> Beiträge an die gesetzliche Sozialversicherung (CNS, Pensionskasse) für eine freiwillig weitergeführte Versicherung oder nachgekaufte Versicherungszeiten. Eine private Krankenversicherung wie die DKV gehört <b>nicht</b> dorthin, sie steht als Versicherungsprämie auf Seite 14. War das die Krankenversicherung: Eintrag löschen. Zahlst du wirklich freiwillig an die gesetzliche Versicherung: Betrag 2025 eintragen und „Geprüft ✓“ klicken.`); return; }
+      if (i.type === 'volontaire' && i.status === 'review') { li.push(`„Freiwillige Sozialbeiträge“ ${esc(eur2(E.num(i.data && i.data.montant)))} (${who}) stammt aus der Erklärung ${esc(i.prevYear || 'des Vorjahres')} (Feld 1501). Dorthin gehören <b>nur</b> Beiträge an die gesetzliche Sozialversicherung (CNS, Pensionskasse) für eine freiwillig weitergeführte Versicherung oder nachgekaufte Versicherungszeiten. Eine private Krankenversicherung wie die DKV gehört <b>nicht</b> dorthin, sie steht als Versicherungsprämie auf Seite 14. War das die Krankenversicherung: Eintrag löschen. Zahlst du wirklich freiwillig an die gesetzliche Versicherung: Betrag 2025 eintragen und „Geprüft ✓“ klicken.`); return; }
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
       else if (sp && !(E.num(i.data?.brut) > 0)) { if (!stale.some((d) => d.id === i.docId)) li.push(`${T} für <b>${who}</b>: Der Bruttobetrag fehlt – so wird nichts ins Formular eingetragen. Bescheinigung hochladen oder Brutto unten eintragen.`); }
@@ -1561,7 +1588,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
     if (!(hh.adresse && hh.adresse.cp && hh.adresse.localite)) add(open, 'hh', 'Anschrift (Postleitzahl und Ort) fehlt.');
     S.items.filter((i) => i.type === 'consumerLoan' && !i.disabled && i.data && !(E.num(i.data.dette) > 0) && i.data.dette !== 0).forEach((i) => add(assume, 'ins', `Kredit ${i.data.creancier || ''}: Die Restschuld am 31.12.2025 steht nicht auf der Bescheinigung – Feld „Höhe der Schuld“ bleibt leer. Steht sie auf dem Kontoauszug oder Tilgungsplan, beim Eintrag nachtragen.`));
-    S.items.filter((i) => i.type === 'volontaire' && !i.disabled && (i.prevYear || i.status === 'review')).forEach((i) => add(open, 'vors', `Feld 1501 „Freiwillige Sozialbeiträge“ ${eur2(E.num(i.data && i.data.montant))} aus dem Vorjahr: nur für die gesetzliche Sozialversicherung (CNS, Pensionskasse) – war es die private Krankenversicherung, Eintrag löschen (sie steht schon auf Seite 14).`));
+    S.items.filter((i) => i.type === 'volontaire' && !i.disabled && !isRef(i) && i.status === 'review').forEach((i) => add(open, 'vors', `Feld 1501 „Freiwillige Sozialbeiträge“ ${eur2(E.num(i.data && i.data.montant))} aus dem Vorjahr: nur für die gesetzliche Sozialversicherung (CNS, Pensionskasse) – war es die private Krankenversicherung, Eintrag löschen (sie steht schon auf Seite 14).`));
     { const av = S.items.filter((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !i.disabled && i.data && i.data.src === 'avis');
       if (av.length) { const who = Array.from(new Set(av.map((i) => nameOf(i.person)))).join(' und '); const pv = av.filter((i) => i.type === 'prevoyance');
         add(assume, av.some((i) => i.type === 'insurance') ? 'ins' : 'vors', `${av.length} ${av.length === 1 ? 'Vertrag' : 'Verträge'} von ${who} ${av.length === 1 ? 'stammt' : 'stammen'} aus Prämienrechnungen, nicht aus einer Steuerbescheinigung. Die Vertragsart steht dort nicht${pv.length ? ': Verträge mit lebenslanger Laufzeit sind als Altersvorsorge (Art. 111bis) angesetzt, die übrigen als Versicherungsprämien' : ''}. Für die Abgabe die Steuerbescheinigung des Versicherers für ${who} besorgen und hereinziehen – sie ersetzt diese Einträge.`); } }
@@ -1580,7 +1607,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       } }
     { const hl = S.items.find((i) => i.type === 'homeLoan' && !i.disabled && i.data && (i.data.rue || i.data.annee)) || S.items.find((i) => i.type === 'homeLoan' && !i.disabled); const samePl = hl && hh.adresse && hh.adresse.rue && hl.data && hl.data.rue && String(hl.data.rue).toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(hh.adresse.rue).toLowerCase().replace(/[^a-z0-9]/g, '')); if (hl && !(hl.data && (hl.data.numero || /^\s*\d/.test(hl.data.rue || ''))) && !((samePl || !(hl.data && hl.data.rue)) && hh.adresse && hh.adresse.numero)) add(open, 'home', 'Die <b>Hausnummer</b> der selbst bewohnten Wohnung fehlt (Vordruck 100, Feld 1049). In keinem gelesenen Beleg steht sie vor dem Straßennamen. Im Schritt „Eigenheim“ den Kredit aufklappen und im Feld „Hausnummer“ eintragen.'); }
     WSTEPS.forEach((st) => {
-      if (!st.types) return; const its = stepItems(st).filter((i) => !i.disabled);
+      if (!st.types) return; const all = stepItems(st).filter((i) => !i.disabled); const its = all.filter((i) => !isRef(i) || INCOME.has(i.type));
+      all.filter((i) => isRef(i) && !INCOME.has(i.type)).forEach((i) => add(assume, st.k, `Nicht in der Erklärung 2025: ${(TYPES[i.type] || TYPES.note).label} „${itemHeadline(i) || '—'}“ aus dem Vorjahr – für 2025 liegt kein Beleg vor. Gibt es das noch, Beleg hochladen oder „Gilt auch 2025“ wählen.`));
       if (st.opt && !S.wiz.ans[st.k] && !its.length) add(open, st.k, `Frage noch nicht beantwortet: ${st.q}`);
       if (st.req && !its.length) add(open, st.k, 'Noch keine Lohn- oder Rentenbescheinigung erfasst.');
       S.docs.filter((d) => d.step === st.k && !d.prev).forEach((d) => {
@@ -1607,7 +1635,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (d.afaAuto && !gap) add(assume, 'rent', `Mietobjekt „${nm}“: Die AfA-Basis wurde von ${eur2(d.afaAuto.from)} auf ${eur2(E.num(d.amortBase))} gesetzt (= Feld 208 der Anlage). Die Differenz von ${eur2(d.afaAuto.acte)} steht als gezahlte Aktkosten des Notars in Feld 206. Bei einem Kauf vom Plan zählen sie nur für den Teil, der beim Kauf schon gebaut war${d.afaAuto.share ? ' – das sind ' + eur2(d.afaAuto.share) + ' (Feld 207)' : ' – Feld 201 ist leer, also 0 €'}. Stimmt das nicht (Zusätze des Bauträgers, oder ein Teil war schon gebaut), die AfA-Basis beim Mietobjekt selbst eintragen.`);
       { const ff = d.form || {}; if (!+E.num(d.prix) && !+E.num(d.fraisActe) && (+E.num(ff['A.p2200']) || +E.num(ff['A.p2202']))) add(assume, 'rent', `Mietobjekt „${nm}“: Feld 206 der Anlage (gezahlte Aktkosten des Notars) ist leer. Den Betrag aus der Notarrechnung beim Mietobjekt unter „Notarkosten / Aktkosten“ eintragen. Die Steuer ändert er nur, wenn beim Kauf schon ein Teil gebaut war (Feld 201).`); }
       if (gap) add(assume, 'rent', `Mietobjekt „${nm}“: Die AfA-Basis (${eur2(gap.base)}) passt nicht zum Kaufpreis-Block der Anlage, Feld 208 (${eur2(gap.f208)}) – Differenz ${eur2(Math.abs(gap.base - gap.f208))}. Entweder fehlt rechts auf Seite 2 ein Betrag (Zusätze in Feld 205, Anteil der Aktkosten in Feld 207), oder die AfA-Basis ist anzupassen.`);
-      if (!i.prevYear) (i.stale || []).filter((k) => SOFT.includes(k) && d[k] !== undefined && d[k] !== '').forEach((k) => add(assume, 'rent', `Mietobjekt „${nm}“: ${RLABEL[k] || k} ${eur2(E.num(d[k]))} ist der Wert aus ${i.tplYear || 'dem Vorjahr'} – für 2025 liegt kein Beleg vor.`));
+      if (!i.prevYear) (i.stale || []).filter((k) => SOFT.includes(k) && d[k] !== undefined && d[k] !== '').forEach((k) => add(assume, 'rent', `Mietobjekt „${nm}“: ${RLABEL[k] || k} ${eur2(E.num(d[k]))} ist der Wert aus ${i.tplYear || 'dem Vorjahr'} und steht deshalb <b>nicht</b> in der Erklärung – für 2025 liegt kein Beleg vor. Bescheid 2025 hochladen oder den Betrag beim Mietobjekt eintragen.`));
       if (!(E.num(d.entretienTotal) > 0) && !(d.entretien || []).length) add(assume, 'rent', `Mietobjekt „${nm}“: keine Reparaturen 2025 erfasst.`);
       if (!(E.num(d.fraisDTotal) > 0) && !(d.fraisD || []).length) add(assume, 'rent', `Mietobjekt „${nm}“: keine nicht umgelegten Kosten erfasst (z. B. Versicherung, Rücklage der Eigentümergemeinschaft).`);
       if (!(E.num(d.chargesLoc) > 0)) add(assume, 'rent', `Mietobjekt „${nm}“: Nebenkosten-Vorauszahlungen der Mieter sind nicht als Miete angesetzt – das setzt voraus, dass mit den Mietern abgerechnet wird.`);
@@ -1617,7 +1645,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     WSTEPS.forEach((st) => { if (st.opt && S.wiz.ans[st.k] === 'no' && !stepItems(st).length) add(assume, st.k, `„${st.t}“ betrifft dich nicht (deine Antwort: Nein).`); });
     return { open, assume };
   }
-  const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text)}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si}</a>` : ''}</li>`).join('')}</ul>`;
+  const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text).replace(/&lt;(\/?)b&gt;/g, '<$1b>')}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si}</a>` : ''}</li>`).join('')}</ul>`;
   // Annahmen zum aktuellen Schritt – halten ihn nicht auf
   function noteBox(st) { const a = openPoints().assume.filter((x) => x.k === st.k && !/betrifft dich nicht/.test(x.text)); return a.length ? `<div class="need notebox"><b>Vom Programm angenommen – bitte kurz prüfen</b>${pointList(a)}</div>` : ''; }
   function init() {
@@ -1646,7 +1674,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     initCaps();
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
-  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
