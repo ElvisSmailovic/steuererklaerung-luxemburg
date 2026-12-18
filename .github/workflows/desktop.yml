@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Starter ausführen
         shell: pwsh
         run: |
@@ -45,10 +45,10 @@ jobs:
           $title = ''
           foreach ($i in 1..30) {
             $title = (Get-Process -Name msedge, chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | Select-Object -ExpandProperty MainWindowTitle) -join ' | '
-            if ($title -like '*Steuererkl*') { break }; Start-Sleep -Seconds 1
+            if ($title -like '*Assistent*') { break }; Start-Sleep -Seconds 1
           }
           Write-Output "::notice::Fenstertitel: $title"
-          if ($title -notlike '*Steuererkl*') { throw 'Titel des Programms nicht gefunden' }
+          if ($title -notlike '*Assistent*') { throw 'Seitentitel des Programms nicht gefunden' }
       - name: Programm ist offline gespeichert (Service Worker im Datenverzeichnis)
         shell: pwsh
         continue-on-error: true
