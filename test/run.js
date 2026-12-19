@@ -9,9 +9,11 @@ const PORT = 3900 + Math.floor(Math.random() * 90), URL = `http://127.0.0.1:${PO
 let fails = 0; const ok = (c, m, x) => { console.log((c ? 'PASS ' : 'FAIL ') + m + (x !== undefined ? '  → ' + (typeof x === 'string' ? x : JSON.stringify(x)).slice(0, 260) : '')); if (!c) fails++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let srv = null;
-async function server(version) {
+let srvVersion = 'v1';
+async function server(version, extra) {
   if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); }
-  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: Object.assign({}, process.env, { PORT: String(PORT) }, version ? { APP_VERSION: version } : {}), stdio: 'ignore' });
+  if (version) srvVersion = version;
+  srv = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: Object.assign({}, process.env, { PORT: String(PORT) }, srvVersion ? { APP_VERSION: srvVersion } : {}, extra || {}), stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { const up = await new Promise((r) => http.get(URL + 'healthz', (x) => { x.resume(); r(x.statusCode === 200); }).on('error', () => r(false))); if (up) return; await sleep(100); }
   throw new Error('Server startet nicht');
 }
@@ -20,7 +22,7 @@ async function server(version) {
   const launchOpt = process.env.CHROME_PATH || fs.existsSync('/usr/bin/google-chrome') ? { executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', args: ['--no-sandbox'] } : {};
   const b = await chromium.launch(launchOpt);
   const errs = [];
-  const watch = (p) => { p.on('pageerror', (e) => errs.push('PAGEERR ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)|ERR_(NAME_NOT_RESOLVED|TUNNEL|PROXY|CONNECTION|INTERNET)|version\.json/.test(m.text() + ' ' + (m.location().url || ''))) errs.push('CONSOLE ' + m.text().slice(0, 220) + ' @' + (m.location().url || '')); }); };
+  const watch = (p) => { p.on('pageerror', (e) => errs.push('PAGEERR ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)|ERR_(NAME_NOT_RESOLVED|TUNNEL|PROXY|CONNECTION|INTERNET)|version\.json|401 \(Unauthorized\).*api\/ping|api\/ping.*401/.test(m.text() + ' ' + (m.location().url || ''))) errs.push('CONSOLE ' + m.text().slice(0, 220) + ' @' + (m.location().url || '')); }); };
   const ctx = await b.newContext({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
   const p = await ctx.newPage(); watch(p);
   const st = () => p.evaluate(() => { const s = APP.state(); return { step: WIZ.current().k, nom: s.hh.A && s.hh.A.nom, items: s.items.length, docs: s.docs.map((d) => d.name + ':' + d.status), ver: Updater.version.v, tag: (document.getElementById('verTag') || {}).textContent, backups: Updater.backups(), n0701: (s.forms && JSON.stringify(s.forms).length) || 0, raw: localStorage.getItem('lux-steuer-2025').length }; });
@@ -464,8 +466,30 @@ async function server(version) {
       const n1 = Object.keys(st.inboxDone || {}).length; await FileSync.inbox.check(); await wait(800); const n2 = APP.state().docs.filter((d) => d.name === 'lohn.pdf').length;
       return { okA, st: FileSync.inbox.status().state, f1605: cs['N.1605'], prime: x.data.prime, alt: 'alt' in x.data, doc: (st.docs.find((d) => d.name === 'lohn.pdf') || {}).step, n1, n2, live: !!document.querySelector('.live-sync.on') };
     }, pdf);
-    ok(r.okA && r.st === 'on' && r.f1605 === 1200 && r.prime === 450 && !r.alt && r.doc === 'salary' && r.n1 === 2 && r.n2 === 1 && r.live, '37 Claude-Eingang: Korrektur und Beleg aus dem freigegebenen Ordner werden einmal übernommen, Beleg landet im richtigen Schritt', r);
+    ok(r.okA && r.st === 'on' && r.f1605 === 1200 && r.prime === 450 && !r.alt && r.doc === 'salary' && r.n1 === 2 && r.n2 === 1, '37 Claude-Eingang: Korrektur und Beleg aus dem freigegebenen Ordner werden einmal übernommen, Beleg landet im richtigen Schritt', r);
     await c.evaluate(() => FileSync.inbox.disconnect()); }
+  // 38) Server-Speicher mit Schlüssel: Stand wird hochgeladen; Korrektur und Beleg im Server-Eingang werden übernommen; geänderter Stand vom Server kommt an
+  { const TOK = 'testschluessel-0123456789abcdef'; const DD = path.join(OUT, 'srvdata'); fs.rmSync(DD, { recursive: true, force: true });
+    await server(null, { APP_TOKEN: TOK, DATA_DIR: DD });
+    const call = (method, p, data) => new Promise((res, rej) => { const rq = http.request(URL + 'api/' + p, { method, headers: { Authorization: 'Bearer ' + TOK } }, (x) => { const b = []; x.on('data', (d) => b.push(d)); x.on('end', () => res({ status: x.statusCode, body: Buffer.concat(b) })); }); rq.on('error', rej); if (data) rq.write(data); rq.end(); });
+    await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', docId: 'dprev', data: { montant: 1200 } }], docs: [{ id: 'dprev', name: '2024.pdf', prev: true, prevYear: 2024, status: 'fertig' }] });
+    await c.reload(); await c.waitForTimeout(900);
+    const bar = !!(await c.$('.claudebar #srvKey')); await c.fill('#srvKey', 'falsch-0123456789abcdef'); await c.click('#srvConnect'); await c.waitForTimeout(800);
+    const bad = await c.evaluate(() => ServerSync.status().state);
+    await c.fill('#srvKey', TOK); await c.click('#srvConnect'); await c.waitForTimeout(2500);
+    const up = JSON.parse((await call('GET', 'state')).body.toString()); const onSrv = up.state && up.state.items && up.state.items.some((i) => i.id === 'r1');
+    await call('PUT', 'inbox/' + Date.now() + '-korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025', ops: [{ item: 'r1', set: { y2025: true, status: 'ok' } }] }));
+    await call('PUT', 'inbox/' + Date.now() + '-lohn.pdf', fs.readFileSync(path.join(FX, 'cert_A.pdf')));
+    await c.waitForFunction(() => APP.state().docs.some((d) => d.name === 'lohn.pdf' && d.status === 'fertig'), null, { timeout: 30000 }).catch(() => {}); await c.waitForTimeout(2500);
+    const r = await c.evaluate(() => ({ f1605: APP.compute().out.AB.cases['N.1605'], doc: (APP.state().docs.find((d) => d.name === 'lohn.pdf') || {}).step, st: ServerSync.status().state, live: !!document.querySelector('.live-sync.on') }));
+    const inboxLeft = JSON.parse((await call('GET', 'inbox')).body.toString()).length; const files = JSON.parse((await call('GET', 'files')).body.toString()).length;
+    // Claude ändert den Stand direkt auf dem Server
+    const cur = JSON.parse((await call('GET', 'state')).body.toString()); cur.state.items.find((i) => i.id === 's1').data.rts = 15500; cur.state._hinweis = 'Lohnsteuer berichtigt'; cur.state.updated = new Date().toISOString();
+    const put = await call('PUT', 'state', JSON.stringify({ baseRev: cur.rev, by: 'claude', state: cur.state }));
+    await c.waitForFunction(() => APP.state().items.find((i) => i.id === 's1').data.rts === 15500, null, { timeout: 15000 }).catch(() => {});
+    const r2 = await c.evaluate(() => [APP.state().items.find((i) => i.id === 's1').data.rts, /Lohnsteuer berichtigt/.test((APP.ui.flash && APP.ui.flash.text) || ''), '_hinweis' in APP.state()]);
+    ok(bar && bad === 'error' && onSrv && r.f1605 === 1200 && r.doc === 'salary' && r.st === 'on' && r.live && inboxLeft === 0 && files >= 1 && put.status === 200 && JSON.stringify(r2) === '[15500,true,false]', '38 Server-Speicher: falscher Schlüssel abgelehnt, Stand hochgeladen, Korrektur und Beleg aus dem Server-Eingang übernommen, Änderung auf dem Server kommt an', { bar, bad, onSrv, r, inboxLeft, files, put: put.status, r2 });
+    await c.evaluate(() => ServerSync.disconnect()); await server(null); }
   // 30) Projektdatei auf dem PC: jeder Stand landet in der Datei, Änderungen in der Datei (z. B. von Claude) werden übernommen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
   await c.reload(); await c.waitForTimeout(1200);

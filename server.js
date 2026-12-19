@@ -1,10 +1,13 @@
 'use strict';
 /* Kleiner Webserver ohne Abhängigkeiten: liefert das Programm aus public/ aus.
-   Auf dem Server liegen nur Programmdateien – keine Steuerdaten. Die bleiben im Browser des Nutzers. */
+   Dazu ein geschützter Speicher (/api/…): Stand, Belegdateien und ein Eingang für Belege und Korrekturen, die Claude im Auftrag des Nutzers ablegt.
+   Zugriff nur mit dem Schlüssel aus der Umgebungsvariable APP_TOKEN (Kopfzeile „Authorization: Bearer …“); ohne APP_TOKEN ist der Speicher aus.
+   Daten liegen in DATA_DIR (auf Railway ein eigenes Volume). */
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib');
 
 const ROOT = path.join(__dirname, 'public');
 const PORT = +process.env.PORT || 3000;
+const TOKEN = String(process.env.APP_TOKEN || ''); const DATA = process.env.DATA_DIR || path.join(__dirname, 'data');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 const COMPRESS = /^(text\/|application\/json|application\/manifest|image\/svg)/;
 
@@ -30,8 +33,43 @@ const BASE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-refer
 
 function send(res, status, headers, body, head) { res.writeHead(status, Object.assign({}, BASE, headers)); res.end(head ? undefined : body); }
 
+// ---------- geschützter Speicher ----------
+const J = (res, status, obj) => send(res, status, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }, JSON.stringify(obj));
+function authed(req) { if (TOKEN.length < 16) return false; const m = String(req.headers.authorization || '').match(/^Bearer (.+)$/); if (!m) return false; const a = Buffer.from(m[1]), b = Buffer.from(TOKEN); return a.length === b.length && crypto.timingSafeEqual(a, b); }
+function body(req, max) { return new Promise((res, rej) => { const parts = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > max) { rej(new Error('zu groß')); req.destroy(); } else parts.push(c); }); req.on('end', () => res(Buffer.concat(parts))); req.on('error', rej); }); }
+const dir = (...p) => { const d = path.join(DATA, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
+function writeAtomic(file, buf) { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file); }
+function readMeta() { try { return JSON.parse(fs.readFileSync(path.join(dir(), 'meta.json'), 'utf8')); } catch (e) { return { rev: 0 }; } }
+const safeId = (x) => /^[A-Za-z0-9._-]{1,120}$/.test(x) && !/^\.+$/.test(x);
+async function api(req, res, p) {
+  if (!TOKEN) return J(res, 503, { error: 'Server-Speicher ist nicht eingerichtet (APP_TOKEN fehlt).' });
+  if (!authed(req)) return J(res, 401, { error: 'Schlüssel fehlt oder ist falsch.' });
+  const m = req.method; const q = new URL(req.url, 'http://x').searchParams;
+  try {
+    if (p === '/api/ping') return J(res, 200, { ok: true, rev: readMeta().rev });
+    if (p === '/api/state') {
+      const meta = readMeta(); const f = path.join(dir(), 'state.json');
+      if (m === 'GET') { if (!meta.rev || !fs.existsSync(f)) return J(res, 200, { rev: 0, state: null }); if (q.get('rev') && +q.get('rev') === meta.rev) return send(res, 204, { 'Cache-Control': 'no-store' }, ''); return send(res, 200, { 'Content-Type': TYPES['.json'], 'Cache-Control': 'no-store' }, `{"rev":${meta.rev},"by":${JSON.stringify(meta.by || '')},"state":${fs.readFileSync(f, 'utf8')}}`); }
+      if (m === 'PUT') { const j = JSON.parse((await body(req, 20e6)).toString('utf8')); if (!j || !j.state || typeof j.state !== 'object') return J(res, 400, { error: 'state fehlt' });
+        if (meta.rev && +j.baseRev !== meta.rev) return J(res, 409, { rev: meta.rev });
+        if (meta.rev && fs.existsSync(f)) { const hd = dir('verlauf'); fs.copyFileSync(f, path.join(hd, `rev-${String(meta.rev).padStart(6, '0')}.json`)); const old = fs.readdirSync(hd).sort(); old.slice(0, Math.max(0, old.length - 40)).forEach((x) => fs.unlinkSync(path.join(hd, x))); }
+        writeAtomic(f, JSON.stringify(j.state)); const nm = { rev: meta.rev + 1, by: String(j.by || 'programm').slice(0, 40), at: new Date().toISOString() }; writeAtomic(path.join(dir(), 'meta.json'), JSON.stringify(nm)); return J(res, 200, { rev: nm.rev }); }
+    }
+    let mm = p.match(/^\/api\/(files|inbox)(?:\/([^/]+))?$/);
+    if (mm) { const kind = mm[1], id = mm[2]; const d = dir(kind);
+      if (!id && m === 'GET') return J(res, 200, fs.readdirSync(d).filter((x) => !x.endsWith('.tmp')).sort().map((x) => ({ id: x, size: fs.statSync(path.join(d, x)).size })));
+      if (!id || !safeId(id)) return J(res, 400, { error: 'ungültiger Name' }); const f = path.join(d, id);
+      if (m === 'PUT') { writeAtomic(f, await body(req, 45e6)); return J(res, 200, { ok: true, id }); }
+      if (m === 'GET') { if (!fs.existsSync(f)) return J(res, 404, { error: 'nicht da' }); const buf = fs.readFileSync(f); return send(res, 200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Length': buf.length }, buf); }
+      if (m === 'DELETE') { if (fs.existsSync(f)) fs.unlinkSync(f); return J(res, 200, { ok: true }); }
+    }
+    return J(res, 404, { error: 'unbekannt' });
+  } catch (e) { return J(res, 500, { error: String(e && e.message || e).slice(0, 200) }); }
+}
+
 http.createServer((req, res) => {
   const head = req.method === 'HEAD';
+  if (/^\/api\//.test(req.url || '')) { let ap; try { ap = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { return J(res, 400, { error: 'Ungültige Adresse' }); } return api(req, res, ap); }
   if (req.method !== 'GET' && !head) return send(res, 405, { 'Content-Type': 'text/plain; charset=utf-8', Allow: 'GET, HEAD' }, 'Nicht erlaubt');
   let p; try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { return send(res, 400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Ungültige Adresse'); }
   if (p === '/healthz') return send(res, 200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, 'ok', head);

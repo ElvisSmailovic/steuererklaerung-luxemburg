@@ -209,7 +209,7 @@
 
   // ---------- Speichern ----------
   let saveTimer = null, saving = false, saveAgain = false;
-  function touch() { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* ignorieren */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1200); setSaveState('ändert …'); refreshLive(); if (window.FormSync) window.FormSync(); if (window.FileSync) window.FileSync.changed(); }
+  function touch() { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* ignorieren */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1200); setSaveState('ändert …'); refreshLive(); if (window.FormSync) window.FormSync(); if (window.FileSync) window.FileSync.changed(); if (window.ServerSync) window.ServerSync.changed(); }
   async function saveRemote() {
     if (!CAP.db || !CAP.uid) { setSaveState(CAP.dbTried ? 'nur in diesem Browser' : 'lokal'); return; }
     if (saving) { saveAgain = true; return; }
@@ -240,11 +240,13 @@
   }
   // Projektdatei auf dem PC (js/filesync.js): darüber kann Claude in der Desktop-App direkt mitarbeiten
   function syncLine() {
-    const I = window.FileSync && window.FileSync.inbox; if (!I || !I.status().supported) return ''; const s = I.status();
-    if (s.state === 'on') return `<div class="live-sync on" title="Was Claude in diesen Ordner legt, liest das Programm von selbst">Claude-Eingang: <b>${esc(s.name)}</b> ✓</div>`;
-    if (s.state === 'needs') return `<div class="live-sync"><button class="btn sm primary" id="inboxReconnect">Ordner für Claude wieder freigeben</button><small>ein Klick, dann „Bei jedem Besuch zulassen“</small></div>`;
-    return `<div class="live-sync"><button class="btn sm" id="inboxConnect">Ordner für Claude freigeben</button><small>Damit Claude Belege und Korrekturen direkt eintragen kann</small></div>`;
+    const V = window.ServerSync; if (!V) return ''; const st = V.status();
+    if (st.state === 'on') return '<div class="live-sync on" title="Stand und Belege liegen geschützt auf deinem Server; Änderungen von Claude kommen von selbst">Server-Speicher: verbunden ✓</div>';
+    if (st.state === 'connecting') return '<div class="live-sync">Server-Speicher: verbindet …</div>';
+    if (st.state === 'offline') return '<div class="live-sync">Server-Speicher: gerade nicht erreichbar – wird nachgeholt</div>';
+    return '';
   }
+
   function projectFileLine() {
     const F = window.FileSync; if (!F || !F.supported) return '';
     const s = F.status();
@@ -419,7 +421,7 @@
       <h3>Nicht abgedeckt</h3><ul class="tips"><li>Außerordentliche Einkünfte (Abfindungen, Art. 131/132) – Sondersatz wird nicht berechnet.</li><li>Gewinnermittlung Gewerbe (Vordruck 110) und Gewerbesteuer – nur Gewinnübernahme.</li><li>Nichtansässige / Assimilation, Einzelveranlagung mit Reallokation.</li><li>Veräußerung von Immobilien (Vordruck 700) – nur Spekulationsgewinne aus Wertpapieren.</li></ul>
       <h3>Datenschutz</h3><p>Bilder und PDFs bleiben in deinem Browser; zur Erkennung werden Seitenbilder bzw. -text einmalig an Claude geschickt. Gespeichert werden nur die erkannten Werte, in deinem privaten Bereich dieser Seite (für niemanden sonst lesbar) und lokal im Browser.</p>
       ${window.FileSync && window.FileSync.supported ? (window.FileSync.status().state === 'off' ? '<p>Optional: eine <b>Projektdatei auf deinem PC</b>. Das Programm speichert jeden Stand auch dort und übernimmt Änderungen darin von selbst – so kann Claude über die Desktop-App direkt eintragen.</p><div class="btnrow"><button class="btn" id="syncConnect">Projektdatei anlegen</button></div>' : `<p>Projektdatei auf dem PC: <b>${esc(window.FileSync.status().name)}</b>${window.FileSync.status().state === 'on' ? ' – verbunden' : ' – Verbindung muss bestätigt werden'}.</p><div class="btnrow">${window.FileSync.status().state === 'needs' ? '<button class="btn" id="syncReconnect">Wieder verbinden</button>' : ''}<button class="btn ghost" id="syncOff">Verbindung trennen</button></div>`) : ''}
-      ${window.FileSync && window.FileSync.inbox && window.FileSync.inbox.status().supported ? (() => { const st = window.FileSync.inbox.status(); return st.state === 'off' ? '<p><b>Ordner für Claude:</b> nicht freigegeben. Gibst du einen Ordner frei, liest das Programm Belege und Korrekturen, die Claude dort in „Claude-Eingang“ ablegt.</p><div class="btnrow"><button class="btn" id="inboxConnect">Ordner für Claude freigeben</button></div>' : `<p><b>Ordner für Claude:</b> ${esc(st.name)}${st.state === 'on' ? ' – verbunden' : ' – Freigabe muss bestätigt werden'}.</p><div class="btnrow">${st.state === 'needs' ? '<button class="btn" id="inboxReconnect">Wieder freigeben</button>' : ''}<button class="btn ghost" id="inboxOff">Freigabe beenden</button></div>`; })() : ''}
+      ${window.ServerSync ? (window.ServerSync.hasKey() ? `<p><b>Server-Speicher:</b> ${window.ServerSync.status().state === 'on' ? 'verbunden – Stand und Belege liegen geschützt auf deinem Server (nur mit Schlüssel lesbar).' : esc(window.ServerSync.status().error || 'noch nicht verbunden')}</p><div class="btnrow"><button class="btn ghost" id="srvOff">Server-Speicher trennen</button></div>` : '<p><b>Server-Speicher:</b> aus. Mit dem Server-Schlüssel (gelbe Leiste oben im Schritt) liegen Stand und Belege zusätzlich geschützt auf deinem Server.</p>') : ''}
       <div class="btnrow"><button class="btn" id="exportJson">Sicherung exportieren (JSON)</button><label class="btn" for="importJson">Sicherung laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn ghost" id="resetAll">Alles zurücksetzen</button></div></section>`;
   }
 
@@ -535,7 +537,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       del: (id) => tx('readwrite', (st) => st.delete(id)).then(() => true).catch(() => false)
     };
   })();
-  function keepFile(doc, file) { if (!file || file.size > 40e6) { doc.kept = false; return; } doc.kept = true; Files.put(doc.id, file).then((ok) => { if (!ok) doc.kept = false; }); }
+  function keepFile(doc, file) { if (!file || file.size > 40e6) { doc.kept = false; return; } doc.kept = true; Files.put(doc.id, file).then((ok) => { if (!ok) doc.kept = false; }); if (window.ServerSync) window.ServerSync.putFile(doc.id, file); }
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
   const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
@@ -1278,10 +1280,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function head(st) { const i = S.wiz.step; return `${claudeBar()}<div class="wnum">Schritt ${i + 1} von ${WSTEPS.length}</div><h1>${esc(st.t)}</h1>`; }
   /* Leiste über jedem Schritt, solange kein Ordner für Claude freigegeben ist (oder die Freigabe nach einem Neustart bestätigt werden muss) */
   function claudeBar() {
-    const I = window.FileSync && window.FileSync.inbox; if (!I) return ''; const s = I.status(); if (s.state === 'on') return '';
-    if (!s.supported) return '<div class="claudebar"><b>Ordner für Claude:</b> Dieser Browser kann keinen Ordner freigeben – bitte das Programm über die Verknüpfung auf dem Desktop (Edge) öffnen.</div>';
-    return `<div class="claudebar"><span><b>Claude soll Belege und Korrekturen direkt eintragen?</b> Einmal den Ordner <b>Desktop → Déclaration Impots 2025</b> freigeben.</span>${s.state === 'needs' ? '<button class="btn sm primary" id="inboxReconnect">Ordner für Claude wieder freigeben</button>' : '<button class="btn sm primary" id="inboxConnect">Ordner für Claude freigeben</button>'}</div>`;
+    const V = window.ServerSync; if (!V) return ''; const st = V.status();
+    if (st.state === 'on' || (V.hasKey() && (st.state === 'connecting' || st.state === 'offline'))) return '';
+    return `<div class="claudebar"><span><b>Alles auf dem Server speichern${st.state === 'error' ? '' : ' – dann trägt Claude Belege und Korrekturen direkt ein'}:</b> einmal den Server-Schlüssel eingeben.${st.state === 'error' ? ' <b style="color:#b3261e">' + esc(st.error) + '</b>' : ''}</span><input type="password" id="srvKey" placeholder="Server-Schlüssel" autocomplete="off" style="flex:0 1 230px"><button class="btn sm primary" id="srvConnect">Verbinden</button></div>`;
   }
+
   function needBox(st) { return st.need ? `<div class="need"><b>Das brauchst du</b><ul>${st.need.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${st.when ? `<small>Wann: ${esc(st.when)}</small>` : ''}</div>` : ''; }
   function uploadBox(st) {
     const mode = aiMode();
@@ -1304,7 +1307,6 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (window.PWA && !window.PWA.standalone()) h += appBox();
       h += `<p class="lead">Schritt für Schritt zur Einkommensteuererklärung 2025: Belege hochladen, erkannte Beträge prüfen – rechts füllt sich der offizielle Vordruck 100 von selbst. Am Ende das PDF speichern und über MyGuichet.lu abgeben (Frist 31.12.2026).</p>
         <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn sm" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
-        ${syncBox()}
         <h3>1. Erklärung des Vorjahres <small class="muted">(empfohlen)</small></h3>
         <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen oder klicken</b><span>Am genauesten der ausfüllbare Vordruck 100, so wie du ihn eingereicht hast (MyGuichet.lu → „Meine Vorgänge“); Anlage 190/210, falls du vermietest. Übernommen werden Personen, Kinder, Anschrift und Aktennummer. Die Beträge von 2024 kommen <b>nicht</b> in die Erklärung 2025 – sie stehen in den folgenden Schritten nur als Kontrollliste, damit du siehst, wofür noch ein Beleg fehlt.</span></label>
         ${pdocs.length ? `<div class="doclist">${pdocs.map(docCard).join('')}</div>` : ''}
@@ -1411,6 +1413,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'freeTextGo': freeText(); break;
       case 'aiReview': aiReview(); break;
       case 'copyAll': { const r = computeAll(); const txt = Object.entries(r.out).map(([sc, res]) => `== ${sc} ==\n` + Object.entries(res.cases).filter(([k]) => /\.\d{4}/.test(k)).sort().map(([k, v]) => `${k.split('.')[1]}\t${labelOf(k.split('.')[1])}\t${typeof v === 'number' ? v.toFixed(2).replace('.', ',') : v}`).join('\n')).join('\n\n'); navigator.clipboard?.writeText(txt).then(() => { $('#pdfMsg').textContent = 'Alle Werte kopiert.'; }).catch(() => { $('#pdfMsg').textContent = 'Kopieren nicht möglich.'; }); break; }
+      case 'srvConnect': { const el = $('#srvKey'); if (window.ServerSync && el && el.value.trim()) window.ServerSync.connect(el.value.trim()); else flash('Bitte den Server-Schlüssel eingeben.', 'warn'); break; }
+      case 'srvOff': if (window.ServerSync) window.ServerSync.disconnect(); break;
       case 'inboxConnect': if (window.FileSync) window.FileSync.inbox.connect(); break;
       case 'inboxReconnect': if (window.FileSync) window.FileSync.inbox.reconnect(); break;
       case 'inboxOff': if (window.FileSync) window.FileSync.inbox.disconnect(); break;
@@ -1801,7 +1805,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     initCaps();
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
-  window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); if (window.ServerSync) window.ServerSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
