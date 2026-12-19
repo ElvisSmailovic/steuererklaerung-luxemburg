@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 18;
+  const READER = 19;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -1627,7 +1627,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       // der Schritt, in dem der Beleg hochgeladen wurde, entscheidet mit (z. B. Bankkredit im Schritt Versicherungen = Konsumkredit)
       { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
       // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
-      try { const tmp = { id: d.id }; const ded = f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const hasEdit = S.items.some((i) => i.docId === d.id && i.edited); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
+      try { const tmp = { id: d.id }; /* Scan mit gespeichertem Text: zuerst daraus lesen (Sekunden statt Minuten Texterkennung) – nur wenn das nichts ergibt, neu erkennen */ const quick = d.ocr && d.text ? fromText(d.text, true) : null; const ded = quick && quick.items && quick.items.length ? quick : f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const hasEdit = S.items.some((i) => i.docId === d.id && i.edited); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
         // Prämienrechnungen (Scan), bei denen schon etwas bestätigt ist: nur die Beträge je Vertrag nachziehen, wenn die neue Lesung eindeutig etwas anderes ergibt (z. B. 2.450 € → 450 €) – nichts löschen, nichts Neues anlegen
         if (res && !res._verified && (hasOk || hasEdit) && !wasHeur && Array.isArray(res.items)) { let ch = 0; res.items.forEach((x) => { const no = x && x.data && x.data.no; if (!no) return; const it = S.items.find((i) => i.docId === d.id && i.data && i.data.no === no && i.type === x.type); if (!it) return; const k = it.type === 'insurance' ? 'prime' : 'montant'; const nv = +E.num(x.data[k]), ov = +E.num(it.data[k]) || 0;
           /* Betrag von Hand geändert? Nur dann bleibt er. Person umgestellt zählt nicht; ältere Stände ohne Feldangabe: typischer Lesefehler = vorangestellte Tausenderziffer (2.450 statt 450) */
