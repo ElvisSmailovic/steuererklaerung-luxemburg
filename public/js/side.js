@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 19;
+  const READER = 20;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -139,10 +139,12 @@
       ['amortRate', 'amort2Rate'].forEach((k) => { const r = +E.num(d[k]) || 0; if (r > 0 && r < 1) { d[k] = Math.round(r * 1e6) / 1e4; d.tauxFraction = true; } });
       if (i.prevYear && !i.tplYear) i.tplYear = i.prevYear;
       if (i.prevYear && !Array.isArray(i.stale)) i.stale = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'].filter((k) => d[k] !== undefined && d[k] !== '' && d[k] !== null); });
+    // 2b2) Vorjahr: Jahreswerte, die noch aus der Vorjahres-Anlage stammen, werden gelöscht – nur die Stammdaten bleiben (Wunsch: keine Vermischung 2024/2025)
+    s.items.forEach((i) => { if (i.type !== 'rental' || !i.data || !Array.isArray(i.stale) || !i.stale.length) return; i.stale.forEach((k) => { if (i.editedF && i.editedF[k]) return; if (k === 'dette' && i.data.dette != null && i.data.dette0 == null) i.data.dette0 = i.data.dette; delete i.data[k]; }); i.stale = []; });
     // 2c) Mietobjekt, bei dem nur noch die Grundsteuer aus dem Vorjahr stammt und dessen Belege geprüft sind → erledigt
     s.items.forEach((i) => { if (i.type !== 'rental' || !Array.isArray(i.stale) || !i.patches || !Object.keys(i.patches).length) return; if (i.stale.some((k) => k !== 'impotFoncier')) return; const ds = Object.keys(i.patches).map((id) => s.docs.find((d) => d.id === id)).filter(Boolean); if (!ds.length || !ds.every((d) => d.verified)) return; if (i.prevYear) i.prevYear = undefined; if (i.status === 'review') i.status = 'ok'; });
     // 2d) In einer älteren Version mit „Geprüft“ bestätigte Vorjahreswerte blieben als „Vorlage“ markiert (kein Knopf mehr, Schritt dauerhaft gelb) → gelten als bestätigt
-    s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && !(i.type === 'rental' && Array.isArray(i.stale) && i.stale.some((k) => k !== 'impotFoncier'))) i.prevYear = undefined; });
+    s.items.forEach((i) => { if (i.prevYear && i.status === 'ok' && !(isSP(i) && !(brut(i) > 0)) && i.type !== 'rental') i.prevYear = undefined; });
     learnHouseNo(s); s.items.forEach(vefaRule);
     // 2f) Konsumkredit ohne Restschuld, dessen Bescheinigung Nettobetrag, Raten und Laufzeit nennt → Restschuld nachrechnen
     s.items.forEach((i) => { if (i.type !== 'consumerLoan' || !i.docId || !i.data || (i.data.dette !== undefined && i.data.dette !== '' && +E.num(i.data.dette) > 0)) return; const dc = s.docs.find((d) => d.id === i.docId); if (!dc || !dc.text) return; try { const cb = creditBalance(dc.text, 2025, +E.num(i.data.interets) || null); if (cb) i.data.dette = cb.dette; } catch (e) { /* bleibt leer */ } }); try { mergeLoanTemplates(s); mergeInsuranceTemplates(s); mergeEpargneTemplates(s); } catch (e) { /* Vorlagen bleiben stehen */ }
@@ -318,10 +320,10 @@
     h += `<section><h2>Verarbeitete Dokumente</h2>${S.docs.length ? '' : '<p class="muted">Noch keine Dokumente.</p>'}<div class="doclist">${S.docs.slice().reverse().map((d) => {
       const its = S.items.filter((i) => i.docId === d.id);
       return `<div class="doc ${d.status}"><div class="doc-h"><b>${esc(d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}">${esc(d.status)}</span></div>
-        ${d.prev ? '<div class="pill">Vorjahr · Basisdaten</div>' : ''}${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
+        ${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
         ${(d.warnings || []).map((w) => `<p class="warnline">${esc(w)}</p>`).join('')}
         ${its.length ? `<ul class="mini">${its.map((i) => `<li><span class="tag">${esc(TYPES[i.type]?.label || i.type)}</span> ${esc(nameOf(i.person))}: ${esc(itemHeadline(i))}</li>`).join('')}</ul>` : ''}
-        <div class="doc-a">${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="Datei erneut wählen und neu auslesen">Neu auslesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen (inkl. Positionen)</button></div></div>`;
+        <div class="doc-a">${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="Datei erneut wählen und neu auslesen">Neu lesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen (inkl. Positionen)</button></div></div>`;
     }).join('')}</div></section>`;
     return h;
   }
@@ -335,7 +337,7 @@
   }
   function vHaushalt() {
     const hh = S.hh; const pers = (p) => `<div class="card"><h3>${p === 'A' ? 'Steuerpflichtige/r' : 'Ehepartner/in / Partner/in'}</h3><div class="grid">${inp(`hh.${p}.nom`, 'Name', 't')}${inp(`hh.${p}.prenom`, 'Vorname', 't')}${inp(`hh.${p}.matricule`, 'Nationale Matrikelnummer (13 Ziffern)', 't')}${inp(`hh.${p}.lieuNaissance`, 'Geburtsort (Ort / Land)', 't')}${inp(`hh.${p}.profession`, 'Beruf', 't')}${inp(`hh.${p}.tel`, 'Telefon (tagsüber)', 't')}${inp(`hh.${p}.email`, 'E-Mail', 't')}</div></div>`;
-    let h = `<section><h1>Haushalt</h1><p class="lead">Diese Angaben bestimmen Steuerklasse, Höchstbeträge und die Kopfdaten des Vordrucks.</p>
+    let h = `<section><h1>Haushalt</h1>
       <div class="card"><h3>Familienstand & Veranlagung</h3><div class="grid">
         ${inp('hh.regime', 'Lebenssituation', 's', [['single', 'Alleinstehend'], ['married', 'Verheiratet'], ['partners', 'Eingetragene Partnerschaft (PACS)'], ['cohab', 'Unverheiratet zusammenlebend']])}
         ${inp('hh.etatCivil', 'Familienstand (Formular)', 's', [['celibataire', 'Ledig'], ['marie', 'Verheiratet'], ['divorce', 'Geschieden'], ['veuf', 'Verwitwet']])}
@@ -368,10 +370,10 @@
   function itemCard(it) {
     const T = TYPES[it.type] || TYPES.note; const open = UI.open[it.id] ?? (it.status === 'review' || !it.docId);
     const extra = it.type === 'rental' ? rentalInfo(it) : it.type === 'homeLoan' ? homeInfo(it) : '';
-    return `<div class="item ${it.status === 'review' ? 'review' : ''} ${it.disabled ? 'off' : ''}" id="it_${it.id}"><div class="item-h" data-toggle="${it.id}"><span class="badge">${T.icon}</span><div class="item-t"><b>${esc(T.label)}</b><small>${esc(nameOf(it.person))} · ${esc(itemHeadline(it) || '—')}</small></div>${it.prevYear ? `<span class="pill">Vorlage ${esc(it.prevYear)}</span>` : ''}${it.status === 'review' || it.prevYear ? `<button class="btn sm primary okbtn" data-ok="${it.id}" title="Angaben stimmen – als geprüft markieren">Geprüft ✓</button>` : it.docId ? '<span class="pill">aus Dokument</span>' : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
-      ${open ? `<div class="item-b"><div class="grid">${personSel(it)}${T.fields.map(([k, l, ty, op]) => fieldFor(it, k, l, ty, op)).join('')}</div>${it.prevYear && (it.type === 'salary' || it.type === 'pension') ? `<p class="warnline">Platzhalter aus ${esc(it.prevYear)} (Arbeitsort, Fahrtkosten). Lohnbescheinigung 2025 hochladen – sie ersetzt diesen Eintrag automatisch.</p>` : it.prevYear ? `<p class="warnline">Werte aus der Erklärung ${esc(it.prevYear)} übernommen – Beträge auf 2025 aktualisieren (neue Bescheinigung hochladen oder hier ändern). Vertrag beendet? „Nicht berücksichtigen“.</p>` : ''}${it.evidence ? `<p class="evi">Fundstelle: ${esc(it.evidence)}</p>` : ''}<p class="evi">Herkunft: ${esc(originOf(it))}</p>${extra}
+    return `<div class="item ${it.status === 'review' ? 'review' : ''} ${it.disabled ? 'off' : ''}" id="it_${it.id}"><div class="item-h" data-toggle="${it.id}"><span class="badge">${T.icon}</span><div class="item-t"><b>${esc(T.label)}</b><small>${esc(nameOf(it.person))} · ${esc(itemHeadline(it) || '—')}</small></div>${it.prevYear ? `<span class="pill">${it.type === 'rental' ? 'Stammdaten ' : 'Vorlage '}${esc(it.prevYear)}</span>` : ''}${(it.status === 'review' || it.prevYear) && !(it.type === 'rental' && it.prevYear) ? `<button class="btn sm primary okbtn" data-ok="${it.id}" title="Angaben stimmen – als geprüft markieren">Geprüft ✓</button>` : it.docId ? '<span class="pill">aus Dokument</span>' : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
+      ${open ? `<div class="item-b"><div class="grid">${personSel(it)}${T.fields.map(([k, l, ty, op]) => fieldFor(it, k, l, ty, op)).join('')}</div>${it.prevYear && (it.type === 'salary' || it.type === 'pension') ? `<p class="warnline">Platzhalter aus ${esc(it.prevYear)} (Arbeitsort, Fahrtkosten). Lohnbescheinigung 2025 hochladen – sie ersetzt diesen Eintrag automatisch.</p>` : it.type === 'rental' && it.prevYear ? `<p class="warnline">Stammdaten aus ${esc(it.prevYear)}. Mieten, Zinsen und Kosten 2025 fehlen – Abrechnung 2025 hochladen.</p>` : it.prevYear ? `<p class="warnline">Werte aus ${esc(it.prevYear)} – auf 2025 aktualisieren.</p>` : ''}<p class="evi">Aus: ${esc(originOf(it))}</p>${extra}
         ${(it.type === 'homeLoan' || it.type === 'consumerLoan') && it.docId && !it.prevYear && !(it.data && it.data.annee) ? `<p class="hint">Wofür ist dieser Kredit? ${purposeBtns(it)}</p>` : ''}
-        <div class="item-a">${it.status === 'review' || it.prevYear ? `<button class="btn sm primary" data-ok="${it.id}">Geprüft</button>` : ''}<button class="btn sm" data-dup="${it.id}">Duplizieren</button><button class="btn sm" data-dis="${it.id}">${it.disabled ? 'Aktivieren' : 'Nicht berücksichtigen'}</button><button class="btn sm ghost" data-del="${it.id}">Löschen</button></div></div>` : ''}</div>`;
+        <div class="item-a">${(it.status === 'review' || it.prevYear) && !(it.type === 'rental' && it.prevYear) ? `<button class="btn sm primary" data-ok="${it.id}">Geprüft</button>` : ''}<button class="btn sm" data-dis="${it.id}">${it.disabled ? 'Aktivieren' : 'Nicht berücksichtigen'}</button><button class="btn sm ghost" data-del="${it.id}">Löschen</button></div></div>` : ''}</div>`;
   }
   function fieldFor(it, k, l, ty, op) {
     const v = it.data?.[k];
@@ -540,6 +542,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       del: (id) => tx('readwrite', (st) => st.delete(id)).then(() => true).catch(() => false)
     };
   })();
+  async function readUnknown() {      // nicht erkannte Belege: sobald ein KI-Schlüssel da ist, liest Claude sie
+    if (!CAP.sample) return;
+    for (const d of S.docs.filter((x) => x.unknown && x.kept && !x.prev && !docItems(x.id).some((i) => i.edited))) { const f = await Files.get(d.id); if (f) await processFile(f, d.id, { step: d.step }); }
+  }
   function keepFile(doc, file) { if (!file || file.size > 40e6) { doc.kept = false; return; } doc.kept = true; Files.put(doc.id, file).then((ok) => { if (!ok) doc.kept = false; }); if (window.ServerSync) window.ServerSync.putFile(doc.id, file); }
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
@@ -555,8 +561,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // Vorlage aus dem Vorjahr gilt als aktualisiert, sobald kein Vorjahreswert mehr offen ist; erledigt ist sie, wenn alle ergänzenden Belege rechnerisch geprüft sind
   const SOFT = ['impotFoncier'];      // fester Jahresbetrag, der sich selten ändert: bleibt als Hinweis stehen, hält den Schritt aber nicht auf
   const hardStale = (it) => (it.stale || []).filter((k) => !SOFT.includes(k));
+  const rentYear = (it) => YEARLY.some((k) => k !== 'impotFoncier' && it.data && it.data[k] !== undefined && it.data[k] !== '' && it.data[k] !== null);
   function settleRental(it) {
-    if (it.prevYear && !hardStale(it).length) it.prevYear = undefined;
+    if (it.prevYear && rentYear(it)) it.prevYear = undefined;
     if (!it.prevYear) { const ds = Object.keys(it.patches || {}).map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); if (ds.length && ds.every((d) => d.verified)) it.status = 'ok'; }      // eigene Änderungen des Nutzers gelten als geprüft
   }
   // Mietobjekt, dessen Vorjahres-Anlage noch von einer älteren Programmversion (ohne Kaufpreis-Block, zweite Abschreibung, Eigentümer) übernommen wurde
@@ -585,9 +592,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     Object.assign(doc, { status: 'liest …', error: '', summary: '', docType: '', warnings: [], reader: READER, verified: false, offline: false }); keepFile(doc, file); touch(); render();
     try {
       const hint = UI.stepHintFor || null;
-      const cert = await tryCert(file, doc);          // amtliche Jahres-Lohnbescheinigung: exakt und ohne KI lesbar
+      // 1) eigene Leser (Text-PDF, dann Texterkennung) – genau und ohne KI; 2) nur was sie nicht kennen, liest Claude (mit Schlüssel)
+      const cert = await tryCert(file, doc);
       if (cert && (cert._verified || !CAP.sample)) { applyExtraction(doc, cert); doc.offline = true; touch(); render(); return; }
-      if (!CAP.sample) { const res = await offlineExtract(file, doc, hint); applyExtraction(doc, res); doc.offline = true; touch(); render(); return; }
+      let own = null; if (!cert) { try { own = await offlineExtract(file, doc, hint); } catch (e) { if (!CAP.sample) throw e; } }
+      if (own && !own._heur && (own.items || []).length) { applyExtraction(doc, own); doc.offline = true; touch(); render(); return; }
+      if (!CAP.sample) { applyExtraction(doc, own); doc.offline = true; doc.unknown = true; touch(); render(); return; }
+      doc.unknown = false;
       const maxImg = CAP.limits?.images?.maxCount || 0;
       if (CAP.sample.pdfNative && (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) && file.size < 25e6) { const res = await CAP.sample.json(extractionPrompt(file.name, '') + hintText(hint), { pdf: file }); applyExtraction(doc, res); touch(); render(); return; }
       let text = '', imgs = [];
@@ -660,7 +671,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const ib = t.replace(/\s/g, '').match(/LU\d{2}(\d{3})/); const bank = (ib && { '001': 'BCEE (Spuerkeess)', '002': 'BIL', '003': 'BGL BNP Paribas' }[ib[1]]) || findName(t, BANKS) || '';
     const near = (a, b) => a != null && b != null && isFinite(a) && isFinite(b) && Math.abs(a - b) < 1; const debt = (i) => E.num(i.data && i.data.dette);
     // Treffer über den Endsaldo zählt nur bei Einträgen mit Vorjahres-Vorlage (erneutes Lesen desselben Belegs); ein Eintrag, den dieser Beleg selbst erst angelegt hat, ist kein Beweis für den Zweck
-    const hit = (ty) => S.items.find((i) => i.type === ty && !i.disabled && (near(debt(i), deb) || (near(debt(i), fin) && (i.tpl || i.prevYear || i.tplYear))));
+    const hit = (ty) => S.items.find((i) => i.type === ty && !i.disabled && (near(debt(i), deb) || (i.data && i.data.dette0 != null && near(E.num(i.data.dette0), deb)) || (near(debt(i), fin) && (i.tpl || i.prevYear || i.tplYear))));
     const rent = hit('rental'), home = hit('homeLoan'), cons = hit('consumerLoan'); const hint = UI.stepHintFor; const rentals = S.items.filter((i) => i.type === 'rental' && !i.disabled);
     const net = Math.round((int - sub) * 100) / 100; const base = `Zinsen ${year} ${eur2(int)}${sub ? ' (abzüglich Zuschuss ' + eur2(sub) + ')' : ''}, Restschuld am 31.12.${year} ${eur2(fin)}`; const warnings = [];
     if (rent || (!home && !cons && hint === 'rental' && rentals.length === 1)) {
@@ -967,6 +978,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const sx = (x._v === undefined ? !!res._verified : !!x._v) ? 'ok' : 'review';
       (HIDDEN[x.type] || []).forEach((k) => { const v = (x.data || {})[k]; if (v !== undefined && v !== null && v !== '') data[k] = v; });
       const person = ['A', 'B', 'AB'].includes(x.person) ? x.person : 'A';
+      if (x.type === 'rental' && prev) { if (data.dette != null && data.dette !== '') data.dette0 = data.dette; YEARLY.forEach((k) => { delete data[k]; }); }      /* dette0 = Restschuld Ende Vorjahr: nur, um die Zinsbescheinigung 2025 diesem Objekt zuzuordnen */      /* vom Vorjahr nur die Stammdaten (Objekt, Kauf, Abschreibung, Eigentümer) – keine Beträge von 2024 */
       if (x.type === 'rental' && prev) {      // Anlage des Vorjahres (erneut) eingelesen: vorhandenes Objekt auffrischen, bereits für 2025 aktualisierte Werte behalten
         const t = adrKey(data) && S.items.find((i) => i.type === 'rental' && adrKey(i.data) === adrKey(data));
         if (t) {
@@ -1006,7 +1018,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         }
       }
       if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data))) return;
-      if (x.type === 'rental' && prev) { x._tplYear = res.year || 'Vorjahr'; x._stale = YEARLY.filter((k) => data[k] !== undefined); }
+      if (x.type === 'rental' && prev) { x._tplYear = res.year || 'Vorjahr'; x._stale = []; }
       if (x.type === 'childcare' && Array.isArray(data.factures) && !prev) { let host = S.items.find((i) => i.type === 'childcare' && !i.disabled && Array.isArray(i.data && i.data.factures)); if (!host) { host = { id: uid(), type: 'childcare', person: 'A', data: { prestataire: data.prestataire, factures: [] }, docId: doc.id, status: sx, r: READER, y2025: true }; S.items.push(host); } mergeCsa(host, data.factures, doc.id, sx === 'ok'); return; }
       if (x.type === 'rental' && prev) vefaRule({ type: 'rental', data });
       S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : sx, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
@@ -1270,10 +1282,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function docCard(d) {
     const its = docItems(d.id);
     return `<div class="doc ${esc(d.status)}"><div class="doc-h"><b>${esc(d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}" data-docstatus="${d.id}">${esc(d.status)}</span></div>
-      ${d.prev ? '<div class="pill">Vorjahr · Basisdaten</div>' : ''}${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
+      ${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
       ${docStale(d) ? '<p class="warnline"><b>Mit einer älteren Programmversion gelesen.</b> Datei noch einmal in dieses Fenster ziehen – der alte Stand wird ersetzt.</p>' : ''}${(d.warnings || []).map((w) => `<p class="warnline">${esc(w)}</p>`).join('')}
       ${its.length ? `<ul class="mini">${its.map((i) => { const si = WSTEPS.findIndex((s) => (s.types || []).includes(i.type)); const other = si >= 0 && si !== S.wiz.step; return `<li><span class="tag">${esc(TYPES[i.type]?.label || i.type)}</span> ${esc(nameOf(i.person))}: ${esc(itemHeadline(i))}${other ? ` <a href="#" data-jump="${si}" class="mini-link">→ Schritt ${si}</a>` : ''}</li>`; }).join('')}</ul>` : ''}
-      <div class="doc-a">${d.text ? `<button class="btn sm primary" data-showtext="${d.id}">Text anzeigen & zuweisen</button>` : ''}${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="${d.kept ? 'Die gespeicherte Datei noch einmal auslesen' : 'Datei erneut wählen und neu auslesen'}">Neu auslesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen</button></div></div>`;
+      <div class="doc-a">${d.text ? `<button class="btn sm primary" data-showtext="${d.id}">Text</button>` : ''}${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="${d.kept ? 'Die gespeicherte Datei noch einmal auslesen' : 'Datei erneut wählen und neu auslesen'}">Neu lesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen</button></div></div>`;
   }
   function navFooter(st) {
     const i = S.wiz.step; const last = i === WSTEPS.length - 1; const s = stepState(st);
@@ -1286,13 +1298,14 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function claudeBar() {
     const V = window.ServerSync; if (!V) return ''; const st = V.status();
     if (st.state === 'on' || (V.hasKey() && (st.state === 'connecting' || st.state === 'offline'))) return '';
-    return `<div class="claudebar"><span><b>Alles auf dem Server speichern${st.state === 'error' ? '' : ' – dann trägt Claude Belege und Korrekturen direkt ein'}:</b> einmal den Server-Schlüssel eingeben.${st.state === 'error' ? ' <b style="color:#b3261e">' + esc(st.error) + '</b>' : ''}</span><input type="password" id="srvKey" placeholder="Server-Schlüssel" autocomplete="off" style="flex:0 1 230px"><button class="btn sm primary" id="srvConnect">Verbinden</button></div>`;
+    return `<div class="claudebar"><input type="password" id="srvKey" placeholder="Server-Schlüssel eingeben" autocomplete="off" style="flex:1 1 200px"><button class="btn sm primary" id="srvConnect">Mit Server verbinden</button>${st.state === 'error' ? '<b style="color:#b3261e">' + esc(st.error) + '</b>' : ''}</div>`;
   }
 
-  function needBox(st) { return st.need ? `<div class="need"><b>Das brauchst du</b><ul>${st.need.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${st.when ? `<small>Wann: ${esc(st.when)}</small>` : ''}</div>` : ''; }
+  function needBox() { return ''; }
+  const needShort = (st) => (st.need || []).map((n) => n.split(/ – | \(|: z\. B\./)[0].trim()).join(' · ');
   function uploadBox(st) {
     const mode = aiMode();
-    return `<button class="drop" data-upstep="${st.hint || 'any'}"><b>Dokumente hierher ziehen oder klicken</b><span>PDF, Foto oder Scan für diesen Schritt – mehrere Dateien auf einmal möglich. Ziehen geht überall in diesem Fenster.</span><span class="mode">${mode === 'offline' ? 'Auslesen ohne KI (Textsuche/OCR) – danach Beträge prüfen' : 'Claude liest die Beträge aus'}</span></button>
+    return `<button class="drop" data-upstep="${st.hint || 'any'}" data-mode="${mode}"><b>Belege hierher ziehen</b>${st.need ? `<span>${esc(needShort(st))}</span>` : ''}</button>
       ${CAP.sample ? `<details class="textin"><summary>Oder Angaben als Text beschreiben</summary><textarea id="freeText" rows="3" placeholder="z. B. Lebensversicherung Foyer 1.240 € für Anna"></textarea><button class="btn sm" id="freeTextGo">Text auswerten</button></details>` : ''}`;
   }
   function vStep(r) {
@@ -1309,19 +1322,17 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (st.k === 'hh') {
       const has = S.items.length || S.docs.length || S.hh.A?.nom; const pdocs = S.docs.filter((d) => d.prev);
       if (window.PWA && !window.PWA.standalone()) h += appBox();
-      h += `<p class="lead">Schritt für Schritt zur Einkommensteuererklärung 2025: Belege hochladen, erkannte Beträge prüfen – rechts füllt sich der offizielle Vordruck 100 von selbst. Am Ende das PDF speichern und über MyGuichet.lu abgeben (Frist 31.12.2026).</p>
-        <div class="btnrow">${has ? '<span class="pill good">Gespeicherter Stand gefunden – du machst dort weiter</span>' : ''}<label class="btn sm" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
+      h += `<div class="btnrow"><label class="btn sm ghost" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
         <h3>1. Erklärung des Vorjahres <small class="muted">(empfohlen)</small></h3>
-        <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen oder klicken</b><span>Am genauesten der ausfüllbare Vordruck 100, so wie du ihn eingereicht hast (MyGuichet.lu → „Meine Vorgänge“); Anlage 190/210, falls du vermietest. Übernommen werden Personen, Kinder, Anschrift und Aktennummer. Die Beträge von 2024 kommen <b>nicht</b> in die Erklärung 2025 – sie stehen in den folgenden Schritten nur als Kontrollliste, damit du siehst, wofür noch ein Beleg fehlt.</span></label>
+        <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen</b><span>Übernommen werden nur feste Angaben: Personen, Kinder, Anschrift, Aktennummer, Steuerbüro, Mietobjekt und Eigenheim. Keine Beträge.</span></label>
         ${pdocs.length ? `<div class="doclist">${pdocs.map(docCard).join('')}</div>` : ''}
-        <h3>2. Personen & Familie</h3>${needBox(st)}${ownDocs()}${vHaushalt(r).replace(/<section><h1>Haushalt<\/h1>/, '<section>')}`;
+        <h3>2. Personen & Familie</h3>${ownDocs()}${vHaushalt(r).replace(/<section><h1>Haushalt<\/h1>/, '<section>')}`;
       return h + `</section>` + navFooter(st);
     }
     if (st.k === 'check') {
       const op = openPoints();
-      h += `<p class="lead">Hier steht, was noch fehlt und was das Programm angenommen hat. Rechts siehst du alle Seiten des Vordrucks – blättere sie einmal durch.</p>`;
       h += op.open.length ? `<div class="need warnbox openbox"><b>Fehlt noch / offen (${op.open.length})</b>${pointList(op.open, true)}</div>` : `<div class="need okbox"><b>✓ Es fehlt nichts Zwingendes</b><p>Alle Fragen sind beantwortet, alle Belege sind gelesen und zugeordnet.</p></div>`;
-      if (op.assume.length) h += `<div class="need notebox"><b>Vom Programm angenommen – bitte kurz prüfen (${op.assume.length})</b>${pointList(op.assume, true)}</div>`;
+      if (op.assume.length) h += `<div class="need notebox"><b>Annahmen – bitte kurz prüfen (${op.assume.length})</b>${pointList(op.assume, true)}</div>`;
       const skipped = WSTEPS.filter((s) => s.req && stepState(s) === 'todo'); if (skipped.length) h += `<p class="warnline">Noch offen: ${skipped.map((s) => esc(s.t)).join(', ')}</p>`;
       h += ownDocs() + vStart(r).replace(/<section class="hero">[\s\S]*?<\/section>/, '') + `<details class="calcdetails"><summary>Rechenweg im Detail</summary>${vCalc(r)}</details>`;
       return h + `</section>` + navFooter(st);
@@ -1337,12 +1348,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     // Belegschritte
     const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
-    const act = its.filter((i) => !isRef(i)), refs = its.filter(isRef);
-    h += openBox(st) + noteBox(st) + regBox(st) + needBox(st) + uploadBox(st);      /* Vorjahres-Einträge ganz oben, nicht mehr unten in einem grauen Kasten */
+    const act = its.filter((i) => !isRef(i) || i.type === 'rental');
+    h += openBox(st) + noteBox(st) + regBox(st) + uploadBox(st);      /* Vorjahres-Einträge ganz oben, nicht mehr unten in einem grauen Kasten */
     if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
-    h += `<h3>Erfasste Angaben${act.length ? ` <small class="muted">(${act.length})</small>` : ''}</h3>${act.length ? act.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}
-      <div class="btnrow addrow">${st.types.map((ty) => `<button class="btn sm" data-addtype="${ty}">+ ${esc(TYPES[ty].label)} selbst eintragen</button>`).join('')}</div>`;
-    if (st.k === 'rent' && its.length) h += '<p class="hint">Rechts oben findest du für jedes Mietobjekt einen eigenen Reiter „Anlage 190/210“.</p>';
+    h += `<h3>Erfasste Angaben${act.length ? ` <small class="muted">(${act.length})</small>` : ''}</h3>${act.length ? act.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst.</p>'}
+      <div class="btnrow addrow">${st.types.map((ty) => `<button class="btn sm ghost" data-addtype="${ty}">+ ${esc(TYPES[ty].label)}</button>`).join('')}</div>`;
     return h + `</section>` + navFooter(st);
   }
   // Kontrollliste aus dem Vorjahr: steht NICHT in der Erklärung
@@ -1391,7 +1401,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.y25edit) { const it = S.items.find((i) => i.id === d.y25edit); if (it) { it.y2025 = true; it.prevYear = undefined; it.stale = []; it.status = 'review'; UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); } return; }
     if (d.altpick) { const [id, v] = d.altpick.split('|'); const it = S.items.find((i) => i.id === id); if (it && it.data) { const k = it.type === 'insurance' ? 'prime' : 'montant'; it.data[k] = +v; delete it.data.alt; it.status = 'ok'; it.edited = true; it.editedF = Object.assign({}, it.editedF, { ['data.' + k]: true }); touch(); render(); } return; }
     if (d.purpose) { const k = d.purpose.indexOf('|'); setPurpose(d.purpose.slice(0, k), d.purpose.slice(k + 1)); return; }
-    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if (it.data && it.data.alt != null && (it.type === 'insurance' || it.type === 'prevoyance')) delete it.data.alt; if ((it.prevYear || fromPrevDoc(it) || isRef(it)) && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0))) { it.prevYear = undefined; it.stale = []; it.y2025 = true; } UI.open[it.id] = false; touch(); render(); return; }
+    if (d.ok) { const it = S.items.find((i) => i.id === d.ok); it.status = 'ok'; if (it.data && it.data.alt != null && (it.type === 'insurance' || it.type === 'prevoyance')) delete it.data.alt; if ((it.prevYear || fromPrevDoc(it) || isRef(it)) && !((it.type === 'salary' || it.type === 'pension') && !(E.num(it.data?.brut) > 0)) && !(it.type === 'rental' && !rentYear(it))) { it.prevYear = undefined; it.stale = []; it.y2025 = true; } UI.open[it.id] = false; touch(); render(); return; }
     if (d.del) { S.items = S.items.filter((i) => i.id !== d.del); touch(); render(); return; }
     if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
     if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
@@ -1427,7 +1437,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'syncOff': if (window.FileSync) window.FileSync.disconnect(); break;
       case 'regAdd': { let n = 0; ['A', 'B'].forEach((p) => { const el = $('#regAmt_' + p); const v = el ? +E.num(el.value) : 0; if (v > 0) { S.items.push({ id: uid(), type: 'regCompl', person: p, y2025: true, status: 'ok', data: { montant: v, inSalaire: false } }); n++; } }); if (n) { UI.flash = { text: 'Eigenbeiträge Betriebsrente übernommen – stehen jetzt in Feld 1605' + (n > 1 ? '/1606' : '') + ' (höchstens 1.200 € je Person).', kind: 'info' }; touch(); render(); } else flash('Bitte zuerst einen Betrag eintragen.', 'warn'); break; }
       case 'exportJson': saveBlob('Steuererklaerung2025_Projekt.json', new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); break;
-      case 'saveKey': { const k = $('#apiKey').value.trim(); const m = $('#apiModel').value; try { localStorage.setItem('lux-steuer-apikey', k); localStorage.setItem('lux-steuer-model', m); } catch (er) { /* */ } setupApi(); render(); break; }
+      case 'saveKey': { const k = $('#apiKey').value.trim(); const m = $('#apiModel').value; try { localStorage.setItem('lux-steuer-apikey', k); localStorage.setItem('lux-steuer-model', m); } catch (er) { /* */ } setupApi(); render(); readUnknown(); break; }
       case 'testKey': testApi(); break;
       case 'closeAssign': UI.assign = null; render(); break;
       case 'doAssign': doAssign(); break;
@@ -1624,7 +1634,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
 
   // ---------- Start ----------
   async function initCaps() {
-    if (!window.claude || !window.claude.use) { setupApi(); setSaveState('in diesem Browser'); render(); return; }
+    if (!window.claude || !window.claude.use) { setupApi(); setSaveState('in diesem Browser'); render(); setTimeout(readUnknown, 4000); return; }
     const [db, user, sample, downloads] = await Promise.all(['db', 'user', 'sample', 'downloads'].map((n) => window.claude.use(n).catch(() => null)));
     CAP.sample = sample; CAP.native = !!sample; CAP.downloads = downloads; CAP.db = db; CAP.user = user; CAP.dbTried = true; if (!sample) setupApi();
     if (sample) { try { CAP.limits = await sample.limits(); } catch (e) { CAP.limits = null; } }
@@ -1680,7 +1690,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     its.forEach((i) => {
       const who = esc(nameOf(i.person)), T = esc(TYPES[i.type]?.label || i.type), sp = i.type === 'salary' || i.type === 'pension';
       if (annexOld(i)) li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: Die <b>Anlage 190/210 des Vorjahres</b> wurde von einer älteren Programmversion übernommen – ohne Kaufpreis-Block (Felder 200–208), zweite Abschreibung (z. B. Küche), Eigentümer und Aktennummer. Zieh die Datei noch einmal in dieses Fenster; bereits aktualisierte Werte für 2025 bleiben erhalten.`);
-      if (i.type === 'rental' && i.prevYear) { const sv = (i.stale || []).filter((k) => i.data[k] !== undefined && i.data[k] !== ''); li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: ${sv.length ? 'noch Werte aus ' + esc(i.prevYear) + ' – ' + sv.map((k) => esc(RLABEL[k] || k) + ' ' + esc(eur2(E.num(i.data[k])))).join(', ') + '. Beleg 2025 hierher ziehen oder unten ändern; stimmt der Wert weiterhin, unten auf „Geprüft“ klicken.' : 'Angaben aus ' + esc(i.prevYear) + ' – unten prüfen und auf „Geprüft“ klicken.'}`); return; }
+      if (i.type === 'rental' && !rentYear(i)) { li.push(`Mietobjekt „${esc(i.data.adresse || '—')}“: Mieten, Zinsen und Kosten 2025 fehlen – Abrechnung 2025 hierher ziehen.`); return; }
       if (i.type === 'volontaire' && i.status === 'review') { li.push(`„Freiwillige Sozialbeiträge“ ${esc(eur2(E.num(i.data && i.data.montant)))} (${who}) stammt aus der Erklärung ${esc(i.prevYear || 'des Vorjahres')} (Feld 1501). Dorthin gehören <b>nur</b> Beiträge an die gesetzliche Sozialversicherung (CNS, Pensionskasse) für eine freiwillig weitergeführte Versicherung oder nachgekaufte Versicherungszeiten. Eine private Krankenversicherung wie die DKV gehört <b>nicht</b> dorthin, sie steht als Versicherungsprämie auf Seite 14. War das die Krankenversicherung: Eintrag löschen. Zahlst du wirklich freiwillig an die gesetzliche Versicherung: Betrag 2025 eintragen und „Geprüft ✓“ klicken.`); return; }
       if (i.prevYear && sp && stale.length) return;      // klärt sich durch das erneute Hereinziehen der Dateien
       if (i.prevYear) li.push(sp ? `${T} 2025 für <b>${who}</b> fehlt noch – Datei hierher ziehen oder die Beträge unten eintragen. Kein Lohn/keine Rente 2025? Eintrag unten löschen.` : `${T} „${esc(itemHeadline(i) || '—')}“: Werte stammen aus ${esc(i.prevYear)} – neue Bescheinigung hochladen oder unten anpassen und „Geprüft“ klicken.`);
@@ -1696,7 +1706,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. ${purposeBtns(i)} Gehört er zu einem Mietobjekt, den Eintrag löschen und die Zinsen beim Mietobjekt eintragen.`);
       else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
-    if (li.length) return `<div class="need warnbox openbox"><b>Noch offen in diesem Schritt</b><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></div>`;
+    if (li.length) return `<div class="need warnbox openbox"><b>Offen</b><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></div>`;
     if (its.length && stepState(st) === 'done') return `<div class="need okbox"><b>✓ Schritt erledigt</b><p>${its.some((i) => i.docId) ? 'Die Belege sind gelesen und rechts im Formular eingetragen.' : 'Die Angaben sind rechts im Formular eingetragen.'} Hier ist nichts mehr zu tun – weiter zum nächsten Schritt.</p></div>`;
     return '';
   }
@@ -1706,7 +1716,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const f208 = ['A.p2201', 'A.p2202', 'A.p2203', 'A.p2204', 'A.p2205', 'A.p2207'].reduce((x, k) => x + g(k), 0), base = +E.num(i.data.amortBase) || 0; return f208 > 0 && base > 0 && Math.abs(f208 - base) > 1 ? { f208, base } : null;
   }
   function openPoints() {
-    const open = [], assume = []; const add = (arr, k, text) => arr.push({ k: STEP_ALIAS[k] || k, si: stepIndex(k), text });
+    const open = [], assume = []; const add = (arr, k, text, minor) => arr.push({ k: STEP_ALIAS[k] || k, si: stepIndex(k), text, minor: !!minor });
     const hh = S.hh || {}; const two = hh.regime === 'married' || hh.regime === 'partners'; const dg = (x) => String(x || '').replace(/\D/g, '');
     if (!(hh.A && hh.A.nom) || dg(hh.A && hh.A.matricule).length !== 13) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) der ersten Person fehlt.');
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
@@ -1726,8 +1736,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         if (d.nonDta) add(assume, 'cap', `Ohne Abkommen mit Luxemburg, deshalb voll steuerpflichtig (Feld 907/908, keine 50 %-Befreiung): ${d.nonDta.join(', ')}.`);
         if (d.adr) add(assume, 'cap', `US-ISIN mit untypischem Steuersatz – vermutlich Hinterlegungsscheine (ADR) einer Firma aus einem anderen Staat: ${d.adr.join(', ')}. Es zählt der Sitz der Firma: liegt er in einem Staat ohne Abkommen (z. B. Kaimaninseln), gilt die 50 %-Befreiung nicht.`); });
       if (caps.some((i) => Array.isArray(i.data && i.data.rows))) {
-        add(assume, 'cap', 'Wertpapiere wurden nach dem Länderkürzel der ISIN eingeordnet: Aktien aus Staaten mit Abkommen zu 50 % steuerfrei (Feld 903/904), Fonds und ETF voll steuerpflichtig, Luxemburger Fonds in Feld 911/912.');
-        add(assume, 'cap', 'Ausländische Quellensteuer ist je Wertpapier höchstens mit 15 % des Bruttobetrags angesetzt (Abkommenssatz, Feld 1907/1908). Was das Ausland darüber hinaus einbehalten hat, gibt es nur dort per Erstattungsantrag zurück.');
+        add(assume, 'cap', 'Wertpapiere wurden nach dem Länderkürzel der ISIN eingeordnet: Aktien aus Staaten mit Abkommen zu 50 % steuerfrei (Feld 903/904), Fonds und ETF voll steuerpflichtig, Luxemburger Fonds in Feld 911/912.', true);
+        add(assume, 'cap', 'Ausländische Quellensteuer ist je Wertpapier höchstens mit 15 % des Bruttobetrags angesetzt (Abkommenssatz, Feld 1907/1908). Was das Ausland darüber hinaus einbehalten hat, gibt es nur dort per Erstattungsantrag zurück.', true);
         add(assume, 'cap', 'Zum Vordruck 100 gehört die <b>Anlage 180</b> (Kapitalerträge je Staat). Sie wird beim Speichern mit erzeugt.');
         if (two && caps.some((i) => Array.isArray(i.data.rows) && i.person === 'A')) add(assume, 'cap', 'Das Depot ist der ersten Person zugeordnet. Gehört es beiden oder dem Partner, beim Eintrag die Person ändern – bei Zusammenveranlagung ändert das die Steuer nicht.');
       } }
@@ -1738,7 +1748,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (st.opt && !S.wiz.ans[st.k] && !its.length) add(open, st.k, `Frage noch nicht beantwortet: ${st.q}`);
       if (st.req && !its.length) add(open, st.k, 'Noch keine Lohn- oder Rentenbescheinigung erfasst.');
       S.docs.filter((d) => d.step === st.k && !d.prev).forEach((d) => {
-        if (d.status === 'Fehler') add(open, st.k, `Beleg „${d.name}“ konnte nicht gelesen werden${d.error ? ' – ' + d.error : ''}`);
+        if (d.unknown && !docItems(d.id).some((i) => !i.disabled)) add(open, st.k, `Beleg „${d.name}“ nicht erkannt – ${CAP.sample ? 'Claude liest ihn gerade.' : 'Claude liest ihn automatisch, sobald unter Einstellungen ein KI-Schlüssel eingetragen ist.'}`);
+        else if (d.status === 'Fehler') add(open, st.k, `Beleg „${d.name}“ konnte nicht gelesen werden${d.error ? ' – ' + d.error : ''}`);
         else if (docStale(d)) add(open, st.k, `Beleg „${d.name}“ wurde von einer älteren Programmversion nicht vollständig gelesen – noch einmal hineinziehen.`);
         else if (d.status === 'fertig' && !docItems(d.id).length) add(open, st.k, `Beleg „${d.name}“: daraus wurde nichts übernommen. Gehört er hierher? Sonst entfernen oder die Beträge von Hand eintragen.`);
         else if ((d.warnings || []).some((w) => /nicht erkannt/.test(w))) add(open, st.k, `Beleg „${d.name}“: ${(d.warnings || []).find((w) => /nicht erkannt/.test(w))}`);
@@ -1746,7 +1757,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       its.forEach((i) => {
         const T = (TYPES[i.type] && TYPES[i.type].label) || i.type, sp = i.type === 'salary' || i.type === 'pension', who = nameOf(i.person), hl = itemHeadline(i) || '—';
         if (annexOld(i)) add(open, st.k, `Mietobjekt „${i.data.adresse || '—'}“: Anlage 190/210 des Vorjahres noch einmal hineinziehen – es fehlen Kaufpreis-Block (Felder 200–208), zweite Abschreibung, Eigentümer und Aktennummer.`);
-        if (i.type === 'rental' && i.prevYear) { const hs = hardStale(i).filter((k) => i.data[k] !== undefined && i.data[k] !== ''); add(open, st.k, hs.length ? `Mietobjekt „${i.data.adresse || '—'}“: für 2025 fehlt noch der Beleg zu ${hs.map((k) => RLABEL[k] || k).join(', ')} – im Formular stehen dafür die Werte aus ${i.prevYear}.` : `Mietobjekt „${i.data.adresse || '—'}“: Angaben stammen aus ${i.prevYear} – prüfen und „Geprüft“ klicken.`); }
+        if (i.type === 'rental' && !rentYear(i)) add(open, st.k, `Mietobjekt „${i.data.adresse || '—'}“: Mieten, Zinsen und Kosten 2025 fehlen – Abrechnung 2025 hochladen.`);
         else if (i.prevYear) add(open, st.k, sp ? `${T} 2025 für ${who} fehlt (Platzhalter aus dem Vorjahr).` : `${T} „${hl}“: Beleg 2025 fehlt – im Formular steht der Wert aus ${i.prevYear}. Vertrag beendet? Dann den Eintrag auf „Nicht berücksichtigen“ stellen.`);
         else if (sp && !(E.num(i.data && i.data.brut) > 0)) add(open, st.k, `${T} für ${who}: Bruttobetrag fehlt – wird nicht ins Formular eingetragen.`);
         else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) add(open, st.k, `Kredit ${(i.data && i.data.banque) || ''} (Restschuld ${eur2(E.num(i.data && i.data.dette))}, Zinsen ${eur2(E.num(i.data && i.data.interets))}): Wofür ist er? Die Bescheinigung der Bank sagt es nicht. Eigene Wohnung → „Geprüft“ klicken. Mietobjekt → Eintrag löschen und die Zinsen beim Mietobjekt eintragen. Auto, Photovoltaik oder anderer Konsum → Eintrag löschen und im Schritt „Versicherungen & Konsumkredite“ eintragen.`);
@@ -1762,9 +1773,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       { const ff = d.form || {}; if (!+E.num(d.prix) && !+E.num(d.fraisActe) && (+E.num(ff['A.p2200']) || +E.num(ff['A.p2202']))) add(assume, 'rent', `Mietobjekt „${nm}“: Feld 206 der Anlage (gezahlte Aktkosten des Notars) ist leer. Den Betrag aus der Notarrechnung beim Mietobjekt unter „Notarkosten / Aktkosten“ eintragen. Die Steuer ändert er nur, wenn beim Kauf schon ein Teil gebaut war (Feld 201).`); }
       if (gap) add(assume, 'rent', `Mietobjekt „${nm}“: Die AfA-Basis (${eur2(gap.base)}) passt nicht zum Kaufpreis-Block der Anlage, Feld 208 (${eur2(gap.f208)}) – Differenz ${eur2(Math.abs(gap.base - gap.f208))}. Entweder fehlt rechts auf Seite 2 ein Betrag (Zusätze in Feld 205, Anteil der Aktkosten in Feld 207), oder die AfA-Basis ist anzupassen.`);
       if (!i.prevYear) (i.stale || []).filter((k) => SOFT.includes(k) && d[k] !== undefined && d[k] !== '').forEach((k) => add(assume, 'rent', `Mietobjekt „${nm}“: ${RLABEL[k] || k} ${eur2(E.num(d[k]))} ist der Wert aus ${i.tplYear || 'dem Vorjahr'} und steht deshalb <b>nicht</b> in der Erklärung – für 2025 liegt kein Beleg vor. Bescheid 2025 hochladen oder den Betrag beim Mietobjekt eintragen.`));
-      if (!(E.num(d.entretienTotal) > 0) && !(d.entretien || []).length) add(assume, 'rent', `Mietobjekt „${nm}“: keine Reparaturen 2025 erfasst.`);
-      if (!(E.num(d.fraisDTotal) > 0) && !(d.fraisD || []).length) add(assume, 'rent', `Mietobjekt „${nm}“: keine nicht umgelegten Kosten erfasst (z. B. Versicherung, Rücklage der Eigentümergemeinschaft).`);
-      if (!(E.num(d.chargesLoc) > 0)) add(assume, 'rent', `Mietobjekt „${nm}“: Nebenkosten-Vorauszahlungen der Mieter sind nicht als Miete angesetzt – das setzt voraus, dass mit den Mietern abgerechnet wird.`);
+      if (!(E.num(d.entretienTotal) > 0) && !(d.entretien || []).length) add(assume, 'rent', `Mietobjekt „${nm}“: keine Reparaturen 2025 erfasst.`, true);
+      if (!(E.num(d.fraisDTotal) > 0) && !(d.fraisD || []).length) add(assume, 'rent', `Mietobjekt „${nm}“: keine nicht umgelegten Kosten erfasst (z. B. Versicherung, Rücklage der Eigentümergemeinschaft).`, true);
+      if (!(E.num(d.chargesLoc) > 0)) add(assume, 'rent', `Mietobjekt „${nm}“: Nebenkosten-Vorauszahlungen der Mieter sind nicht als Miete angesetzt – das setzt voraus, dass mit den Mietern abgerechnet wird.`, true);
       if (E.num(d.amort2Base) > 0) add(assume, 'rent', `Mietobjekt „${nm}“: Abschreibung „${d.amort2Desc || 'Einrichtung'}“ läuft weiter – sie endet, sobald insgesamt ${eur2(E.num(d.amort2Base))} abgeschrieben sind.`);
     });
     { const el = S.items.filter((i) => i.type === 'epargneLogement' && !i.disabled); if (el.length) add(assume, 'vors', `Bausparbeiträge (${el.length} ${el.length === 1 ? 'Vertrag' : 'Verträge'}): abziehbar nur, wenn die Verträge der Finanzierung der eigenen Wohnung dienen; Verträge der Kinder zählen, solange du für sie die Kinderermäßigung bekommst.`); if (el.length > 4) add(assume, 'vors', `Der Vordruck hat nur vier Zeilen für Bausparverträge – Verträge derselben Kasse und Person sind in einer Zeile zusammengefasst. Lege die Jahresauszüge aller ${el.length} Verträge bei.`); }
@@ -1784,7 +1795,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     UI.flash = { text: '<b>Von Claude eingetragen:</b> ' + esc(body.note || (n + ' Änderung(en)')) + (miss.length ? ` <small>(${miss.length} Eintrag/Einträge nicht gefunden – nichts daran geändert)</small>` : '') + ' <small>Stand vorher gesichert (⚙ Einstellungen → Deine Daten).</small>', kind: 'info' };
     touch(); render(); return n;
   }
-  function noteBox(st) { const a = openPoints().assume.filter((x) => x.k === st.k && !/betrifft dich nicht/.test(x.text)); return a.length ? `<div class="need notebox"><b>Vom Programm angenommen – bitte kurz prüfen</b>${pointList(a)}</div>` : ''; }
+  function noteBox(st) { const a = openPoints().assume.filter((x) => x.k === st.k && !x.minor && !/betrifft dich nicht/.test(x.text)); return a.length ? `<div class="need notebox"><b>Bitte kurz prüfen</b>${pointList(a)}</div>` : ''; }
   function init() {
     try { const ls = localStorage.getItem('lux-steuer-2025'); if (ls) S = migrate(JSON.parse(ls)); } catch (e) { /* kein localStorage */ }
     { let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; } let lsOk = true; try { localStorage.setItem('lux-steuer-test', '1'); localStorage.removeItem('lux-steuer-test'); } catch (e) { lsOk = false; } UI.preview = (framed || !lsOk) && !(window.claude && window.claude.use); }
