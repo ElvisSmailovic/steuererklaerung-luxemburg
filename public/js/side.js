@@ -1271,10 +1271,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     // Belegschritte
     const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
-    h += openBox(st) + noteBox(st) + regBox(st) + needBox(st) + uploadBox(st);
-    if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
     const act = its.filter((i) => !isRef(i)), refs = its.filter(isRef);
-    h += `<h3>Erfasste Angaben${act.length ? ` <small class="muted">(${act.length})</small>` : ''}</h3>${act.length ? act.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}${refBox(refs)}
+    h += openBox(st) + refBox(refs) + noteBox(st) + regBox(st) + needBox(st) + uploadBox(st);      /* Vorjahres-Einträge ganz oben, nicht mehr unten in einem grauen Kasten */
+    if (docs.length) h += `<h3>Hochgeladen</h3><div class="doclist">${docs.slice().reverse().map(docCard).join('')}</div>`;
+    h += `<h3>Erfasste Angaben${act.length ? ` <small class="muted">(${act.length})</small>` : ''}</h3>${act.length ? act.map(itemCard).join('') : '<p class="muted">Noch nichts erfasst. Lade die Unterlagen hoch oder trage die Beträge selbst ein.</p>'}
       <div class="btnrow addrow">${st.types.map((ty) => `<button class="btn sm" data-addtype="${ty}">+ ${esc(TYPES[ty].label)} selbst eintragen</button>`).join('')}</div>`;
     if (st.k === 'rent' && its.length) h += '<p class="hint">Rechts oben findest du für jedes Mietobjekt einen eigenen Reiter „Anlage 190/210“.</p>';
     return h + `</section>` + navFooter(st);
@@ -1284,7 +1284,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!refs.length) return ''; const yr = refs.map((i) => i.prevYear || (S.docs.find((d) => d.id === i.docId) || {}).prevYear).find(Boolean) || 'Vorjahr';
     const hint = (i) => (i.type === 'volontaire' ? ' Hinweis: Feld 1501 ist nur für die gesetzliche Sozialversicherung (CNS, Pensionskasse) – nicht für eine private Krankenversicherung.' : '');
     const row = (i) => { const T = TYPES[i.type] || TYPES.note; const inc = INCOME.has(i.type); return `<li><b>${esc(T.label)}</b> · ${esc(nameOf(i.person))} · ${esc(itemHeadline(i) || '—')}${inc ? ' <span class="pill">Einkünfte – Beleg 2025 nötig</span>' : ''}<small class="muted">${esc(hint(i))}</small><span class="btnrow"><button class="btn sm" data-ok="${i.id}" title="Gleicher Vertrag, gleicher Betrag 2025 – in die Erklärung übernehmen">Gilt auch 2025</button><button class="btn sm" data-y25edit="${i.id}">Betrag 2025 eintragen</button><button class="btn sm ghost" data-dis="${i.id}">Gibt es nicht mehr</button></span></li>`; };
-    return `<div class="need refbox"><b>Aus der Erklärung ${esc(yr)} – nur zur Kontrolle, nicht in der Erklärung 2025</b><p class="hint">Diese Einträge hattest du letztes Jahr. Sie zählen erst, wenn ein Beleg 2025 hochgeladen wird (er ersetzt den Eintrag von selbst) oder wenn du hier „Gilt auch 2025“ oder „Betrag 2025 eintragen“ wählst.</p><ul class="reflist">${refs.map(row).join('')}</ul></div>`;
+    return `<div class="need refbox"><b>Aus der Erklärung ${esc(yr)} – noch nicht in der Erklärung 2025 (nur zur Kontrolle)</b><p class="hint">Läuft der Vertrag 2025 weiter? Dann „Gilt auch 2025“ – sonst „Gibt es nicht mehr“. Ein Beleg 2025 ersetzt den Eintrag von selbst.</p><ul class="reflist">${refs.map(row).join('')}</ul></div>`;
   }
   function appBox() {
     const P = window.PWA; if (!P || !P.supported()) return '';
