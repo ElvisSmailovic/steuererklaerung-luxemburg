@@ -40,6 +40,7 @@ auf einem echten Windows aus und prüft, dass das Programmfenster startet.
 ## Wo die Daten liegen
 
 - Alle Angaben liegen **im Browser des Nutzers** (localStorage, Schlüssel `lux-steuer-2025`) – nicht auf dem Server
+- **Ordner für Claude** (`js/filesync.js`, `FileSync.inbox`): Der Nutzer gibt einmal einen Ordner frei (File System Access API, Handle in IndexedDB `lux-steuer-sync`). Im Unterordner `Claude-Eingang` abgelegte Belege (PDF/Bilder) liest das Programm wie hineingezogene Dateien (Schritt nach Inhalt); Dateien `*.claude.json` mit `{ note, ops: [{ item, set, del }] }` wendet es an (`APP.applyOps`, vorher Sicherung, Hinweis „Von Claude eingetragen“). Jede Datei genau einmal (`S.inboxDone`). Nichts davon geht über den Server.
 - Optional zusätzlich in einer **Projektdatei auf dem PC des Nutzers**, die er selbst auswählt (`js/filesync.js`, File System Access API, Handle in IndexedDB `lux-steuer-sync`). Das Programm schreibt jeden Stand dorthin und übernimmt fremde Änderungen an der Datei nach wenigen Sekunden (z. B. von Claude über die Claude-Desktop-App). Wer die Datei bearbeitet, setzt `updated` auf die aktuelle Zeit und kann in `_hinweis` kurz schreiben, was geändert wurde – das Programm zeigt den Hinweis an und entfernt das Feld wieder.
   und nicht in diesem Repository. Der Server liefert nur Programmdateien aus.
 - Anderes Gerät / anderer Browser: ⚙ Einstellungen → „Projekt als Datei sichern“ und dort „Projektdatei laden“.

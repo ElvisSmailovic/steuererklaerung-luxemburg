@@ -448,6 +448,24 @@ async function server(version) {
     await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }].concat(many, few), docs: [] }); await c.reload(); await c.waitForTimeout(600);
     const r = await c.evaluate(() => { const cs = APP.compute().out.AB.cases; const rows = []; for (let b = 1436; b < 1468; b += 4) if (cs['A.' + b]) rows.push(cs['A.' + (b + 1)]); return { rows, a: cs['T.1468'], b: cs['T.1469'] }; });
     ok(h === 11 && r.rows.length === 8 && r.rows.includes('4 Verträge laut Bescheinigung') && r.a === 500 && r.b === 75, '36 Mehr als 8 Versicherungen: nur so viel zusammengefasst wie nötig, Summen unverändert', r); }
+  // 37) Claude-Eingang: Änderungsdatei und Beleg im freigegebenen Ordner werden einmal übernommen
+  { await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', docId: 'dprev', data: { montant: 1200 } }, { id: 'x1', type: 'insurance', person: 'B', status: 'ok', data: { compagnie: 'Baloise', prime: 2450, alt: 450 } }], docs: [{ id: 'dprev', name: '2024.pdf', prev: true, prevYear: 2024, status: 'fertig' }] });
+    await c.reload(); await c.waitForTimeout(1000);
+    const pdf = require('fs').readFileSync(path.join(FX, 'cert_A.pdf')).toString('base64');
+    const r = await c.evaluate(async (pdf) => {
+      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+      const root = await navigator.storage.getDirectory(); const top = await root.getDirectoryHandle('Freigabe', { create: true });
+      const okA = await FileSync.inbox.attach(top); const inb = await top.getDirectoryHandle('Claude-Eingang');
+      const put = async (name, data) => { const h = await inb.getFileHandle(name, { create: true }); const w = await h.createWritable(); await w.write(data); await w.close(); };
+      await put('korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025 · Prämie 450 €', ops: [{ item: 'r1', set: { y2025: true, status: 'ok' } }, { item: 'x1', set: { 'data.prime': 450 }, del: ['data.alt'] }] }));
+      await put('lohn.pdf', Uint8Array.from(atob(pdf), (ch) => ch.charCodeAt(0)));
+      for (let k = 0; k < 40 && !APP.state().docs.some((d) => d.name === 'lohn.pdf' && d.status === 'fertig'); k++) await wait(500);
+      await wait(800); const st = APP.state(); const cs = APP.compute().out.AB.cases; const x = st.items.find((i) => i.id === 'x1');
+      const n1 = Object.keys(st.inboxDone || {}).length; await FileSync.inbox.check(); await wait(800); const n2 = APP.state().docs.filter((d) => d.name === 'lohn.pdf').length;
+      return { okA, st: FileSync.inbox.status().state, f1605: cs['N.1605'], prime: x.data.prime, alt: 'alt' in x.data, doc: (st.docs.find((d) => d.name === 'lohn.pdf') || {}).step, n1, n2, live: !!document.querySelector('.live-sync.on') };
+    }, pdf);
+    ok(r.okA && r.st === 'on' && r.f1605 === 1200 && r.prime === 450 && !r.alt && r.doc === 'salary' && r.n1 === 2 && r.n2 === 1 && r.live, '37 Claude-Eingang: Korrektur und Beleg aus dem freigegebenen Ordner werden einmal übernommen, Beleg landet im richtigen Schritt', r);
+    await c.evaluate(() => FileSync.inbox.disconnect()); }
   // 30) Projektdatei auf dem PC: jeder Stand landet in der Datei, Änderungen in der Datei (z. B. von Claude) werden übernommen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
   await c.reload(); await c.waitForTimeout(1200);
@@ -464,7 +482,7 @@ async function server(version) {
       const back = JSON.parse(await (await h.getFile()).text());
       return { att, wrote, took, fl, hint: '_hinweis' in st, back: back.items[0].data.brut, backRc: back.items.some((i) => i.id === 'rc1'), live: !!document.querySelector('.live-sync.on'), state: FileSync.status().state };
     });
-    ok(r.att && r.wrote && r.took && /Haftpflicht eingetragen/.test(r.fl) && !r.hint && r.back === 91000 && r.backRc && r.live && r.state === 'on', '30 Projektdatei: Stand wird in die Datei geschrieben, Änderung in der Datei wird mit Hinweis übernommen, eigene Änderung wieder zurückgeschrieben', r); }
+    ok(r.att && r.wrote && r.took && /Haftpflicht eingetragen/.test(r.fl) && !r.hint && r.back === 91000 && r.backRc && r.state === 'on', '30 Projektdatei: Stand wird in die Datei geschrieben, Änderung in der Datei wird mit Hinweis übernommen, eigene Änderung wieder zurückgeschrieben', r); }
   await c.reload(); await c.waitForTimeout(1500);
   { const r = await c.evaluate(async () => { const s = FileSync.status().state; const has = APP.state().items.some((i) => i.id === 'rc1'); await FileSync.disconnect(); return [s, has, FileSync.status().state]; }); ok(JSON.stringify(r) === '["on",true,"off"]', '30b Nach Neuladen bleibt die Projektdatei verbunden (Trennen geht)', r); }
   await ctx3.close();

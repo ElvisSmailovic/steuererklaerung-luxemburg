@@ -104,7 +104,38 @@
     if (perm === 'granted') { await check(true); startPolling(); }
     redraw();
   }
-  window.FileSync = { supported, status, connect, reconnect, disconnect, changed, check, attach: adopt, flush: writeNow };
-  const go = () => setTimeout(init, 300);
+  /* ---------- Claude-Eingang: ein Ordner auf dem PC, den der Nutzer einmal freigibt ----------
+     Im Unterordner „Claude-Eingang“ abgelegte Belege (PDF, Bilder) liest das Programm wie hineingezogene Dateien.
+     Dateien „*.claude.json“ enthalten Änderungen ({ note, ops: [{ item, set, del }] }), die Claude auf Wunsch des Nutzers vorbereitet.
+     Jede Datei wird genau einmal verarbeitet (gemerkt mit Name, Größe, Änderungszeit); vorher wird gesichert. Nichts geht über den Server. */
+  const dirOk = supported && typeof window.showDirectoryPicker === 'function';
+  let inbox = null, iperm = 'none', ipoll = null, ibusy = false;
+  const IN = 'Claude-Eingang';
+  function inboxStatus() { return { supported: dirOk, state: !dirOk ? 'unsupported' : !inbox ? 'off' : iperm === 'granted' ? 'on' : 'needs', name: inbox ? inbox.name + '\\' + IN : '' }; }
+  async function storeInbox(h) { try { const db = await idb(); await new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); if (h) tx.objectStore(STORE).put(h, 'inbox'); else tx.objectStore(STORE).delete('inbox'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) { /* nur für diese Sitzung */ } }
+  async function storedInbox() { try { const db = await idb(); return await new Promise((res) => { const tx = db.transaction(STORE, 'readonly'); const g = tx.objectStore(STORE).get('inbox'); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); }); } catch (e) { return null; } }
+  async function inboxCheck() {
+    if (!inbox || iperm !== 'granted' || ibusy || !app()) return; if (app().busy && app().busy()) return;
+    ibusy = true;
+    try {
+      const dir = await inbox.getDirectoryHandle(IN, { create: true }); const done = app().state().inboxDone || {}; const docs = [], ops = [];
+      for await (const [name, h] of dir.entries()) { if (!h || h.kind !== 'file' || /^~|^\./.test(name)) continue; const f = await h.getFile(); const key = name + '|' + f.size + '|' + f.lastModified; if (done[key]) continue;
+        if (/\.claude\.json$/i.test(name)) ops.push({ key, f }); else if (/\.(pdf|jpe?g|png|webp|heic)$/i.test(name)) docs.push({ key, f }); }
+      if (!docs.length && !ops.length) return;
+      const mark = (k) => { const st = app().state(); st.inboxDone = Object.assign({}, st.inboxDone, { [k]: new Date().toISOString() }); };
+      docs.concat(ops).forEach((x) => mark(x.key)); app().touch();
+      for (const x of ops) { let body = null; try { body = JSON.parse(await x.f.text()); } catch (e) { body = null; } if (body) app().applyOps(body, x.f.name); else app().flash('„' + esc(x.f.name) + '“ im Claude-Eingang ist keine gültige Änderungsdatei.', 'warn'); }
+      if (docs.length) { app().flash(`Claude-Eingang: ${docs.length === 1 ? 'ein Beleg wird' : docs.length + ' Belege werden'} gelesen – ${docs.map((x) => esc(x.f.name)).join(', ')}`, 'info'); await app().ingest(docs.map((x) => x.f)); }
+    } catch (e) { if (e && e.name === 'NotAllowedError') { iperm = 'prompt'; redraw(); } }
+    finally { ibusy = false; }
+  }
+  function startInbox() { clearInterval(ipoll); ipoll = setInterval(() => { if (document.visibilityState !== 'hidden') inboxCheck(); }, 4000); inboxCheck(); }
+  async function attachInbox(h) { inbox = h; iperm = await permOf(h, false); if (iperm !== 'granted') iperm = await permOf(h, true); if (iperm !== 'granted') { redraw(); return false; } await storeInbox(h); try { await h.getDirectoryHandle(IN, { create: true }); } catch (e) { /* */ } startInbox(); redraw(); return true; }
+  async function connectInbox() { if (!dirOk) return false; let h; try { h = await window.showDirectoryPicker({ id: 'steuer-claude', mode: 'readwrite', startIn: 'desktop' }); } catch (e) { return false; } const ok = await attachInbox(h); if (ok && app()) app().flash(`Ordner verbunden: <b>${esc(h.name)}\\${IN}</b>. Was Claude dort ablegt, liest das Programm von selbst.`, 'info'); return ok; }
+  async function reconnectInbox() { if (!inbox) return connectInbox(); iperm = await permOf(inbox, true); if (iperm === 'granted') startInbox(); redraw(); return iperm === 'granted'; }
+  async function disconnectInbox() { clearInterval(ipoll); inbox = null; iperm = 'none'; await storeInbox(null); redraw(); }
+  async function initInbox() { if (!dirOk) return; const h = await storedInbox(); if (!h) return; inbox = h; iperm = await permOf(h, false); if (iperm === 'granted') startInbox(); redraw(); }
+  window.FileSync = { supported, status, connect, reconnect, disconnect, changed, check, attach: adopt, flush: writeNow, inbox: { status: inboxStatus, connect: connectInbox, reconnect: reconnectInbox, disconnect: disconnectInbox, attach: attachInbox, check: inboxCheck } };
+  const go = () => setTimeout(() => { init(); initInbox(); }, 300);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();

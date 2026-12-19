@@ -240,6 +240,12 @@
   }
   // Projektdatei auf dem PC (js/filesync.js): darüber kann Claude in der Desktop-App direkt mitarbeiten
   function syncLine() {
+    const I = window.FileSync && window.FileSync.inbox; if (!I || !I.status().supported) return ''; const s = I.status();
+    if (s.state === 'on') return `<div class="live-sync on" title="Was Claude in diesen Ordner legt, liest das Programm von selbst">Claude-Eingang: <b>${esc(s.name)}</b> ✓</div>`;
+    if (s.state === 'needs') return `<div class="live-sync"><button class="btn sm primary" id="inboxReconnect">Ordner für Claude wieder freigeben</button><small>ein Klick, dann „Bei jedem Besuch zulassen“</small></div>`;
+    return `<div class="live-sync"><button class="btn sm" id="inboxConnect">Ordner für Claude freigeben</button><small>Damit Claude Belege und Korrekturen direkt eintragen kann</small></div>`;
+  }
+  function projectFileLine() {
     const F = window.FileSync; if (!F || !F.supported) return '';
     const s = F.status();
     if (s.state === 'on') return `<div class="live-sync on" title="Jeder Stand wird auch in dieser Datei gespeichert; Änderungen darin übernimmt das Programm von selbst.">Projektdatei: <b>${esc(s.name)}</b> ✓<br><small>Claude kann darin mitarbeiten</small></div>`;
@@ -247,6 +253,10 @@
     return `<div class="live-sync"><button class="btn sm" id="syncConnect">Projektdatei auf dem PC anlegen</button><small>Damit Claude direkt eintragen kann</small></div>`;
   }
   function syncBox() {
+    const I = window.FileSync && window.FileSync.inbox; if (!I) return ''; const s = I.status(); if (!s.supported || s.state === 'on') return '';
+    return `<div class="need notebox"><b>Claude soll Belege und Korrekturen direkt eintragen können?</b><p>Gib einmal einen Ordner frei – am besten <b>Desktop → Déclaration Impots 2025</b>. Das Programm legt darin den Unterordner „Claude-Eingang“ an. Was Claude (Claude-Desktop-App) dort hineinlegt – Belege oder Korrekturen, um die du ihn bittest –, liest das Programm nach wenigen Sekunden selbst ein und zeigt an, was geändert wurde. Nichts geht über den Server.</p><div class="btnrow">${s.state === 'needs' ? '<button class="btn sm primary" id="inboxReconnect">Ordner für Claude wieder freigeben</button>' : '<button class="btn sm primary" id="inboxConnect">Ordner für Claude freigeben</button>'}</div><small class="muted">Edge fragt danach, ob die Seite den Ordner bearbeiten darf: „Bei jedem Besuch zulassen“ wählen, dann musst du das nie wieder bestätigen.</small></div>`;
+  }
+  function projectFileBox() {
     const F = window.FileSync; if (!F || !F.supported || F.status().state === 'on') return '';
     return `<div class="need notebox"><b>Claude direkt eintragen lassen</b><p>Lege einmal eine Projektdatei auf deinem <b>Desktop</b> an. Das Programm speichert jeden Stand auch dort, und was Claude (Claude-Desktop-App) in diese Datei schreibt, erscheint hier nach wenigen Sekunden – mit einem Hinweis, was geändert wurde. Die Daten bleiben auf deinem PC.</p><div class="btnrow">${F.status().state === 'needs' ? '<button class="btn sm primary" id="syncReconnect">Projektdatei wieder verbinden</button>' : '<button class="btn sm primary" id="syncConnect">Projektdatei auf dem Desktop anlegen</button>'}</div><small class="muted">Edge fragt danach, ob die Seite die Datei bearbeiten darf: „Bei jedem Besuch zulassen“ wählen, dann musst du das nie wieder bestätigen.</small></div>`;
   }
@@ -409,6 +419,7 @@
       <h3>Nicht abgedeckt</h3><ul class="tips"><li>Außerordentliche Einkünfte (Abfindungen, Art. 131/132) – Sondersatz wird nicht berechnet.</li><li>Gewinnermittlung Gewerbe (Vordruck 110) und Gewerbesteuer – nur Gewinnübernahme.</li><li>Nichtansässige / Assimilation, Einzelveranlagung mit Reallokation.</li><li>Veräußerung von Immobilien (Vordruck 700) – nur Spekulationsgewinne aus Wertpapieren.</li></ul>
       <h3>Datenschutz</h3><p>Bilder und PDFs bleiben in deinem Browser; zur Erkennung werden Seitenbilder bzw. -text einmalig an Claude geschickt. Gespeichert werden nur die erkannten Werte, in deinem privaten Bereich dieser Seite (für niemanden sonst lesbar) und lokal im Browser.</p>
       ${window.FileSync && window.FileSync.supported ? (window.FileSync.status().state === 'off' ? '<p>Optional: eine <b>Projektdatei auf deinem PC</b>. Das Programm speichert jeden Stand auch dort und übernimmt Änderungen darin von selbst – so kann Claude über die Desktop-App direkt eintragen.</p><div class="btnrow"><button class="btn" id="syncConnect">Projektdatei anlegen</button></div>' : `<p>Projektdatei auf dem PC: <b>${esc(window.FileSync.status().name)}</b>${window.FileSync.status().state === 'on' ? ' – verbunden' : ' – Verbindung muss bestätigt werden'}.</p><div class="btnrow">${window.FileSync.status().state === 'needs' ? '<button class="btn" id="syncReconnect">Wieder verbinden</button>' : ''}<button class="btn ghost" id="syncOff">Verbindung trennen</button></div>`) : ''}
+      ${window.FileSync && window.FileSync.inbox && window.FileSync.inbox.status().supported ? (() => { const st = window.FileSync.inbox.status(); return st.state === 'off' ? '<p><b>Ordner für Claude:</b> nicht freigegeben. Gibst du einen Ordner frei, liest das Programm Belege und Korrekturen, die Claude dort in „Claude-Eingang“ ablegt.</p><div class="btnrow"><button class="btn" id="inboxConnect">Ordner für Claude freigeben</button></div>' : `<p><b>Ordner für Claude:</b> ${esc(st.name)}${st.state === 'on' ? ' – verbunden' : ' – Freigabe muss bestätigt werden'}.</p><div class="btnrow">${st.state === 'needs' ? '<button class="btn" id="inboxReconnect">Wieder freigeben</button>' : ''}<button class="btn ghost" id="inboxOff">Freigabe beenden</button></div>`; })() : ''}
       <div class="btnrow"><button class="btn" id="exportJson">Sicherung exportieren (JSON)</button><label class="btn" for="importJson">Sicherung laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn ghost" id="resetAll">Alles zurücksetzen</button></div></section>`;
   }
 
@@ -1394,6 +1405,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'freeTextGo': freeText(); break;
       case 'aiReview': aiReview(); break;
       case 'copyAll': { const r = computeAll(); const txt = Object.entries(r.out).map(([sc, res]) => `== ${sc} ==\n` + Object.entries(res.cases).filter(([k]) => /\.\d{4}/.test(k)).sort().map(([k, v]) => `${k.split('.')[1]}\t${labelOf(k.split('.')[1])}\t${typeof v === 'number' ? v.toFixed(2).replace('.', ',') : v}`).join('\n')).join('\n\n'); navigator.clipboard?.writeText(txt).then(() => { $('#pdfMsg').textContent = 'Alle Werte kopiert.'; }).catch(() => { $('#pdfMsg').textContent = 'Kopieren nicht möglich.'; }); break; }
+      case 'inboxConnect': if (window.FileSync) window.FileSync.inbox.connect(); break;
+      case 'inboxReconnect': if (window.FileSync) window.FileSync.inbox.reconnect(); break;
+      case 'inboxOff': if (window.FileSync) window.FileSync.inbox.disconnect(); break;
       case 'syncConnect': if (window.FileSync) window.FileSync.connect(); break;
       case 'syncReconnect': if (window.FileSync) window.FileSync.reconnect(); break;
       case 'syncOff': if (window.FileSync) window.FileSync.disconnect(); break;
@@ -1430,9 +1444,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (st.opt && st.types && S.wiz.ans[st.k] !== 'yes') { S.wiz.ans[st.k] = 'yes'; touch(); }
     return onFiles(list);
   }
-  async function onFiles(files) {
+  async function onFiles(files, opt) {
     let list = Array.from(files || []); if (!list.length) return;
-    const redo = UI.redo; UI.redo = null; const st = wStep(); UI.stepHintFor = UI.stepHint || st.hint || null; UI.stepHint = null; UI.stepForFile = st.k;
+    const route = !!(opt && opt.route); const redo = route ? null : UI.redo; if (!route) UI.redo = null; const st = route ? WSTEPS[0] : wStep(); UI.stepHintFor = route ? null : (UI.stepHint || st.hint || null); if (!route) UI.stepHint = null; UI.stepForFile = st.k;      /* route: Belege aus dem Claude-Eingang – Schritt nach Inhalt */
     if (!redo) {
       const decl = [], rest = []; for (const f of list) ((await isDeclaration(f)) ? decl : rest).push(f);
       if (decl.length) {
@@ -1743,6 +1757,17 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text).replace(/&lt;(\/?)b&gt;/g, '<$1b>')}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si}</a>` : ''}</li>`).join('')}</ul>`;
   // Annahmen zum aktuellen Schritt – halten ihn nicht auf
+  /* Änderungen aus dem Claude-Eingang ({ note, ops: [{ item, set: { 'data.prime': 450, y2025: true }, del: ['prevYear'] }] }): vorher sichern, je Feld als von Hand geändert merken, Hinweis anzeigen */
+  function applyOps(body, from) {
+    if (!body || !Array.isArray(body.ops)) return 0; let n = 0; const miss = [];
+    if (window.Updater) window.Updater.backup('vor Änderungen von Claude' + (from ? ' (' + from + ')' : ''));
+    body.ops.forEach((o) => { const it = o && S.items.find((i) => i.id === o.item); if (!it) { if (o && o.item) miss.push(o.item); return; }
+      Object.entries(o.set || {}).forEach(([k, v]) => deepSet(it, k, v)); (o.del || []).forEach((k) => { const ks = String(k).split('.'); let t = it; for (let j = 0; j < ks.length - 1 && t; j++) t = t[ks[j]]; if (t) delete t[ks[ks.length - 1]]; });
+      if (o.set && o.set.y2025) { it.stale = []; delete it.prevYear; }
+      const dk = Object.keys(o.set || {}).filter((k) => /^data\./.test(k)); if (dk.length) { it.edited = true; it.editedF = Object.assign({}, it.editedF); dk.forEach((k) => { it.editedF[k] = true; }); } n++; });
+    UI.flash = { text: '<b>Von Claude eingetragen:</b> ' + esc(body.note || (n + ' Änderung(en)')) + (miss.length ? ` <small>(${miss.length} Eintrag/Einträge nicht gefunden – nichts daran geändert)</small>` : '') + ' <small>Stand vorher gesichert (⚙ Einstellungen → Deine Daten).</small>', kind: 'info' };
+    touch(); render(); return n;
+  }
   function noteBox(st) { const a = openPoints().assume.filter((x) => x.k === st.k && !/betrifft dich nicht/.test(x.text)); return a.length ? `<div class="need notebox"><b>Vom Programm angenommen – bitte kurz prüfen</b>${pointList(a)}</div>` : ''; }
   function init() {
     try { const ls = localStorage.getItem('lux-steuer-2025'); if (ls) S = migrate(JSON.parse(ls)); } catch (e) { /* kein localStorage */ }
@@ -1770,7 +1795,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     initCaps();
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
-  window.APP = { persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
