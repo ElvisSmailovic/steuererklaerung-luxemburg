@@ -12,7 +12,7 @@
   let view100, calc100, view190, calc190, rendered190 = false;
 
   function showTip(text, anchor, extraHtml) {
-    const t = $('#ftip'); t.innerHTML = esc(text) + (extraHtml || ''); t.hidden = false;
+    const t = $('#ftip'); t.innerHTML = '<button class="tipx" data-tipclose="1" title="Schließen" aria-label="Schließen">×</button>' + esc(text) + (extraHtml || ''); t.hidden = false;
     const r = anchor.getBoundingClientRect(); t.style.top = Math.min(window.innerHeight - 90, r.bottom + 6) + 'px'; t.style.left = Math.max(8, Math.min(window.innerWidth - 330, r.left)) + 'px';
   }
   function hideTip() { const t = $('#ftip'); if (t) t.hidden = true; }
@@ -133,6 +133,7 @@
   function onClick(e) {
     const t = e.target.closest('button, [data-ftab]'); if (!t) { if (!e.target.closest('#ftip')) hideTip(); return; }
     const d = t.dataset;
+    if (d.tipclose) { hideTip(); return; }
     if (d.ftab) { if (d.ftab === 'new') { const S = stores(); const id = Math.random().toString(36).slice(2, 9); S.annexExtra.push({ id, label: 'Objekt ' + (S.annexExtra.length + 1), store: blankStore() }); V.tab = 'x:' + id; window.APP.persist(); } else V.tab = d.ftab; showTab(); return; }
     if (d.savei !== undefined) { savePdf($('#dlg')._files[+d.savei], t); return; }
     if (d.saveall) { (async () => { const bs = Array.from(document.querySelectorAll('[data-savei]')); for (const b of bs) { await savePdf($('#dlg')._files[+b.dataset.savei], b); await new Promise((r) => setTimeout(r, 700)); } })(); return; }
@@ -162,7 +163,8 @@
     view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
     view100.render($('#f100'), LABELS100);
     document.addEventListener('click', onClick); document.addEventListener('change', onChange); $('#forms').addEventListener('focusin', onFocus);
-    $('#forms').addEventListener('scroll', hideTip);
+    $('#forms').addEventListener('scroll', hideTip); $('#forms').addEventListener('input', hideTip);      /* Hinweis verschwindet beim Tippen */
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
     document.documentElement.style.setProperty('--pw', V.pw + 'px');
     syncNow(); window.WIZ_onChange();
   }
