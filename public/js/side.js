@@ -1275,7 +1275,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const msg = s === 'review' ? '<span class="pill warn">Noch offen – siehe oben</span>' : s === 'done' ? '<span class="pill good">Schritt erledigt</span>' : s === 'skip' ? '<span class="pill">Übersprungen</span>' : '';
     return `${warn}<div class="wfoot">${i > 0 ? '<button class="btn" id="wPrev">← Zurück</button>' : '<span></span>'}${msg}${last ? '' : `<button class="btn primary" id="wNext">${i === 0 ? 'Los geht’s →' : 'Weiter →'}</button>`}</div>`;
   }
-  function head(st) { const i = S.wiz.step; return `<div class="wnum">Schritt ${i + 1} von ${WSTEPS.length}</div><h1>${esc(st.t)}</h1>`; }
+  function head(st) { const i = S.wiz.step; return `${claudeBar()}<div class="wnum">Schritt ${i + 1} von ${WSTEPS.length}</div><h1>${esc(st.t)}</h1>`; }
+  /* Leiste über jedem Schritt, solange kein Ordner für Claude freigegeben ist (oder die Freigabe nach einem Neustart bestätigt werden muss) */
+  function claudeBar() {
+    const I = window.FileSync && window.FileSync.inbox; if (!I) return ''; const s = I.status(); if (s.state === 'on') return '';
+    if (!s.supported) return '<div class="claudebar"><b>Ordner für Claude:</b> Dieser Browser kann keinen Ordner freigeben – bitte das Programm über die Verknüpfung auf dem Desktop (Edge) öffnen.</div>';
+    return `<div class="claudebar"><span><b>Claude soll Belege und Korrekturen direkt eintragen?</b> Einmal den Ordner <b>Desktop → Déclaration Impots 2025</b> freigeben.</span>${s.state === 'needs' ? '<button class="btn sm primary" id="inboxReconnect">Ordner für Claude wieder freigeben</button>' : '<button class="btn sm primary" id="inboxConnect">Ordner für Claude freigeben</button>'}</div>`;
+  }
   function needBox(st) { return st.need ? `<div class="need"><b>Das brauchst du</b><ul>${st.need.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>${st.when ? `<small>Wann: ${esc(st.when)}</small>` : ''}</div>` : ''; }
   function uploadBox(st) {
     const mode = aiMode();
