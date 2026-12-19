@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 17;
+  const READER = 18;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -491,10 +491,20 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const n = Math.min(pdf.numPages, 12);
     for (let p = 1; p <= n; p++) {
       const page = await pdf.getPage(p);
-      try { const tc = await page.getTextContent(); text += `\n--- Seite ${p} ---\n` + tc.items.map((i) => i.str + (i.hasEOL ? '\n' : ' ')).join(''); const v1 = page.getViewport({ scale: 1 }); layout.push({ w: v1.width, h: v1.height, items: tc.items.filter((i) => i.str && i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]) })) }); } catch (e) { /* kein Text */ }
+      try { const tc = await page.getTextContent(); text += `\n--- Seite ${p} ---\n` + joinPdfItems(tc.items); const v1 = page.getViewport({ scale: 1 }); layout.push({ w: v1.width, h: v1.height, items: tc.items.filter((i) => i.str && i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]) })) }); } catch (e) { /* kein Text */ }
       if (imgs.length < maxImg) { const vp = page.getViewport({ scale: 1 }); const scale = Math.min(maxPx ? 4 : 2, (maxPx || 1700) / Math.max(vp.width, vp.height)); const v2 = page.getViewport({ scale }); const c = document.createElement('canvas'); c.width = v2.width; c.height = v2.height; await page.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise; imgs.push(await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82))); }
     }
     return { text: text.replace(/[ \t]+/g, ' ').trim(), imgs, pages: pdf.numPages, layout };
+  }
+  /* Text einer PDF-Seite aus pdf.js-Stücken: Manche PDFs setzen Buchstaben mit Akzent als eigenes Stück („pr“ „é“ „voyance“).
+     Berühren sich die Stücke auf derselben Zeile, kommt kein Leerzeichen dazwischen – sonst wie bisher eines. */
+  function joinPdfItems(items) {
+    let out = '', prev = null;
+    (items || []).forEach((i) => {
+      if (prev && !prev.hasEOL) { const t0 = prev.transform || [], t1 = i.transform || []; const gap = (t1[4] || 0) - ((t0[4] || 0) + (prev.width || 0)); const touch = Math.abs((t1[5] || 0) - (t0[5] || 0)) < 1 && gap > -1.5 && gap < 0.8 && (/[À-ÿ]$/.test(prev.str || '') || /^[À-ÿ]/.test(i.str || '')); out += touch ? '' : ' '; }
+      out += i.str || ''; if (i.hasEOL) out += '\n'; prev = i;
+    });
+    return out + ' ';
   }
   async function imageToBlob(file) {
     const okTypes = CAP.limits?.images?.mediaTypes || ['image/jpeg', 'image/png', 'image/webp'];
@@ -832,10 +842,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           if (its.length) return { docType: 'Steuerbescheinigung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und geprüft' : 'Gelesen'}: ${its.map((x) => x.data.risque + ' ' + eur2(x.data.prime)).join(', ')} (${year}). Abziehbar als Versicherungsprämien (Vordruck 100 Seite 14) bis zum Höchstbetrag.`, household: {}, items: its, warnings: [], _verified: ok }; } } }
     const ti = lines.findIndex((l) => /^(total|summe|gesamt)\b/i.test(l) && AMT2.test(l)); if (ti < 1) return null; let hi = -1; for (let i = ti - 1; i >= 0; i--) if (/prime|pr[äa]mie/i.test(lines[i]) && !AMT2.test(lines[i])) { hi = i; break; } if (hi < 0) return null;
     const total = num2(lines[ti].match(AMT2)[0]); const rows = []; const isDate = (l) => /\d{2}[./]\d{2}[./]\d{4}/.test(l); let used = hi;
-    for (let i = hi + 1; i < ti; i++) { const l = lines[i]; const m = l.match(new RegExp('^(.*?)\\s*(' + AMT2.source + ')\\s*(?:EUR|€)?$')); if (!m) continue; const no = (m[1].match(/\b\d{2}\/\d{5,}\b|\b\d{6,}\b/) || [''])[0]; let name = m[1].replace(no, '').replace(/\d{2}[./]\d{2}[./]\d{4}/g, '').replace(/\s[-–]\s/g, ' ').trim();
-      if (!name) for (let j = i - 1; j > used; j--) if (!isDate(lines[j]) && !AMT2.test(lines[j])) { name = lines[j]; break; } rows.push({ name: name || 'Versicherung', no, prime: num2(m[2]) }); used = i; }
+    for (let i = hi + 1; i < ti; i++) { const l = lines[i]; const m = l.match(new RegExp('^(.*?)\\s*(' + AMT2.source + ')\\s*(?:EUR|€)?$')); if (!m) continue; const no = (m[1].match(/\b\d{2}\/\d{5,}\b|\b[A-Z]{0,3}\d{6,}\b/) || [''])[0]; let name = m[1].replace(no, '').replace(/\d{2}[./]\d{2}[./]\d{4}/g, '').replace(/\s[-–]\s/g, ' ').trim();
+      if (!name) { const above = []; for (let j = i - 1; j > used && above.length < 2; j--) if (!isDate(lines[j]) && !AMT2.test(lines[j])) above.unshift(lines[j].replace(/\s+-\s+\d+,?\s+(?:rue|route|avenue|chemin|place|boulevard)\b.*$/i, '').trim()); name = above.filter(Boolean).join(' · '); }
+      rows.push({ name: name || 'Versicherung', no, prime: num2(m[2]), who: /au nom de/i.test(name) ? whoOnPage(name) : '' }); used = i; }
     if (!rows.length) return null; const sum = Math.round(rows.reduce((a, r) => a + r.prime, 0) * 100) / 100; const ok = Math.abs(sum - total) < 0.02;
-    const items = (ok ? rows : [{ name: 'Versicherungen laut Bescheinigung', no: '', prime: total }]).map((r) => ({ type: 'insurance', person, shareA: person === 'AB' ? 50 : undefined, data: Object.assign({ compagnie: comp || 'Versicherer', risque: r.name + (r.no ? ' · Vertrag ' + r.no : ''), prime: r.prime }, contractKey(r.no) ? { no: contractKey(r.no) } : {}), confidence: ok ? 0.97 : 0.6 }));
+    /* Person: „au nom de …“ in der Zeile, sonst der Empfänger der Bescheinigung (Kopf und Fuß, ohne die Vertragszeilen) */
+    const holder = whoOnPage(lines.filter((l, i) => i <= hi || i >= ti).join(' ')) || person;
+    const items = (ok ? rows : [{ name: 'Versicherungen laut Bescheinigung', no: '', prime: total }]).map((r) => { const pp = (r.who && r.who !== 'AB' ? r.who : '') || holder; return { type: 'insurance', person: pp, shareA: pp === 'AB' ? 50 : undefined, data: Object.assign({ compagnie: comp || 'Versicherer', risque: r.name + (r.no ? ' · Vertrag ' + r.no : ''), prime: r.prime }, contractKey(r.no) ? { no: contractKey(r.no) } : {}), confidence: ok ? 0.97 : 0.6 }; });
     return { docType: 'Prämienbescheinigung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${rows.length} ${rows.length === 1 ? 'Vertrag' : 'Verträge'}, Prämien ${year} ${eur2(total)}${ok ? ' (Summe der Zeilen = Summenzeile)' : ''}. Abziehbar als Versicherungsprämien (Vordruck 100 Seite 14) bis zum Höchstbetrag.`, household: {}, items, warnings: ok ? [] : ['Die Zeilen ergeben nicht die Summenzeile – eingetragen ist die Summe; bitte vergleichen.'], _verified: ok };
   }
   // ---------- Rechnung Chèque-Service Accueil (Maison relais / Crèche, über die Gemeinde): je Kind und Abrechnungszeitraum ----------
@@ -913,6 +926,15 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function hintText(h) { if (!h) return ''; const T = TYPES[h]; return T ? `\n\nHinweis: Der Nutzer hat dieses Dokument im Schritt „${T.label}“ hochgeladen – erwartete Belegart, andere Angaben trotzdem übernehmen.` : ''; }
   function errText(e) { const c = e && e.code; return { not_granted: 'KI-Nutzung wurde nicht erlaubt.', auth: 'API-Schlüssel ungültig – unter Einstellungen prüfen.', rate_limited: 'Zu viele Anfragen – bitte später erneut versuchen.', image_rejected: 'Bild wurde abgelehnt (Format/Größe).', invalid_json: 'Antwort nicht lesbar – bitte „Neu auslesen“.', refused: 'Dokument wurde nicht verarbeitet.', prompt_too_large: 'Dokument zu groß – bitte einzelne Seiten hochladen.', images_unavailable: 'Bilder können hier nicht gesendet werden.' }[c] || (e && e.message) || String(e); }
   function cleanNum(v) { if (typeof v === 'number') return v; if (typeof v === 'string' && /\d/.test(v)) { const n = E.num(v); return isFinite(n) ? n : v; } return v; }
+  /* Geprüfte Bescheinigung 2025 eines Versicherers (Liste mit Summenzeile): sie nennt alle Verträge dieser Art (Leben bzw. Sach/Haftpflicht) für diese Person.
+     Einträge aus dem Vorjahr desselben Versicherers, derselben Art und Person, die darin nicht mehr vorkommen, sind damit erledigt. */
+  function retireInsRefs(doc, res) {
+    if (!res || !res._verified) return;
+    const ins = S.items.filter((i) => i.docId === doc.id && i.type === 'insurance' && !i.disabled); if (!ins.length) return;
+    const kind = (t) => (/responsabilit|\bRC\b|haftpflicht|protect|\bauto|kfz|habitation|hausrat|accident|unfall|voyage|reise/i.test(t) ? 'n' : /\bvie\b|life|leben|security|d[ée]c[èe]s|mixte|todesfall/i.test(t) ? 'l' : '');
+    const groups = new Set(ins.map((i) => insKey(i.data && i.data.compagnie) + '|' + kind((i.data && i.data.risque) || ''))); const persons = new Set(); ins.forEach((i) => { if (i.person === 'AB') { persons.add('A'); persons.add('B'); } else persons.add(i.person); });
+    S.items.forEach((r) => { if (r.type !== 'insurance' || r.disabled || !isRef(r)) return; const k = kind((r.data && r.data.risque) || ''); if (!k || !groups.has(insKey(r.data && r.data.compagnie) + '|' + k) || !(persons.has(r.person) || r.person === 'AB')) return; r.disabled = true; r.retired = 'ersetzt durch ' + (doc.name || 'Bescheinigung 2025'); });
+  }
   function applyExtraction(doc, res, prev) {
     if (!res || typeof res !== 'object') throw new Error('Leere Antwort.');
     doc.status = 'fertig'; doc.verified = !!res._verified; const st0 = res._verified ? 'ok' : 'review';      // rechnerisch geprüfte Belege gelten als erledigt
@@ -973,6 +995,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       S.items.push({ id: uid(), tplYear: x._tplYear, stale: x._stale, type: x.type, person: (S.hh.regime === 'single' && !x.personFixed) ? 'A' : person, shareA: x.shareA ?? (person === 'AB' ? 50 : undefined), data, docId: doc.id, status: prev ? 'review' : sx, r: READER, prevYear: prev ? (res.year || 'Vorjahr') : undefined, confidence: x.confidence, evidence: x.evidence ? String(x.evidence).slice(0, 200) : '' });
     });
     try { mergeLoanTemplates(S); mergeInsuranceTemplates(S); mergeEpargneTemplates(S); } catch (e) { /* Vorlagen bleiben stehen */ }
+    if (!prev) try { retireInsRefs(doc, res); } catch (e) { /* bleibt */ }
     // Beleg des laufenden Jahres im ersten Schritt abgelegt: dorthin einsortieren, wo seine Einträge stehen (dort ist er sichtbar und entfernbar)
     if (!prev && (!doc.step || doc.step === 'hh' || doc.step === 'prev')) { const it = S.items.find((i) => i.docId === doc.id || (i.patches && i.patches[doc.id]) || (i.data && Array.isArray(i.data.factures) && i.data.factures.some((f) => f.doc === doc.id))); const st = it && WSTEPS.find((x) => (x.types || []).includes(it.type)); if (st) doc.step = st.k; }
   }
