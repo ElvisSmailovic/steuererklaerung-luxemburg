@@ -46,6 +46,8 @@
     };
   };
   FormInstance.prototype.recalc = function () {
+    // Regeln des amtlichen Vordrucks „Auswahlfeld setzt anderes Feld“ (z. B. Steuerbüro → Adresse), aus dem PDF gelesen (tools/fill_rules.py)
+    for (const f of this.def.fields) { if (!f.fill || !f.fill.map) continue; const to = f.fill.to; if (this.store.manual[to]) continue; const v = this.store.v[f.n]; const hit = v == null ? null : Object.keys(f.fill.map).find((k) => k.trim().toLowerCase() === String(v).trim().toLowerCase()); if (hit) { this.store.v[to] = f.fill.map[hit]; this.store.auto[to] = true; } else if (this.store.auto[to]) { delete this.store.v[to]; delete this.store.auto[to]; } }
     const util = { printd: (f, d) => normDate(d.toISOString().slice(0, 10), f), printf: (f, v) => String(v) };
     const display = { visible: 0, hidden: 1, noPrint: 2, noView: 3 }; const color = { black: ['G', 0] };
     for (let pass = 0; pass < 2; pass++) {

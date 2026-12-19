@@ -35,7 +35,7 @@ async function server(version, extra) {
 
   // ---------- 2) Geführter Ablauf: Vorjahr → Lohn → Prüfen → PDF speichern ----------
   await p.setInputFiles('#prevIn', [path.join(FX, 'Erklaerung_2024.pdf'), path.join(FX, 'Anlage190_2024.pdf')]); await p.waitForTimeout(3500); s = await st();
-  ok(s.nom === 'Muster' && s.items >= 9 && s.docs.every((d) => /fertig/.test(d)), '2a Vorjahreserklärung + Anlage übernommen', { items: s.items, docs: s.docs });
+  ok(s.nom === 'Muster' && s.items >= 1 && s.items <= 3 && s.docs.every((d) => /fertig/.test(d)), '2a Vorjahreserklärung + Anlage übernommen (nur Stammdaten, Mietobjekt, Eigenheim – keine Beträge)', { items: s.items, docs: s.docs });
   await jump('salary'); await p.waitForTimeout(300); await p.setInputFiles('#fileIn', path.join(FX, 'cert_A.pdf')); await p.waitForTimeout(3500); s = await st();
   ok(s.docs.some((d) => /cert_A\.pdf:fertig/.test(d)), '2b Lohnbescheinigung ausgelesen (ohne KI)', s.docs);
   await jump('save'); await p.waitForTimeout(400); await p.click('[data-act="savePdf"]'); await p.waitForTimeout(400);
@@ -82,7 +82,7 @@ async function server(version, extra) {
   await p.click('#openSettings'); await p.waitForTimeout(300);
   ok(await p.evaluate(() => /Programmversion/.test(document.querySelector('#side').innerText) && document.querySelectorAll('[data-restore]').length === 2), '5a Einstellungen zeigen Version und Sicherungen');
   await p.click('[data-restore="0"]'); await p.click('[data-restore="0"]'); await p.waitForTimeout(500); s = await st();
-  ok(s.nom === 'Muster' && s.items >= 9 && s.backups.length === 3, '5b Wiederherstellen bringt den Stand zurück (und sichert den Stand davor)', { nom: s.nom, items: s.items, backups: s.backups.length });
+  ok(s.nom === 'Muster' && s.items >= 1 && s.backups.length === 3, '5b Wiederherstellen bringt den Stand zurück (und sichert den Stand davor)', { nom: s.nom, items: s.items, backups: s.backups.length });
 
   // ---------- 6) Projektdatei sichern und in frischem Browser laden (Umzug auf anderes Gerät / aus der alten Einzeldatei) ----------
   await p.click('#openSettings'); await p.waitForTimeout(200);
@@ -90,7 +90,7 @@ async function server(version, extra) {
   const ctx2 = await b.newContext({ viewport: { width: 950, height: 900 } }); const q = await ctx2.newPage(); watch(q); await q.goto(URL); await q.waitForTimeout(1000);
   ok(await q.evaluate(() => APP.state().items.length === 0), '6a Frischer Browser startet leer');
   await q.setInputFiles('#importJson', jsonPath); await q.waitForTimeout(800);
-  ok(await q.evaluate(() => APP.state().hh.A.nom === 'Muster' && APP.state().items.length >= 9 && /Projektdatei geladen/.test((document.querySelector('.flash') || {}).innerText || '')), '6b Projektdatei geladen – alles übernommen');
+  ok(await q.evaluate(() => APP.state().hh.A.nom === 'Muster' && APP.state().items.length >= 1 && /Projektdatei geladen/.test((document.querySelector('.flash') || {}).innerText || '')), '6b Projektdatei geladen – alles übernommen');
   // alte, unvollständige und kaputte Stände dürfen das Programm nicht zum Absturz bringen
   for (const [name, raw] of [['Stand ohne neue Felder', JSON.stringify({ v: 1, hh: { A: { nom: 'Alt' } }, items: [{ id: 'a', type: 'salary', person: 'A', data: { brut: 50000 } }], docs: [{ id: 'd', name: 'x.pdf', status: 'liest …', step: 'salary' }] })], ['kaputter Stand', '{"v":1,"hh":null,"items":"x","wiz":7'], ['falsche Typen', JSON.stringify({ v: 1, hh: 5, items: {}, docs: null, wiz: null, settings: null })]]) {
     await q.evaluate((raw) => localStorage.setItem('lux-steuer-2025', raw), raw); await q.reload(); await q.waitForTimeout(900);
@@ -126,7 +126,7 @@ async function server(version, extra) {
   const pair = { hh: { regime: 'married', collective: true, etatCivil: 'marie', A: { nom: 'Muster', prenom: 'Max' }, B: { nom: 'Muster', prenom: 'Mia' } }, items: [{ id: 't1', type: 'salary', person: 'A', prevYear: 2024, status: 'review', data: { employer: 'Arbeitgeber (Vorjahr)', lieu: 'Luxembourg' } }, { id: 't2', type: 'salary', person: 'B', prevYear: 2024, status: 'review', data: { employer: 'Arbeitgeber (Vorjahr)' } }] };
   await fresh(pair); await up('salary', certs.staat); await up('salary', certs.overlay); w = await sal();
   const iA = w.items.find((i) => i.person === 'A'), iB = w.items.find((i) => i.person === 'B');
-  ok(w.items.length === 2 && iA && iB && !iA.tpl && !iB.tpl && iA.brut === 73500 && iA.lieu === 'Luxembourg' && iB.brut === 46000 && w.f701 === 73500 && w.f702 === 46000, '10c Ehepaar mit gleichem Nachnamen: richtig zugeordnet, Vorjahres-Vorlagen ersetzt, Vordruck-Felder 701/702 gefüllt', { A: iA && iA.brut, B: iB && iB.brut, f701: w.f701, f702: w.f702 });
+  ok(w.items.length === 2 && iA && iB && !iA.tpl && !iB.tpl && iA.brut === 73500 && iB.brut === 46000 && w.f701 === 73500 && w.f702 === 46000, '10c Ehepaar mit gleichem Nachnamen: richtig zugeordnet, Vorjahres-Lohneinträge entfernt, Vordruck-Felder 701/702 gefüllt', { A: iA && iA.brut, B: iB && iB.brut, f701: w.f701, f702: w.f702 });
   await fresh(); await up('ins', certs.f); w = await sal();
   ok(w.items.length === 1 && eq(w.items[0], OFF) && w.items[0].employer === 'BEISPIEL S.A.', '10d Amtliches Modell 160 französisch, im falschen Schritt hochgeladen: trotzdem als Lohn gelesen', w.items[0]);
   await fresh(); await up('salary', certs.d); w = await sal();
@@ -155,16 +155,16 @@ async function server(version, extra) {
     await load(legacy()); await reup([order[0]], 1); await reup([order[1]], 2); j = await cs(); const a = j.items.find((i) => i.person === 'A'), bb = j.items.find((i) => i.person === 'B');
     ok(j.items.length === 2 && j.docs.length === 2 && j.docs.every((d) => d.verified && d.kept) && a && bb && a.st === 'ok' && bb.st === 'ok' && a.brut === 73500 && a.rts === 11000 && a.cis === 120 && a.lieu === 'Luxembourg' && a.employer !== 'Irgendwas S.A.' && bb.brut === 46000 && j.c.f701 === 73500 && j.c.f702 === 46000 && j.c.f705 === undefined && j.c.f1901 === 11000 && j.salary === 'done' && /Schritt erledigt/.test(j.box), '12b Gleiche Dateien noch einmal hochgeladen (' + order.map(bn).join(' → ') + '): alter Stand ersetzt, nichts doppelt, Felder 701/702 gefüllt, Schritt grün', { n: j.items.length, docs: j.docs.length, A: a && [a.brut, a.rts, a.lieu, a.st], B: bb && [bb.brut, bb.st], f: j.c, salary: j.salary });
   }
-  // Beleg entfernen: aus der Vorjahres-Vorlage entstandene Einträge werden wieder zur Vorlage
-  await c.evaluate((n) => { const d = APP.state().docs.find((x) => x.name === n); document.querySelector('[data-deldoc="' + d.id + '"]').click(); }, bn(certs.staat)); await c.waitForTimeout(400); j = await cs(); let tb = j.items.find((i) => i.person === 'B');
-  ok(j.items.length === 2 && tb && tb.tpl && !tb.brut && j.c.f702 === undefined && j.c.f701 === 73500 && j.salary === 'review' && /fehlt noch/.test(j.box), '12c Beleg entfernt: Eintrag wird wieder zur Vorjahres-Vorlage, der Schritt nennt, was fehlt', { B: tb, box: j.box.slice(0, 90) });
+  // Beleg entfernen: seine Einträge verschwinden (es gibt keine Vorjahres-Vorlagen mehr)
+  await c.evaluate((n) => { const d = APP.state().docs.find((x) => x.name === n); document.querySelector('[data-deldoc="' + d.id + '"]').click(); }, bn(certs.staat)); await c.waitForTimeout(400); j = await cs();
+  ok(j.items.filter((i) => i.person === 'B').length === 0 && j.c.f702 === undefined && j.c.f701 === 73500, '12c Beleg entfernt: seine Einträge sind weg, keine Vorjahres-Vorlage bleibt', { n: j.items.length, f702: j.c.f702 });
 
   // ---------- 13) Dateien liegen auf dem Gerät: „Neu auslesen“ ohne Dateiauswahl, nach einem Update von selbst ----------
   await c.evaluate(() => { const s = APP.state(); const it = s.items.find((i) => i.person === 'A'); delete it.data.brut; it.status = 'review'; APP.setState(s); }); await c.waitForTimeout(300);
   let chooser = false; c.once('filechooser', () => { chooser = true; });
   await c.evaluate((n) => { const d = APP.state().docs.find((x) => x.name === n); document.querySelector('[data-redo="' + d.id + '"]').click(); }, bn(certs.overlay));
   await c.waitForFunction(() => { const s = APP.state(); const it = s.items.find((i) => i.person === 'A'); return it && it.data.brut === 73500 && s.docs.every((x) => !/^(liest|OCR)/.test(x.status)); }, null, { timeout: 15000 }).catch(() => {}); j = await cs();
-  ok(!chooser && j.c.f701 === 73500 && j.items.filter((i) => i.type === 'salary').length === 2, '13a „Neu auslesen“ nimmt die auf dem Gerät gespeicherte Datei – keine erneute Auswahl nötig', { chooser, f701: j.c.f701 });
+  ok(!chooser && j.c.f701 === 73500 && j.items.filter((i) => i.type === 'salary').length === 1, '13a „Neu auslesen“ nimmt die auf dem Gerät gespeicherte Datei – keine erneute Auswahl nötig', { chooser, f701: j.c.f701 });
   // Zustand „von älterer Version unvollständig gelesen, Datei vorhanden“ → Neustart (= Update) liest von selbst neu
   await c.evaluate(() => { const s = APP.state(); const d = s.docs.find((x) => !x.prev); d.reader = 1; d.verified = false; d.summary = 'alt'; const it = s.items.find((i) => i.docId === d.id); delete it.data.brut; it.status = 'review'; delete it.r; localStorage.setItem('lux-steuer-2025', JSON.stringify(s)); });
   await c.reload(); await c.waitForFunction(() => window.APP && APP.state().docs.some((x) => x.verified), null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(500); j = await cs();
@@ -220,12 +220,12 @@ async function server(version, extra) {
   ok(rates === '6,2,2,4,2,6', '16 Abschreibungssatz 2025: erworben vor 2021 und Fertigstellung am 1.1.2025 unter 6 Jahre → 6 %, sonst 2 %; erworben 2021–2022 unter 5 Jahre → 4 %', rates);
   // ---------- 18) Eigenheim: Hausnummer aus den Belegen, ein Höchstbetrag für alle Kredite, bestätigte Vorlagen bleiben nicht gelb ----------
   await load({ hh: Object.assign({}, hh2, { adresse: { rue: "Rue de l'Exemple", cp: '9999', localite: 'Musterdorf' } }), items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } },
-      { id: 'h1', type: 'homeLoan', person: 'A', prevYear: '2024', status: 'ok', data: { banque: 'Bank', dette: 560000, interets: 10406.06, habitation: 'Eigenheim', rue: "rue de l'Exemple", localite: 'Musterdorf', annee: 2012 } }, { id: 'h2', type: 'homeLoan', person: 'AB', shareA: 50, status: 'review', data: { banque: 'Bank', dette: 25000, interets: 940.62 } }, { id: 'h3', type: 'homeLoan', person: 'AB', shareA: 50, status: 'review', data: { banque: 'Bank', dette: 26000, interets: 982.24 } }],
+      { id: 'h1', type: 'homeLoan', person: 'A', prevYear: '2024', y2025: true, status: 'ok', data: { banque: 'Bank', dette: 560000, interets: 10406.06, habitation: 'Eigenheim', rue: "rue de l'Exemple", localite: 'Musterdorf', annee: 2012 } }, { id: 'h2', type: 'homeLoan', person: 'AB', shareA: 50, status: 'review', data: { banque: 'Bank', dette: 25000, interets: 940.62 } }, { id: 'h3', type: 'homeLoan', person: 'AB', shareA: 50, status: 'review', data: { banque: 'Bank', dette: 26000, interets: 982.24 } }],
     docs: [{ id: 'dx', name: 'beleg.pdf', size: 5, status: 'fertig', step: 'salary', verified: true, reader: 9, text: "Monsieur Max Muster\n5, rue de l'Exemple\nL-9999 Musterdorf\nTotal 12,00" }] });
   await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'home'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
   const hm = () => c.evaluate(() => { const s = APP.state(); const cc = APP.compute().out.AB.cases; const i = WIZ.steps().findIndex((x) => x.k === 'home'); return { no: s.hh.adresse.numero, f: [cc['A.1049'], cc['N.1021'], cc['N.1022']], tpl: !!s.items.find((x) => x.id === 'h1').prevYear, cls: document.querySelector('[data-jump="' + i + '"]').className.replace(/stp|cur/g, '').trim(), btn: document.querySelectorAll('.okbtn').length, box: (document.querySelector('.openbox') || {}).innerText || '' }; });
   let h18 = await hm();
-  ok(h18.no === '5' && h18.f[0] === '5' && h18.f[1] === -4000 && (h18.f[2] === undefined || h18.f[2] === null) && !h18.tpl && h18.cls === 'review' && h18.btn === 2 && /Wofür ist er\?/.test(h18.box), '18a Hausnummer aus einem Beleg gelernt (Feld 1049); drei Kredite, ein Höchstbetrag (2 Personen × 2.000 €) in Feld 1021; früher bestätigte Vorlage gilt als bestätigt; für die zwei neuen Kredite fragt der Schritt nach dem Zweck', h18);
+  ok(h18.no === '5' && h18.f[0] === '5' && h18.f[1] === -4000 && (h18.f[2] === undefined || h18.f[2] === null) && h18.cls === 'review' && h18.btn === 2 && /Wofür ist er\?/.test(h18.box), '18a Hausnummer aus einem Beleg gelernt (Feld 1049); drei Kredite, ein Höchstbetrag (2 Personen × 2.000 €) in Feld 1021; früher bestätigte Vorlage gilt als bestätigt; für die zwei neuen Kredite fragt der Schritt nach dem Zweck', h18);
   await c.evaluate(() => document.querySelector('.okbtn').click()); await c.waitForTimeout(300); await c.evaluate(() => document.querySelector('.okbtn').click()); await c.waitForTimeout(300); h18 = await hm();
   ok(h18.cls === 'done' && h18.btn === 0, '18b „Geprüft ✓“ steht direkt in der Kopfzeile jedes offenen Eintrags – zwei Klicks, Schritt Eigenheim grün', { cls: h18.cls });
   // 18c/18d: Haushaltsanschrift ohne Straße; die Nummer steht nur in einem Beleg, dessen Text eine ältere Version nicht gespeichert hat
@@ -312,7 +312,8 @@ async function server(version, extra) {
   await drop(certs.praem, () => APP.state().docs.length >= 2); k22 = await pv();
   ok(!k22.its.some((x) => /00\/333333\|avis/.test(x)) && k22.its.filter((x) => /00\/777777/.test(x)).length === 1, '22c Prämienrechnungen erneut hochgeladen: der bescheinigte Vertrag wird nicht noch einmal angelegt', k22.its);
   { const f = await c.evaluate(() => { const cc = APP.compute().out.AB.cases; return ['A.1503', 'N.1506', 'N.1507', 'A.1508', 'N.1511', 'N.1512', 'N.1527', 'N.1528'].map((k) => cc[k]); });
-    ok(JSON.stringify(f) === JSON.stringify(['Baloise · 00/222222 + 00/777777', 1500, 1500, 'Baloise · Vertrag 00/111111', 1700, null, 3200, 1500]), '22e Drei Altersvorsorge-Verträge passen in die zwei Formularzeilen: Verträge mit gleichem Beginn teilen sich eine Zeile, jede Person in ihrer Spalte', f); }
+    const rows = [JSON.stringify(f.slice(0, 3)), JSON.stringify(f.slice(3, 6))].sort();
+    ok(JSON.stringify(rows) === JSON.stringify([JSON.stringify(['Baloise · 00/222222 + 00/777777', 1500, 1500]), JSON.stringify(['Baloise · Vertrag 00/111111', 1700, null])].sort()) && JSON.stringify(f.slice(6)) === '[3200,1500]', '22e Drei Altersvorsorge-Verträge passen in die zwei Formularzeilen: Verträge mit gleichem Beginn teilen sich eine Zeile, jede Person in ihrer Spalte', f); }
   // 22d: bereits bestätigter Eintrag aus der Vorjahreserklärung, der die Altersvorsorge als Versicherung führte, neben der Bescheinigung 2025 → beim Laden entfernt
   await c.evaluate(() => { const s = APP.state(); s.docs.push({ id: 'pvj0', name: 'Erklaerung_2024.pdf', size: 1, prev: true, prevYear: '2024', status: 'fertig', step: 'prev' }); s.items.push({ id: 'tv9', type: 'insurance', person: 'A', status: 'ok', docId: 'pvj0', data: { compagnie: 'Baloise', risque: 'Leben', prime: 1700 } }); APP.setState(s); }); await c.waitForTimeout(300); await c.reload(); await c.waitForTimeout(1500);
   { const h = await c.evaluate(() => { const s = APP.state(); return { tv9: s.items.some((x) => x.id === 'tv9'), pv: s.items.filter((x) => x.type === 'prevoyance' && x.data.montant === 1700).length }; }); ok(!h.tv9 && h.pv === 1, '22d Bestätigter Vorjahres-Eintrag „Versicherung 1.700“ neben der Altersvorsorge-Bescheinigung über 1.700 desselben Versicherers wird beim Laden entfernt', h); }
@@ -353,25 +354,15 @@ async function server(version, extra) {
   // 25) Gemeinsamer Kredit centgenau auf zwei Spalten; unbekannte Restschuld bleibt leer statt 0,00
   { const h = await c.evaluate(() => { const st = { hh: { regime: 'married', collective: true, A: { nom: 'M', prenom: 'Max' }, B: { nom: 'M', prenom: 'Mia' } }, children: [], items: [{ id: 's', type: 'salary', person: 'A', data: { brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'k', type: 'consumerLoan', person: 'AB', shareA: 50, data: { creancier: 'Bank', interets: 538.63, dette: 1000 } }, { id: 'k2', type: 'consumerLoan', person: 'A', data: { creancier: 'X', interets: 206.91 } }] }; const cc = TaxEngine.compute(st, 'AB').cases; return [cc['N.1404'], cc['N.1405'], cc['N.1408']]; });
     ok(JSON.stringify(h) === '[269.32,269.31,null]', '25 Gemeinsamer Kredit 538,63 € → 269,32 + 269,31 (centgenau); Kredit ohne bekannte Restschuld: Feld bleibt leer', h); }
-  // 26) GRUNDREGEL: Vorjahres-Einträge stehen nicht in der Erklärung, nur in der Kontrollliste; „Gilt auch 2025“ übernimmt ausdrücklich, „Gibt es nicht mehr“ blendet aus
-  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'vo', type: 'volontaire', person: 'A', prevYear: '2024', status: 'review', data: { montant: 400 } }, { id: 'iv', type: 'insurance', person: 'B', status: 'ok', docId: 'pv26', data: { compagnie: 'Baloise', risque: 'Haftpflicht', prime: 111 } }],
+  // 26) Vorjahr: Beträge aus der Vorjahreserklärung werden nicht übernommen – frühere Vorlagen (auch „geprüfte“) verschwinden beim Laden; eigene Einträge 2025 zählen
+  await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'vo', type: 'volontaire', person: 'A', prevYear: '2024', status: 'review', data: { montant: 400 } }, { id: 'iv', type: 'insurance', person: 'B', status: 'ok', docId: 'pv26', data: { compagnie: 'Baloise', risque: 'Haftpflicht', prime: 111 } }, { id: 'hl', type: 'homeLoan', person: 'A', docId: 'pv26', status: 'ok', data: { banque: 'Bank', interets: 5000, dette: 100000, annee: 2012, rue: 'Rue Test' } }, { id: 'ok25', type: 'insurance', person: 'A', docId: 'pv26', y2025: true, status: 'ok', data: { compagnie: 'Baloise', risque: 'Leben', prime: 200 } }],
     docs: [{ id: 'pv26', name: 'Erklaerung_2024.pdf', size: 1, prev: true, prevYear: '2024', status: 'fertig', step: 'prev' }] });
-  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
-  const g26 = () => c.evaluate(() => { const cc = APP.compute().out.AB.cases; const cls = (k) => { const i = WIZ.steps().findIndex((x) => x.k === k); return document.querySelector('[data-jump="' + i + '"]').className.replace(/stp|cur/g, '').trim(); }; return { f: [cc['N.1501'], cc['T.1469']], ref: (document.querySelector('.refbox') || {}).innerText || '', vors: cls('vors') }; });
-  let k26 = await g26();
-  ok(k26.f[0] === undefined && k26.f[1] === undefined && /nur zur Kontrolle/.test(k26.ref) && /Feld 1501/.test(k26.ref) && k26.vors !== 'review', '26a Vorjahres-Einträge (offen und früher schon „geprüft“) stehen nicht in der Erklärung, sondern in der Kontrollliste; der Schritt wird dadurch nicht gelb', k26);
-  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'ins'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
-  await c.evaluate(() => document.querySelector('.refbox [data-ok="iv"]').click()); await c.waitForTimeout(400); k26 = await g26();
-  ok(k26.f[1] === 111, '26b „Gilt auch 2025“ übernimmt den Vorjahres-Eintrag ausdrücklich in die Erklärung', k26.f);
-  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
-  await c.evaluate(() => document.querySelector('.refbox [data-dis="vo"]').click()); await c.waitForTimeout(400);
-  { const h = await c.evaluate(() => ({ ref: !!document.querySelector('.refbox'), f: APP.compute().out.AB.cases['N.1501'] })); ok(!h.ref && h.f === undefined, '26c „Gibt es nicht mehr“ nimmt den Eintrag aus der Kontrollliste', h); }
-  // 26d: Feld 1501 aus einem älteren Stand ohne Beleg-Verknüpfung, als „geändert“ geführt → zählt nicht; nach „Gilt auch 2025“ schon
+  await c.reload(); await c.waitForTimeout(900);
+  { const h = await c.evaluate(() => { const s = APP.state(); const cc = APP.compute().out.AB.cases; const hl = s.items.find((i) => i.id === 'hl'); return { ids: s.items.map((i) => i.id).sort(), hl: hl && Object.keys(hl.data).sort(), f: [cc['N.1501'], cc['T.1468'], cc['T.1469']], box: !!document.querySelector('.refbox') }; });
+    ok(JSON.stringify(h.ids) === JSON.stringify(['hl', 'ok25', 's1']) && JSON.stringify(h.hl) === JSON.stringify(['annee', 'banque', 'dette', 'rue']) && h.f[0] === undefined && h.f[1] === 200 && h.f[2] === undefined && !h.box, '26 Vorjahres-Beträge verschwinden; vom Eigenheimkredit bleiben nur die Stammdaten; für 2025 bestätigte Einträge zählen; kein Vorjahres-Kasten', h); }
+  // 26d: von Hand eingetragene freiwillige Beiträge (Feld 1501) zählen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'vo2', type: 'volontaire', person: 'A', status: 'ok', edited: true, data: { montant: 400 } }], docs: [] });
-  await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'vors'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
-  { let h = await c.evaluate(() => ({ f: APP.compute().out.AB.cases['N.1501'], ref: !!document.querySelector('.refbox [data-ok="vo2"]') })); const before = h;
-    await c.evaluate(() => document.querySelector('.refbox [data-ok="vo2"]').click()); await c.waitForTimeout(400); h = await c.evaluate(() => APP.compute().out.AB.cases['N.1501']);
-    ok(before.f === undefined && before.ref && h === 400, '26d Feld 1501 ohne Beleg 2025 (älterer Stand, als geändert geführt) zählt nicht und steht in der Kontrollliste; „Gilt auch 2025“ übernimmt es', { before, after: h }); }
+  { const h = await c.evaluate(() => APP.compute().out.AB.cases['N.1501']); ok(h === 400, '26d Selbst eingetragene freiwillige Beiträge (Feld 1501) zählen', h); }
   // 27) Ratenkredit: Restschuld aus Nettobetrag, Raten und erster Fälligkeit berechnet, geprüft über die bescheinigten Zinsen
   await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }], docs: [] });
   await c.evaluate(() => { const i = WIZ.steps().findIndex((x) => x.k === 'ins'); document.querySelector('[data-jump="' + i + '"]').click(); }); await c.waitForTimeout(400);
@@ -441,8 +432,8 @@ async function server(version, extra) {
     await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'rc', type: 'insurance', person: 'B', status: 'ok', docId: 'dprev', data: { compagnie: 'Baloise', risque: 'Responsabilité civile', prime: 99 } }],
       docs: [{ id: 'dprev', name: '2024.pdf', prev: true, prevYear: 2024, status: 'fertig' }, { id: 'dn', name: 'bescheinigung_nonvie.pdf', size: 1, status: 'fertig', step: 'ins', offline: true, reader: 1, text: tx }] });
     await c.reload(); await c.waitForFunction(() => APP.state().items.filter((i) => i.docId === 'dn').length >= 3, null, { timeout: 15000 }).catch(() => {}); await c.waitForTimeout(400);
-    const r = await c.evaluate(() => { const s = APP.state(); return { rows: s.items.filter((i) => i.docId === 'dn').map((i) => [i.person, i.data.risque, i.data.prime]), rc: !!s.items.find((i) => i.id === 'rc').disabled }; });
-    ok(JSON.stringify(r.rows) === JSON.stringify([['B', 'easy-PROTECT · XY 123 au nom de MUSTER Mia · Vertrag IP00012345', 300], ['B', 'easy-PROTECT · Pack RC familiale · Vertrag IP00012345', 60], ['A', 'easy-PROTECT · YZ 456 au nom de MUSTER Max · Vertrag IP00012345', 200]]) && r.rc, '35 Bescheinigung: Bezeichnung und Person je Zeile, Vorjahres-Haftpflicht desselben Versicherers erledigt', r); }
+    const r = await c.evaluate(() => { const s = APP.state(); return { rows: s.items.filter((i) => i.docId === 'dn').map((i) => [i.person, i.data.risque, i.data.prime]), rc: !s.items.some((i) => i.id === 'rc' && !i.disabled) }; });
+    ok(JSON.stringify(r.rows) === JSON.stringify([['B', 'easy-PROTECT · XY 123 au nom de MUSTER Mia · Vertrag IP00012345', 300], ['B', 'easy-PROTECT · Pack RC familiale · Vertrag IP00012345', 60], ['A', 'easy-PROTECT · YZ 456 au nom de MUSTER Max · Vertrag IP00012345', 200]]) && r.rc, '35 Bescheinigung: Bezeichnung und Person je Zeile, keine Vorjahres-Haftpflicht daneben', r); }
   // 36) Mehr als 8 Versicherungen: Zeilen einer Bescheinigung werden zusammengefasst, nur so viele wie nötig – Summen gleich
   { const many = [...Array(6)].map((_, k) => ({ id: 'm' + k, type: 'insurance', person: 'B', status: 'ok', docId: 'dm', data: { compagnie: 'Baloise', risque: 'Vertrag ' + k, prime: 10 + k } }));
     const few = [...Array(5)].map((_, k) => ({ id: 'f' + k, type: 'insurance', person: 'A', status: 'ok', docId: 'df' + k, data: { compagnie: 'Vers' + k, risque: 'Einzeln ' + k, prime: 100 } }));
@@ -451,7 +442,7 @@ async function server(version, extra) {
     const r = await c.evaluate(() => { const cs = APP.compute().out.AB.cases; const rows = []; for (let b = 1436; b < 1468; b += 4) if (cs['A.' + b]) rows.push(cs['A.' + (b + 1)]); return { rows, a: cs['T.1468'], b: cs['T.1469'] }; });
     ok(h === 11 && r.rows.length === 8 && r.rows.includes('4 Verträge laut Bescheinigung') && r.a === 500 && r.b === 75, '36 Mehr als 8 Versicherungen: nur so viel zusammengefasst wie nötig, Summen unverändert', r); }
   // 37) Claude-Eingang: Änderungsdatei und Beleg im freigegebenen Ordner werden einmal übernommen
-  { await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', docId: 'dprev', data: { montant: 1200 } }, { id: 'x1', type: 'insurance', person: 'B', status: 'ok', data: { compagnie: 'Baloise', prime: 2450, alt: 450 } }], docs: [{ id: 'dprev', name: '2024.pdf', prev: true, prevYear: 2024, status: 'fertig' }] });
+  { await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', data: { montant: 0 } }, { id: 'x1', type: 'insurance', person: 'B', status: 'ok', data: { compagnie: 'Baloise', prime: 2450, alt: 450 } }], docs: [] });
     await c.reload(); await c.waitForTimeout(1000);
     const pdf = require('fs').readFileSync(path.join(FX, 'cert_A.pdf')).toString('base64');
     const r = await c.evaluate(async (pdf) => {
@@ -459,7 +450,7 @@ async function server(version, extra) {
       const root = await navigator.storage.getDirectory(); const top = await root.getDirectoryHandle('Freigabe', { create: true });
       const okA = await FileSync.inbox.attach(top); const inb = await top.getDirectoryHandle('Claude-Eingang');
       const put = async (name, data) => { const h = await inb.getFileHandle(name, { create: true }); const w = await h.createWritable(); await w.write(data); await w.close(); };
-      await put('korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025 · Prämie 450 €', ops: [{ item: 'r1', set: { y2025: true, status: 'ok' } }, { item: 'x1', set: { 'data.prime': 450 }, del: ['data.alt'] }] }));
+      await put('korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025 · Prämie 450 €', ops: [{ item: 'r1', set: { 'data.montant': 1200 } }, { item: 'x1', set: { 'data.prime': 450 }, del: ['data.alt'] }] }));
       await put('lohn.pdf', Uint8Array.from(atob(pdf), (ch) => ch.charCodeAt(0)));
       for (let k = 0; k < 40 && !APP.state().docs.some((d) => d.name === 'lohn.pdf' && d.status === 'fertig'); k++) await wait(500);
       await wait(800); const st = APP.state(); const cs = APP.compute().out.AB.cases; const x = st.items.find((i) => i.id === 'x1');
@@ -472,13 +463,13 @@ async function server(version, extra) {
   { const TOK = 'testschluessel-0123456789abcdef'; const DD = path.join(OUT, 'srvdata'); fs.rmSync(DD, { recursive: true, force: true });
     await server(null, { APP_TOKEN: TOK, DATA_DIR: DD });
     const call = (method, p, data) => new Promise((res, rej) => { const rq = http.request(URL + 'api/' + p, { method, headers: { Authorization: 'Bearer ' + TOK } }, (x) => { const b = []; x.on('data', (d) => b.push(d)); x.on('end', () => res({ status: x.statusCode, body: Buffer.concat(b) })); }); rq.on('error', rej); if (data) rq.write(data); rq.end(); });
-    await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', docId: 'dprev', data: { montant: 1200 } }], docs: [{ id: 'dprev', name: '2024.pdf', prev: true, prevYear: 2024, status: 'fertig' }] });
+    await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', data: { montant: 0 } }], docs: [] });
     await c.reload(); await c.waitForTimeout(900);
     const bar = !!(await c.$('.claudebar #srvKey')); await c.fill('#srvKey', 'falsch-0123456789abcdef'); await c.click('#srvConnect'); await c.waitForTimeout(800);
     const bad = await c.evaluate(() => ServerSync.status().state);
     await c.fill('#srvKey', TOK); await c.click('#srvConnect'); await c.waitForTimeout(2500);
     const up = JSON.parse((await call('GET', 'state')).body.toString()); const onSrv = up.state && up.state.items && up.state.items.some((i) => i.id === 'r1');
-    await call('PUT', 'inbox/' + Date.now() + '-korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025', ops: [{ item: 'r1', set: { y2025: true, status: 'ok' } }] }));
+    await call('PUT', 'inbox/' + Date.now() + '-korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025', ops: [{ item: 'r1', set: { 'data.montant': 1200 } }] }));
     await call('PUT', 'inbox/' + Date.now() + '-lohn.pdf', fs.readFileSync(path.join(FX, 'cert_A.pdf')));
     await c.waitForFunction(() => APP.state().docs.some((d) => d.name === 'lohn.pdf' && d.status === 'fertig'), null, { timeout: 30000 }).catch(() => {}); await c.waitForTimeout(2500);
     const r = await c.evaluate(() => ({ f1605: APP.compute().out.AB.cases['N.1605'], doc: (APP.state().docs.find((d) => d.name === 'lohn.pdf') || {}).step, st: ServerSync.status().state, live: !!document.querySelector('.live-sync.on') }));
