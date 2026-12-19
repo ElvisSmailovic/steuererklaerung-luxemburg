@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 16;
+  const READER = 17;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -518,7 +518,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // ---------- Mietobjekt: ein Eintrag je Objekt; Belege (Zinsbescheinigung, Mietaufstellung) ergänzen ihn, statt ein zweites Objekt anzulegen ----------
   const YEARLY = ['loyers', 'garages', 'chargesLoc', 'interets', 'dette', 'gerance', 'impotFoncier', 'entretienTotal', 'fraisDTotal', 'autresF'];      // ändern sich jedes Jahr
   const RLABEL = { loyers: 'Miete', garages: 'Miete Garage/Stellplatz', chargesLoc: 'Nebenkosten ohne Abrechnung', interets: 'Schuldzinsen', dette: 'Restschuld', gerance: 'Verwaltungskosten', impotFoncier: 'Grundsteuer', entretienTotal: 'Reparaturen', fraisDTotal: 'nicht umgelegte Kosten', autresF: 'sonstige Kosten' };
-  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src', 'alt'], prevoyance: ['no', 'src', 'alt'], childcare: ['factures'], regCompl: ['code'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
+  const HIDDEN = { rental: ['numero', 'form', 'tauxFraction', 'relation', 'amortDesignation', 'autresFDesc'], capital: ['rows', 'whtPaid', 'missGross', 'noIsin', 'nonDta', 'adr'], insurance: ['no', 'src', 'alt', 'debut', 'fin'], prevoyance: ['no', 'src', 'alt'], childcare: ['factures'], regCompl: ['code'] };      // Angaben ohne eigenes Eingabefeld, die erhalten bleiben müssen
   const adrKey = (d) => nrm([d && d.adresse, d && d.cp].filter(Boolean).join(' '));
   function findRental(match) {
     const rs = S.items.filter((i) => i.type === 'rental' && !i.disabled); match = match || {};
@@ -801,15 +801,18 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const no = contractKey((flat.match(/contrat\s*(?:n[°ºo]\.?)?\s*:?\s*(\d{2}\/\d{5,})/i) || [])[1]); const comp = brandOf(firstName(flat, INSURERS)); const person = whoOnPage(flat);
     // Betrag hinter „Total à payer“; bei Tausendern trennt die Texterkennung die führende Ziffer manchmal ab („payer 1 … 700,00 EUR“)
     const m = flat.match(/payer\s*(?:(\d{1,3})\s+)?[^\d]{0,15}?(\d{1,3}(?:[ .]\d{3})+,\d{2}|\d+,\d{2})\s*(?:EUR|€)/i) || flat.match(/(?:zu zahlen|zahlbetrag|gesamtbetrag)\s*:?\s*()(\d{1,3}(?:[ .]\d{3})+,\d{2}|\d+,\d{2})\s*(?:EUR|€)/i);
-    let amt = m ? num2(m[2]) : null; let alt = null; if (m && m[1] && /^\d{3},\d{2}$/.test(m[2])) { alt = amt; amt = +m[1] * 1000 + amt; }      /* abgetrennte Ziffer vor dem Betrag: als Tausender gelesen, aber unsicher – der andere Wert bleibt zum Nachfragen */ const ef = (flat.match(/prend effet le\s*(\d{2})\D{1,3}(\d{2})\D{1,3}(\d{4})/i) || []).slice(1, 4); const d1 = ef.length === 3 ? `${ef[2]}-${ef[1]}-${ef[0]}` : '';
+    /* ohne erkannte Zeile „Total à payer“: erster Betrag in EUR nach „Le présent décompte est effectué …“ (nur wenn keine einzelne Ziffer davorsteht) */
+    const m2 = !m && flat.match(/d[ée]compte est effectu[ée][^€]{0,90}?(?<!\d )(?<![\d,.])(\d+,\d{2})\s*(?:EUR|€)/i);
+    let amt = m ? num2(m[2]) : m2 ? num2(m2[1]) : null; let alt = null; if (m && m[1] && /^\d{3},\d{2}$/.test(m[2])) { alt = amt; amt = +m[1] * 1000 + amt; }      /* abgetrennte Ziffer vor dem Betrag: als Tausender gelesen, aber unsicher – der andere Wert bleibt zum Nachfragen */ const ef = (flat.match(/prend effet le\s*(\d{2})\D{1,3}(\d{2})\D{1,3}(\d{4})/i) || []).slice(1, 4); const d1 = ef.length === 3 ? `${ef[2]}-${ef[1]}-${ef[0]}` : '';
     const life = /viag[èeé]re|lebenslang/i.test(flat); const ex = (flat.match(/expire le\s*(\d{2})\D{1,3}(\d{2})\D{1,3}(\d{4})/i) || []).slice(1, 4); const d2 = ex.length === 3 ? `${ex[2]}-${ex[1]}-${ex[0]}` : '';
     const ey = flat.match(/[ée]ch[ée]ance(?: annuelle du)?\s*:?\s*\d{2}\D{1,3}\d{2}\D{1,3}(20\d\d)/i); const year = ey ? +ey[1] : 2025; if (!no && amt == null) return null;
     // derselbe Vertrag steht schon mit Steuerbescheinigung da → nicht doppelt
     const known = no && S.items.find((i) => (i.type === 'insurance' || i.type === 'prevoyance') && !i.disabled && !(i.data && i.data.src === 'avis') && itemContract(i) === no);
-    if (known) return { docType: 'Prämienrechnung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `Vertrag ${no}${amt != null ? ' (' + eur2(amt) + ')' : ''} ist schon über die Steuerbescheinigung erfasst – nicht doppelt übernommen.`, household: {}, items: [], warnings: [], _verified: true };
+    const facts = { no, comp, amt, alt, d1, d2, life, person };
+    if (known) return { docType: 'Prämienrechnung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `Vertrag ${no}${amt != null ? ' (' + eur2(amt) + ')' : ''} ist schon über die Steuerbescheinigung erfasst – nicht doppelt übernommen.`, household: {}, items: [], warnings: [], _verified: true, _notice: facts };
     const type = life ? 'prevoyance' : 'insurance'; const ok = !OCRMODE && amt != null; const label = (comp || 'Versicherer') + (no ? ' · Vertrag ' + no : '');
-    const data = type === 'prevoyance' ? { compagnie: label, src: 'avis' } : { compagnie: comp || 'Versicherer', risque: 'Lebensversicherung' + (no ? ' · Vertrag ' + no : ''), src: 'avis' }; if (amt != null) data[type === 'prevoyance' ? 'montant' : 'prime'] = amt; if (alt != null) data.alt = alt; if (no) data.no = no; if (type === 'prevoyance' && d1) data.debut = d1; if (type === 'prevoyance' && d2) data.fin = d2;
-    return { docType: 'Prämienrechnung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen' : 'Gelesen (Texterkennung, Betrag bitte vergleichen)'}: Vertrag ${no || '—'}, Prämie ${year} ${amt != null ? eur2(amt) : 'nicht lesbar'}, angesetzt als ${type === 'prevoyance' ? 'Altersvorsorge (Art. 111bis), weil die Laufzeit lebenslang ist' : 'Versicherungsprämie'}.`, household: {}, items: [{ type, person: type === 'prevoyance' && person === 'AB' ? 'A' : person, shareA: person === 'AB' && type === 'insurance' ? 50 : undefined, data, confidence: ok ? 0.85 : 0.5 }], warnings: amt == null ? [`Vertrag ${no}: Der Betrag war nicht lesbar – bitte beim Eintrag eintragen.`] : [], _verified: ok };
+    const data = type === 'prevoyance' ? { compagnie: label, src: 'avis' } : { compagnie: comp || 'Versicherer', risque: 'Lebensversicherung' + (no ? ' · Vertrag ' + no : ''), src: 'avis' }; if (amt != null) data[type === 'prevoyance' ? 'montant' : 'prime'] = amt; if (alt != null) data.alt = alt; if (no) data.no = no; if (d1) data.debut = d1; if (d2) data.fin = d2;
+    return { _notice: facts, docType: 'Prämienrechnung' + (comp ? ' · ' + comp : ''), issuer: comp, year, summary: `${ok ? 'Gelesen' : 'Gelesen (Texterkennung, Betrag bitte vergleichen)'}: Vertrag ${no || '—'}, Prämie ${year} ${amt != null ? eur2(amt) : 'nicht lesbar'}, angesetzt als ${type === 'prevoyance' ? 'Altersvorsorge (Art. 111bis), weil die Laufzeit lebenslang ist' : 'Versicherungsprämie'}.`, household: {}, items: [{ type, person: type === 'prevoyance' && person === 'AB' ? 'A' : person, shareA: person === 'AB' && type === 'insurance' ? 50 : undefined, data, confidence: ok ? 0.85 : 0.5 }], warnings: amt == null ? [`Vertrag ${no}: Der Betrag war nicht lesbar – bitte beim Eintrag eintragen.`] : [], _verified: ok };
   }
   // ---------- Bescheinigung des Versicherers für die Steuer: Altersvorsorge (Art. 111bis) oder Prämienliste (Art. 109–111) mit Summenzeile ----------
   function readInsurance(text) {
@@ -854,11 +857,28 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function csaTotals(d) { const fs = d.factures || []; const sum = Math.round(fs.reduce((a, f) => a + (+f.parents || 0), 0) * 100) / 100; const months = new Set(fs.map((f) => f.mois).filter(Boolean)); d.annuel = sum; d.mois = months.size || 1; d.mensuel = Math.round(sum / d.mois * 100) / 100; d.prestataire = Array.from(new Set(fs.map((f) => f.sea).filter(Boolean))).join(' / ') || d.prestataire || 'Maison relais / Crèche'; }
   function mergeCsa(host, list, docId, okAll) { const d = host.data; d.factures = (d.factures || []).filter((f) => !list.some((g) => (g.no && g.no === f.no) || (!g.no && g.enfant === f.enfant && g.du === f.du))); list.forEach((g) => d.factures.push(Object.assign({ doc: docId }, g))); d.factures.sort((a, b) => String(a.du).localeCompare(String(b.du)) || String(a.enfant).localeCompare(String(b.enfant))); csaTotals(d); host.y2025 = true; if (!okAll) host.status = 'review'; }
   function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readPremiumNotice(t) || readInsurance(t) || readCsaInvoice(t)); }
+  /* Prämienrechnungen mit unsicherer Tausenderziffer (2.450 oder 450?) mit anderen Seiten derselben Datei klären:
+     1) Zwillingsvertrag: gleicher Versicherer, gleicher Beginn und gleiches Ende (bzw. beide lebenslang), Betrag sicher gelesen und gleich einem der beiden Werte.
+     2) Altersvorsorge einer Person: nur eine Wahl ergibt zusammen genau den Höchstbetrag von 3.200 € (Art. 111bis) – die Prämien werden meist so gewählt. */
+  function resolveUncertain(items, notices) {
+    const amtOf = (x) => +(x.type === 'prevoyance' ? x.data.montant : x.data.prime); const setAmt = (x, v, why) => { x.data[x.type === 'prevoyance' ? 'montant' : 'prime'] = v; delete x.data.alt; x._why = why; };
+    items.filter((x) => (x.type === 'insurance' || x.type === 'prevoyance') && x.data && x.data.alt != null && x.data.src === 'avis').forEach((x) => {
+      const n0 = notices.find((n) => n.no && n.no === x.data.no); if (!n0) return;
+      const tw = notices.find((n) => n !== n0 && n.alt == null && n.amt > 0 && n.comp === n0.comp && n.life === n0.life && n.d1 && n.d1 === n0.d1 && (n.life || (n.d2 && n.d2 === n0.d2)) && (Math.abs(n.amt - amtOf(x)) < 0.005 || Math.abs(n.amt - x.data.alt) < 0.005));
+      if (tw) setAmt(x, tw.amt, `gleich wie Vertrag ${tw.no} mit demselben Beginn und Ende`);
+    });
+    const per = {}; items.filter((x) => x.type === 'prevoyance' && x.data && x.data.src === 'avis').forEach((x) => { (per[x.person] = per[x.person] || []).push(x); });
+    Object.values(per).forEach((xs) => { const un = xs.filter((x) => x.data.alt != null); if (!un.length) return; const sure = xs.filter((x) => x.data.alt == null).reduce((a, x) => a + amtOf(x), 0);
+      const hi = sure + un.reduce((a, x) => a + amtOf(x), 0), lo = sure + un.reduce((a, x) => a + +x.data.alt, 0);
+      if (Math.abs(hi - 3200) < 0.005 && Math.abs(lo - 3200) >= 0.005) un.forEach((x) => setAmt(x, amtOf(x), 'zusammen genau der Höchstbetrag 3.200 €'));
+      else if (Math.abs(lo - 3200) < 0.005 && Math.abs(hi - 3200) >= 0.005) un.forEach((x) => setAmt(x, +x.data.alt, 'zusammen genau der Höchstbetrag 3.200 €')); });
+  }
   function readPagewise(pages) {
     if (!pages || pages.length < 2) return null; const hits = [], miss = [];
     pages.forEach((t, i) => { let r = null; try { r = readOnePage(t || ''); } catch (e) { r = null; } if (r) hits.push({ p: i + 1, r }); else if (String(t || '').replace(/\s/g, '').length > 40) miss.push(i + 1); });
     if (hits.length < 2) return null; const items = [], warnings = [];
     hits.forEach((h) => { (h.r.items || []).forEach((x) => { x._v = !!h.r._verified; items.push(x); }); (h.r.warnings || []).forEach((w) => warnings.push(`Seite ${h.p}: ${w}`)); });
+    resolveUncertain(items, hits.map((h) => h.r._notice).filter(Boolean));
     if (miss.length) warnings.unshift(`Seite ${miss.join(', ')} ${miss.length === 1 ? 'wurde' : 'wurden'} nicht erkannt – bitte einzeln hochladen oder die Angaben von Hand eintragen.`);
     const short = (x) => String(x.summary || x.docType || '').replace(/^Gelesen[^:]*: /, '').replace(/ Eintrag in der Anlage[^.]*\./, '').replace(/ Wird im Vordruck[^.]*\./, '');
     return { docType: `${hits.length} Belege in einer Datei`, issuer: '', year: 2025, summary: hits.map((h) => `Seite ${h.p}${h.r._verified ? ' ✓' : ' (bitte vergleichen)'}: ${short(h.r)}`).join(' · ').slice(0, 1400), household: {}, items, warnings, _verified: !miss.length && hits.every((h) => h.r._verified) };
@@ -1590,7 +1610,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           /* Betrag von Hand geändert? Nur dann bleibt er. Person umgestellt zählt nicht; ältere Stände ohne Feldangabe: typischer Lesefehler = vorangestellte Tausenderziffer (2.450 statt 450) */
           const misread = ov >= 1000 && [nv, +E.num(x.data.alt)].some((c) => c > 0 && c < 1000 && Math.abs((ov - c) / 1000 - Math.round((ov - c) / 1000)) < 1e-6); const handEdited = it.edited && (it.editedF ? !!it.editedF['data.' + k] : !misread); if (handEdited) return;
           if (x.data.alt != null) { const other = Math.abs(ov - nv) < 0.005 ? +E.num(x.data.alt) : Math.abs(ov - +E.num(x.data.alt)) < 0.005 ? nv : null; if (other != null && it.data.alt == null) { it.data.alt = other; it.status = 'review'; ch++; } else if (misread || other == null) { if (Math.abs(ov - nv) > 0.005) { it.data[k] = nv; it.data.alt = +E.num(x.data.alt); it.status = 'review'; ch++; } } return; }
-          if (nv > 0 && Math.abs(nv - ov) > 0.005) { it.data[k] = nv; delete it.data.alt; it.status = 'review'; ch++; } }); if (ch) { if (tmp.text) d.text = tmp.text; n++; } }
+          if (nv > 0 && Math.abs(nv - ov) > 0.005) { it.data[k] = nv; delete it.data.alt; it.status = x._why ? 'ok' : 'review'; if (x._why) it.why = x._why; ch++; } else if (it.data.alt != null && nv > 0) { delete it.data.alt; if (x._why) it.why = x._why; ch++; } }); if (ch) { if (tmp.text) d.text = tmp.text; n++; } }
         if (res && !hasEdit && (res._verified || (!res._heur && d.offline && (!hasOk || wasHeur)))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
       d.reader = READER; touch();      // erst jetzt als gelesen merken – ein Abbruch mittendrin wiederholt den Beleg beim nächsten Start
     }
