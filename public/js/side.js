@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 23;
+  const READER = 24;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -607,6 +607,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   async function processFile(file, existingId, opts) {
     const doc = existingId ? S.docs.find((d) => d.id === existingId) : { id: uid(), name: file.name, size: file.size, added: new Date().toISOString(), step: UI.stepForFile || wStep().k };
     if (!doc) return;
+    if (HASHES.get(file)) doc.hash = HASHES.get(file);
     if (!existingId) S.docs.push(doc); else { detachItems(doc.id); doc.name = file.name; doc.size = file.size; if (opts && opts.step) doc.step = opts.step; }
     Object.assign(doc, { status: 'liest …', error: '', summary: '', docType: '', warnings: [], reader: READER, verified: false, offline: false }); keepFile(doc, file); touch(); render();
     try {
@@ -1067,6 +1068,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       }
       if (x.type === 'rental' && x.patch && !prev) {      // Beleg ergänzt ein vorhandenes Mietobjekt
         const t = findRental(x.match);
+        if (t && Object.keys(data).length && Object.keys(data).every((k) => !(t.stale || []).includes(k) && t.data[k] !== undefined && String(t.data[k]) === String(data[k])) && Object.keys(t.patches || {}).some((id) => id !== doc.id)) { doc.warnings.push('Mietobjekt: diese Angaben sind bereits erfasst – nicht doppelt übernommen.'); return; }      /* derselbe Wert aus einem anderen Beleg */
         if (t) { const old = {}; Object.keys(data).forEach((k) => { old[k] = t.data[k] === undefined ? null : t.data[k]; t.data[k] = data[k]; }); t.patches = t.patches || {}; t.patches[doc.id] = old; t.stale = (t.stale || []).filter((k) => !(k in data)); if (sx !== 'ok') t.status = 'review'; settleRental(t); return; }
       }
       /* Derselbe Jahresauszug liegt in einer zweiten Datei (z. B. noch einmal gescannt): Die Texterkennung liest nicht jedes Mal jedes Feld gleich.
@@ -1365,8 +1367,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function docCard(d) {
     const its = docItems(d.id);
-    return `<div class="doc ${esc(d.status)}"><div class="doc-h"><b>${esc(d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}" data-docstatus="${d.id}">${esc(d.status)}</span></div>
-      ${d.docType ? `<div class="doc-t">${esc(d.docType)}${d.issuer ? ' · ' + esc(d.issuer) : ''}</div>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
+    return `<div class="doc ${esc(d.status)}"><div class="doc-h"><b>${esc(d.docType ? d.docType + (d.issuer && !d.docType.includes(d.issuer) ? ' · ' + d.issuer : '') : d.name)}</b><span class="pill ${d.status === 'fertig' ? 'good' : d.status === 'Fehler' ? 'bad' : 'warn'}" data-docstatus="${d.id}">${esc(d.status)}</span></div>
+      ${d.docType ? `<div class="doc-t">Datei: ${esc(d.name)}</div>` : ''}${d.error ? `<p class="bad">${esc(d.error)}</p>` : ''}
       ${docStale(d) ? '<p class="warnline"><b>Mit einer älteren Programmversion gelesen.</b> Datei noch einmal in dieses Fenster ziehen – der alte Stand wird ersetzt.</p>' : ''}${(d.warnings || []).map((w) => `<p class="warnline">${esc(w)}</p>`).join('')}
       ${its.length ? `<ul class="mini">${its.map((i) => { const si = WSTEPS.findIndex((s) => (s.types || []).includes(i.type)); const other = si >= 0 && si !== S.wiz.step; return `<li><span class="tag">${esc(TYPES[i.type]?.label || i.type)}</span> ${esc(nameOf(i.person))}: ${esc(itemHeadline(i))}${other ? ` <a href="#" data-jump="${si}" class="mini-link">→ Schritt ${si}</a>` : ''}</li>`; }).join('')}</ul>` : ''}
       <div class="doc-a">${d.text ? `<button class="btn sm primary" data-showtext="${d.id}">Text</button>` : ''}${d.status !== 'liest …' && !d.prev ? `<button class="btn sm" data-redo="${d.id}" title="${d.kept ? 'Die gespeicherte Datei noch einmal auslesen' : 'Datei erneut wählen und neu auslesen'}">Neu lesen</button>` : ''}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen</button></div></div>`;
@@ -1382,7 +1384,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function claudeBar() {
     const V = window.ServerSync; if (!V) return ''; const st = V.status();
     if (st.state === 'on' || (V.hasKey() && (st.state === 'connecting' || st.state === 'offline'))) return '';
-    return `<div class="claudebar"><input type="password" id="srvKey" placeholder="Server-Schlüssel eingeben" autocomplete="off" style="flex:1 1 200px"><button class="btn sm primary" id="srvConnect">Mit Server verbinden</button>${st.state === 'error' ? '<b style="color:#b3261e">' + esc(st.error) + '</b>' : ''}</div>`;
+    return `<div class="claudebar"><input type="password" id="srvKey" placeholder="Server-Schlüssel (APP_TOKEN aus Railway – nicht der KI-Schlüssel)" autocomplete="off" style="flex:1 1 200px"><button class="btn sm primary" id="srvConnect">Mit Server verbinden</button>${st.state === 'error' ? '<b style="color:#b3261e">' + esc(st.error) + (/stimmt nicht/.test(st.error) ? ' Richtig ist der Wert der Variable APP_TOKEN in Railway (Dienst „steuererklaerung“ → Variables). Ein Anthropic-Schlüssel gehört unter ⚙ Einstellungen.' : '') + '</b>' : ''}</div>`;
   }
 
   function needBox() { return ''; }
@@ -1511,7 +1513,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'freeTextGo': freeText(); break;
       case 'aiReview': aiReview(); break;
       case 'copyAll': { const r = computeAll(); const txt = Object.entries(r.out).map(([sc, res]) => `== ${sc} ==\n` + Object.entries(res.cases).filter(([k]) => /\.\d{4}/.test(k)).sort().map(([k, v]) => `${k.split('.')[1]}\t${labelOf(k.split('.')[1])}\t${typeof v === 'number' ? v.toFixed(2).replace('.', ',') : v}`).join('\n')).join('\n\n'); navigator.clipboard?.writeText(txt).then(() => { $('#pdfMsg').textContent = 'Alle Werte kopiert.'; }).catch(() => { $('#pdfMsg').textContent = 'Kopieren nicht möglich.'; }); break; }
-      case 'srvConnect': { const el = $('#srvKey'); if (window.ServerSync && el && el.value.trim()) window.ServerSync.connect(el.value.trim()); else flash('Bitte den Server-Schlüssel eingeben.', 'warn'); break; }
+      case 'srvConnect': { const el = $('#srvKey'); const v = el ? el.value.trim() : '';
+        if (/^sk-ant-/.test(v)) { try { localStorage.setItem('lux-steuer-apikey', v); } catch (e) { /* */ } el.value = ''; flash('Das ist ein Anthropic-API-Schlüssel (für das Auslesen mit KI) – er ist jetzt als KI-Schlüssel gespeichert und wird nach dem Neuladen benutzt. In dieses Feld gehört der <b>Server-Schlüssel</b> deines eigenen Servers: Railway → Dienst „steuererklaerung“ → Variables → <b>APP_TOKEN</b>.', 'info'); break; }
+        if (window.ServerSync && v) window.ServerSync.connect(v); else flash('Bitte den Server-Schlüssel eingeben.', 'warn'); break; }
       case 'srvOff': if (window.ServerSync) window.ServerSync.disconnect(); break;
       case 'inboxConnect': if (window.FileSync) window.FileSync.inbox.connect(); break;
       case 'inboxReconnect': if (window.FileSync) window.FileSync.inbox.reconnect(); break;
@@ -1552,6 +1556,26 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (st.opt && st.types && S.wiz.ans[st.k] !== 'yes') { S.wiz.ans[st.k] = 'yes'; touch(); }
     return onFiles(list);
   }
+  /* EIN Beleg je Angabe: Dieselbe Datei unter anderem Namen wird nicht noch einmal angenommen (derselbe Name = bewusstes Ersetzen, das bleibt);
+     ein Beleg, dessen Inhalt vollständig schon in anderen Belegen steckt, wird nach dem Lesen wieder entfernt. */
+  const HASHES = new WeakMap();
+  async function fileHash(f) { try { const h = await crypto.subtle.digest('SHA-256', await f.arrayBuffer()); return Array.from(new Uint8Array(h)).map((x) => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
+  async function dropSameFiles(list) {
+    for (const d of S.docs) { if (!d.hash && d.kept) { try { const f = await Files.get(d.id); if (f) d.hash = await fileHash(f); } catch (e) { /* ohne Prüfsumme */ } } }
+    const seen = new Map(S.docs.filter((d) => d.hash).map((d) => [d.hash, d.name])); const keep = [], gone = [];
+    for (const f of list) { const h = await fileHash(f); if (h && seen.has(h) && seen.get(h) !== f.name) { gone.push(`„${esc(f.name)}“ (dieselbe Datei wie „${esc(seen.get(h))}“)`); continue; } if (h) { seen.set(h, f.name); HASHES.set(f, h); } keep.push(f); }
+    if (gone.length) UI.dupNote = (UI.dupNote || []).concat(gone); if (gone.length && !keep.length) dupFlash(); return keep;
+  }
+  function dupFlash() { const g = UI.dupNote || []; UI.dupNote = null; if (g.length) UI.flash = { text: `Nicht behalten – ein Beleg je Angabe reicht: ${g.join('; ')}.`, kind: 'info' }; }
+  function dropRedundant() {
+    const owns = (d) => S.items.some((i) => i.docId === d.id || (i.patches && i.patches[d.id] && Object.keys(i.patches[d.id]).length));
+    const cand = S.docs.filter((d) => !d.prev && d.status === 'fertig' && !d.unknown && !d.error && !(d.hhFilled > 0) && d.text && !owns(d)); const gone = [];
+    cand.forEach((d) => { let red = (d.warnings || []).some((w) => /nicht doppelt übernommen/.test(w));
+      if (!red) { try { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; const res = textRead(d.text, d.ocr); red = !!(res && Array.isArray(res.items) && !res.items.length && res._verified); } catch (e) { red = false; } }      /* z. B. Prämienrechnung, deren Verträge inzwischen alle über die Jahresbescheinigung erfasst sind */
+      if (red) gone.push(d); });
+    if (gone.length) { const ids = new Set(gone.map((d) => d.id)); S.docs = S.docs.filter((d) => !ids.has(d.id)); gone.forEach((d) => { try { Files.del(d.id); } catch (e) { /* Datei war nicht gespeichert */ } }); UI.dupNote = (UI.dupNote || []).concat(gone.map((d) => `„${esc(d.name)}“ (Inhalt steckt schon in anderen Belegen)`)); }
+    const n = (UI.dupNote || []).length; dupFlash(); if (n) { touch(); render(); } return gone.length;
+  }
   async function onFiles(files, opt) {
     let list = Array.from(files || []); if (!list.length) return;
     const route = !!(opt && opt.route); const redo = route ? null : UI.redo; if (!route) UI.redo = null; const st = route ? WSTEPS[0] : wStep(); UI.stepHintFor = route ? null : (UI.stepHint || st.hint || null); if (!route) UI.stepHint = null; UI.stepForFile = st.k;      /* route: Belege aus dem Claude-Eingang – Schritt nach Inhalt */
@@ -1564,11 +1588,13 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         touch(); await onPrevFiles(decl);
       }
       list = rest; if (!list.length) return;
+      list = await dropSameFiles(list); if (!list.length) { touch(); render(); return; }
     }
     // höchstens 2 parallel
     const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); if (redo && list.length === 1) await processFile(f, redo); else await readCurrent(f, st.k); } };
     const sig0 = hhSig(); await Promise.all([run(), run()]);
     try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ }
+    try { dropRedundant(); } catch (e) { /* Belege bleiben */ }
   }
   // Beleg lesen; liegt dieselbe Datei schon in der Liste, wird der alte Stand ersetzt (auch wenn sie früher mehrfach hochgeladen wurde)
   async function readCurrent(f, stepKey) {
@@ -1725,6 +1751,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       } catch (e) { doc.status = 'Fehler'; doc.error = errText(e); }
       touch(); render();
     }
+    try { dropRedundant(); } catch (e) { /* Belege bleiben */ }
     try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ }      /* Personen und Kinder aus dem Vorjahr sind jetzt bekannt: schon gelesene Belege richtig zuordnen */
   }
   async function onFormFiles(files) {
