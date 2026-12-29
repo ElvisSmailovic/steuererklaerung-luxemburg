@@ -542,10 +542,15 @@ async function server(version, extra) {
   { const up = async (f, n) => { await c.setInputFiles('#fileIn', [f]); await c.waitForFunction((n) => APP.state().docs.length >= n && APP.state().docs.every((d) => !/^(liest|OCR)/.test(d.status)) && !APP.busy(), n, { timeout: 30000 }).catch(() => {}); await c.waitForTimeout(700); };
     const snap = () => c.evaluate(() => { const s = APP.state(); const r = s.items.filter((i) => i.type === 'rental'); const d = (r[0] || {}).data || {}; return { n: r.length, v: [d.loyers, d.garages, d.gerance, d.autresF, d.mois], desc: d.autresFDesc || '', docs: s.docs.map((x) => x.summary + ' ' + (x.warnings || []).join(' ')), unknown: s.docs.filter((x) => x.unknown).length }; });
     await up(certs.vwW, 1); const a = await snap(); await up(certs.vwW2, 2); const b = await snap(); await up(certs.vwPk, 3); const k = await snap(); await up(certs.vwP, 4); const z = await snap();
-    ok(a.n === 1 && JSON.stringify(a.v) === '[12000,null,700,5.5,12]' && /rechnerisch geprüft/.test(a.docs[0]) && /Vorauszahlungen des Mieters/.test(a.docs[0]), '41a Abrechnung der Hausverwaltung (Wohnung): Miete aus den Monatszeilen (nicht „2.02“ aus der Einheit A2.02), Honorar, Kosten des Eigentümers; Vorauszahlungen sind keine Miete', a);
+    ok(a.n === 1 && JSON.stringify(a.v) === '[12000,null,702,5.5,12]' && /rechnerisch geprüft/.test(a.docs[0]) && /Vorauszahlungen des Mieters/.test(a.docs[0]), '41a Abrechnung der Hausverwaltung (Wohnung): Miete aus den Monatszeilen (nicht „2.02“ aus der Einheit A2.02), Honorar, Kosten des Eigentümers; Vorauszahlungen sind keine Miete', a);
     ok(b.n === 1 && JSON.stringify(b.v) === JSON.stringify(a.v) && /nichts doppelt/.test(b.docs[1]), '41b Dieselbe Abrechnung in einer zweiten Datei: nichts doppelt', b);
     ok(k.n === 1 && JSON.stringify(k.v) === JSON.stringify(a.v) && /unvollständig/.test(k.docs[2]) && k.unknown === 0, '41c Abgebrochene Abrechnung (Stellplatz, 9 von 12 Monaten): nichts übernommen, klarer Hinweis, kein „unbekannter Beleg“', k);
-    ok(z.n === 1 && JSON.stringify(z.v) === '[12000,1200,770,8,12]' && /Wohnung/.test(z.desc) && /Stellplatz/.test(z.desc), '41d Vollständige Stellplatz-Abrechnung kommt dazu: Stellplatzmiete, Honorar und Kosten addiert', z); }
+    ok(z.n === 1 && JSON.stringify(z.v) === '[12000,1200,772.2,8,12]' && /Wohnung/.test(z.desc) && /Stellplatz/.test(z.desc), '41d Vollständige Stellplatz-Abrechnung kommt dazu: Stellplatzmiete, Honorar und Kosten addiert', z);
+    // Monatsblätter (24 Seiten, Wohnung + Stellplatz): erst allein, dann nach der Jahresabrechnung der Wohnung
+    await fresh(null); await up(certs.crg, 1); const g = await snap();
+    ok(g.n === 1 && JSON.stringify(g.v) === '[12000,1200,772.2,null,12]' && /rechnerisch geprüft/.test(g.docs[0]) && g.unknown === 0, '41e Monatsabrechnungen (CRG, 24 Blätter): Miete und Stellplatz getrennt, Honorar inkl. TVA summiert – kein zweites Mietobjekt aus der Textsuche', g);
+    await fresh(null); await up(certs.vwW, 1); await up(certs.crg, 2); const h = await snap(); await up(certs.vwP, 3); const h2 = await snap();
+    ok(h.n === 1 && JSON.stringify(h.v) === '[12000,1200,772.2,5.5,12]' && JSON.stringify(h2.v) === '[12000,1200,772.2,8,12]', '41f Jahresabrechnung der Wohnung, danach Monatsblätter beider Einheiten: nur der Stellplatz kommt dazu (Honorar 702 + 70,20), nichts doppelt; die Stellplatz-Abrechnung danach ergänzt nur ihre Bankspesen', [h, h2]); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------

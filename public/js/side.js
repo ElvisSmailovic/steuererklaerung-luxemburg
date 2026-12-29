@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 22;
+  const READER = 23;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -98,7 +98,7 @@
   // Belege, die eine ältere Programmversion gelesen hat: Der Text fehlt im Speicher, die Datei liegt aber auf dem Gerät → Text nachtragen (für Angaben wie die Hausnummer)
   async function fillTexts() {
     const todo = S.docs.filter((d) => d && !d.text && d.kept && /\.pdf$/i.test(d.name || '') && !/^(liest|OCR)/.test(d.status || '')); if (!todo.length) return; let n = 0;
-    for (const d of todo) { try { const f = await Files.get(d.id); if (!f) continue; const r = await pdfToInputs(f, 0); if (r && r.text) { d.text = r.text.slice(0, 30000); n++; } } catch (e) { /* Beleg bleibt, wie er ist */ } }
+    for (const d of todo) { try { const f = await Files.get(d.id); if (!f) continue; const r = await pdfToInputs(f, 0); if (r && r.text) { d.text = r.text.slice(0, 90000); n++; } } catch (e) { /* Beleg bleibt, wie er ist */ } }
     if (n) { learnHouseNo(S); touch(); render(); }
   }
   // Konsumkredit: Vorlage aus dem Vorjahr und Bescheinigung 2025 desselben Kredits zusammenführen (sonst zählen die Zinsen doppelt).
@@ -520,11 +520,12 @@ Antworte ausschließlich mit JSON in dieser Form:
 {"docType":"kurze deutsche Bezeichnung","issuer":"Aussteller","year":2025,"summary":"1–2 Sätze auf Deutsch","household":{"A":{"nom":"","prenom":"","matricule":""},"B":{},"adresse":{"numero":"","rue":"","cp":"","localite":""},"dossier":""},"items":[{"type":"salary","person":"A","shareA":null,"data":{"employer":"…","brut":0},"confidence":0.9,"evidence":"wo im Dokument"}],"warnings":["…"]}
 household nur mit Werten befüllen, die im Dokument stehen.`;
   }
+  const PDF_MAX = 60;      /* so viele Seiten einer Datei werden gelesen – war 12: Monatsabrechnungen (24 Blätter) wurden halb gelesen */
   async function pdfToInputs(file, maxImg, maxPx) {
     const data = new Uint8Array(await file.arrayBuffer());
     const pdf = await window.pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
     let text = ''; const imgs = []; const layout = [];
-    const n = Math.min(pdf.numPages, 12);
+    const n = Math.min(pdf.numPages, PDF_MAX);      /* Text aller Seiten; Bilder nur bis maxImg */
     for (let p = 1; p <= n; p++) {
       const page = await pdf.getPage(p);
       try { const tc = await page.getTextContent(); text += `\n--- Seite ${p} ---\n` + joinPdfItems(tc.items); const v1 = page.getViewport({ scale: 1 }); layout.push({ w: v1.width, h: v1.height, items: tc.items.filter((i) => i.str && i.str.trim()).map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]) })) }); } catch (e) { /* kein Text */ }
@@ -667,12 +668,12 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const viaFields = window.Cert160.fromFields(await readFormFields(bytes.slice(0)));
-      const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 30000); doc.pages = r.pages; } OCRMODE = false;
+      const r = await pdfToInputs(file, 0); if (doc) { doc.text = (r.text || '').slice(0, 90000); doc.pages = r.pages; } OCRMODE = false;
       const c = viaFields || window.Cert160.parse(r.layout);
       if (c) return certToResult(c, r.text || '');
       { const dl = readDividendList(r.text || ''); if (dl) return dl; }
       const pw = readPagewise(String(r.text || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())); if (pw) return pw;
-      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readOwnerStatement(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx) || readCsaInvoice(tx);
+      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readOwnerStatement(tx) || readCrgDossier(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx) || readCsaInvoice(tx);
     } catch (e) { return null; }
   }
   // ---------- Zinsbescheinigung der Bank („Certificat … pour l'Administration des contributions directes“) ----------
@@ -705,30 +706,53 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!tpl) warnings.push(rentals.length ? 'Wofür ist dieser Kredit? Er passt zu keiner Restschuld aus dem Vorjahr. Gehört er zum Mietobjekt, diesen Eintrag löschen und die Zinsen beim Mietobjekt eintragen.' : 'Bitte prüfen, wofür dieser Kredit ist (Eigenheim oder sonstiger Kredit).');
     return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${tpl ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}.${tpl ? ' Der Anfangssaldo stimmt mit der Restschuld des Vorjahres überein.' : ''}`, household: {}, items: [{ type, target: tpl && tpl.id, person: tpl ? tpl.person : two ? 'AB' : 'A', personFixed: true, data, confidence: tpl ? 0.97 : 0.6, evidence: 'Zinsbescheinigung ohne KI gelesen' }], warnings, _verified: !!tpl };
   }
-  // ---------- Jahresabrechnung der Hausverwaltung für den Eigentümer (Décompte propriétaire): Miete je Monat, Honorar, Kosten des Eigentümers ----------
-  // Je Einheit (Wohnung, Stellplatz) kommt eine eigene Abrechnung; dieselbe Abrechnung liegt oft doppelt vor. Deshalb: nur ergänzen, was noch fehlt – nie überschreiben, was eine Gesamtaufstellung schon geliefert hat.
+  // ---------- Abrechnungen der Hausverwaltung für den Eigentümer: Jahresabrechnung je Einheit (Décompte propriétaire) und Monatsabrechnungen (CRG) ----------
+  // Dieselben Zahlen kommen oft mehrfach: je Einheit, als Monatsblätter, als Gesamtaufstellung, als Kopie. Deshalb: nur ergänzen, was noch fehlt – nie überschreiben oder addieren, was schon erfasst ist.
+  const RAM = '(?<!\\d)(\\d{1,3}(?: \\d{3})*[.,]\\d{2})(?![\\d%])'; const rnv = (x) => +String(x).replace(/ /g, '').replace(',', '.'); const rr2 = (x) => Math.round(x * 100) / 100;
+  /* o: t, year, docType, lot, dwell, park, honD, honP (Honorar je Einheit), fr (Kosten des Eigentümers), av (Vorauszahlungen des Mieters), months, evidence */
+  function rentMerge(o) {
+    const tr = findRental({ text: o.t }); const cur = (tr && tr.data) || {}; const stale = (tr && tr.stale) || []; const have = (k) => (stale.includes(k) ? 0 : +E.num(cur[k]) || 0); const near = (a, b) => Math.abs(a - b) < 1;
+    const data = {}; const fD = o.dwell > 0 && !near(have('loyers'), o.dwell), fP = o.park > 0 && !near(have('garages'), o.park);
+    if (fD) data.loyers = rr2(o.dwell); if (fP) data.garages = rr2(o.park); if (fD && o.months >= 1 && o.months <= 12 && +cur.mois !== o.months) data.mois = o.months;
+    const hon = rr2(o.honD + o.honP), add = rr2((fD ? o.honD : 0) + (fP ? o.honP : 0)), g0 = have('gerance');      /* Honorar einer neuen Einheit kommt dazu; das einer schon erfassten Einheit steckt in der Summe */
+    if (add > 0) data.gerance = rr2(g0 + add); else if (hon > 0 && g0 + 0.005 < hon) data.gerance = hon;
+    const d0 = String(cur.autresFDesc || ''); if (o.fr > 0 && !d0.includes(o.lot)) { const a0 = have('autresF'); data.autresF = rr2(a0 + o.fr); data.autresFDesc = a0 > 0 ? (d0 || 'Sonstige') + ', Bankspesen der Hausverwaltung: ' + o.lot : 'Bankspesen der Hausverwaltung: ' + o.lot; }
+    const warnings = []; if (o.av) warnings.push(`Nebenkosten-Vorauszahlungen des Mieters ${eur2(o.av)} sind nicht als Miete angesetzt – sie stehen den Zahlungen an den Syndic gegenüber. Was ihr dem Syndic darüber hinaus zahlt, gehört beim Mietobjekt unter „Nicht umgelegte Kosten“.`);
+    const base = `${o.dwell > 0 ? 'Kaltmiete ' + eur2(o.dwell) : ''}${o.dwell > 0 && o.park > 0 ? ', ' : ''}${o.park > 0 ? 'Stellplatz ' + eur2(o.park) : ''}, Honorar ${eur2(hon)}${o.fr ? ', Kosten des Eigentümers ' + eur2(o.fr) : ''} (${o.months} Monate)`;
+    if (!Object.keys(data).length) return { docType: o.docType, issuer: '', year: o.year, summary: `Gelesen und rechnerisch geprüft: ${base}. Stimmt mit den schon erfassten Werten überein – nichts doppelt übernommen.`, household: {}, items: [], warnings, _final: true, _verified: true };
+    if (!tr && S.items.some((i) => i.type === 'rental')) warnings.push('Die Abrechnung konnte keinem der Mietobjekte sicher zugeordnet werden – als eigenes Objekt angelegt, bitte prüfen.');
+    const added = Object.keys(data).filter((k) => k !== 'autresFDesc' && k !== 'mois').map((k) => ({ loyers: 'Kaltmiete', garages: 'Stellplatz', gerance: 'Verwaltungskosten ' + eur2(data.gerance), autresF: 'sonstige Kosten ' + eur2(data.autresF) }[k])).join(', ');
+    return { docType: o.docType, issuer: '', year: o.year, summary: `Gelesen und rechnerisch geprüft: ${base}.${tr ? ' Dem Mietobjekt „' + (tr.data.adresse || '') + '“ zugeordnet.' : ''} Übernommen: ${added}. Eintrag in der Anlage 190/210.`, household: {}, items: [{ type: 'rental', patch: true, match: tr ? { id: tr.id } : { text: o.t }, person: tr ? tr.person : 'AB', shareA: 50, data, confidence: 0.97, evidence: o.evidence }], warnings, _verified: true };
+  }
+  const isParkLot = (x) => /park|garage|empl|\bbox\b|(^|\s)P\s?\d+\b/i.test(String(x || ''));
   function readOwnerStatement(text) {
     const t = String(text || ''); if (!/D[ÉE]COMPTE PROPRI[ÉE]TAIRE/i.test(t) || !/REVENUS LOCATIFS/i.test(t)) return null;
-    const AM = '(\\d{1,3}(?: \\d{3})*[.,]\\d{2})(?!\\d)'; const G = new RegExp(AM, 'g'); const nv = (x) => +String(x).replace(/ /g, '').replace(',', '.'); const r2 = (x) => Math.round(x * 100) / 100;
-    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()); const rows = lines.filter((l) => /^\d{2}\/\d{2}\/\d{4} /.test(l) && / - Loyer\b/i.test(l));
+    const G = new RegExp(RAM, 'g'); const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()); const rows = lines.filter((l) => /^\d{2}\/\d{2}\/\d{4} /.test(l) && / - Loyer\b/i.test(l));
     let dwell = 0, park = 0, cut = 0; const months = new Set();
-    rows.forEach((l) => { const m = l.slice(l.search(/ - Loyer\b/i)).match(G) || []; if (m.length < 2) { cut++; return; } const v = nv(m[1]); if (/^\S+ (park|garage|empl|box)/i.test(l)) park += v; else dwell += v; months.add(l.slice(3, 10)); });      /* zweite Zahl der Zeile = eingegangene Miete */
-    const one = (re) => { const m = t.match(new RegExp(re + '\\s*:?\\s*' + AM, 'i')); return m ? nv(m[1]) : null; };
+    rows.forEach((l) => { const m = l.slice(l.search(/ - Loyer\b/i)).match(G) || []; if (m.length < 2) { cut++; return; } const v = rnv(m[1]); if (isParkLot(l.slice(11, l.search(/ - Loyer\b/i)))) park += v; else dwell += v; months.add(l.slice(3, 10)); });      /* zweite Zahl der Zeile = eingegangene Miete */
+    const one = (re) => { const m = t.match(new RegExp(re + '\\s*:?\\s*' + RAM, 'i')); return m ? rnv(m[1]) : null; };
     const tot = one('Total des revenus locatifs'), hon = one('Total des honoraires') || 0, fr = one('Total des frais [àa] charge du propri[ée]taire') || 0, av = one('Avances sur charges') || 0;
     const ym = t.match(/au 31\/12\/(20\d\d)/); const year = ym ? +ym[1] : 2025; const lot = park > 0 && dwell === 0 ? 'Stellplatz' : park > 0 ? 'Wohnung und Stellplatz' : 'Wohnung'; const docType = 'Abrechnung der Hausverwaltung ' + year + ' · ' + lot;
     if (tot == null || cut > 0 || Math.abs(dwell + park - tot) > 0.02) return { docType, issuer: '', year, summary: `Abrechnung unvollständig: ${months.size} ${months.size === 1 ? 'Monat' : 'Monate'} Miete lesbar${cut ? ', eine Zeile bricht ab' : ''}, die Schlussrechnung („Décompte final“ mit Honorar) fehlt. Nichts übernommen.`, household: {}, items: [], warnings: [`Die Abrechnung für ${lot === 'Stellplatz' ? 'den Stellplatz' : 'die Einheit'} endet mitten in der Tabelle – bitte die vollständige Datei von der Hausverwaltung hochladen. Bis dahin gelten die schon erfassten Werte.`], _final: true };
-    const tr = findRental({ text: t }); const cur = (tr && tr.data) || {}; const stale = (tr && tr.stale) || []; const have = (k) => (stale.includes(k) ? 0 : +E.num(cur[k]) || 0); const near = (a, b) => Math.abs(a - b) < 1;
-    const data = {}; let fresh = false;
-    if (dwell > 0 && !near(have('loyers'), dwell)) { data.loyers = r2(dwell); fresh = true; } if (park > 0 && !near(have('garages'), park)) { data.garages = r2(park); fresh = true; }
-    if (dwell > 0 && months.size >= 1 && months.size <= 12 && +cur.mois !== months.size && fresh) data.mois = months.size;
-    const g0 = have('gerance'); if (hon > 0) { if (fresh) data.gerance = r2(g0 + hon); else if (g0 + 0.005 < hon) data.gerance = hon; }      /* neue Einheit: Honorar kommt dazu; bestätigte Einheit: steckt schon in der Summe */
-    const d0 = String(cur.autresFDesc || ''); if (fr > 0 && !d0.includes(lot)) { const a0 = have('autresF'); data.autresF = r2(a0 + fr); data.autresFDesc = a0 > 0 ? (d0 || 'Sonstige') + ', Bankspesen der Hausverwaltung: ' + lot : 'Bankspesen der Hausverwaltung: ' + lot; }
-    const warnings = []; if (av) warnings.push(`Nebenkosten-Vorauszahlungen des Mieters ${eur2(av)} sind nicht als Miete angesetzt – sie stehen den Zahlungen an den Syndic gegenüber. Was ihr dem Syndic darüber hinaus zahlt, gehört beim Mietobjekt unter „Nicht umgelegte Kosten“.`);
-    const base = `${dwell > 0 ? 'Kaltmiete ' + eur2(dwell) : ''}${dwell > 0 && park > 0 ? ', ' : ''}${park > 0 ? 'Stellplatz ' + eur2(park) : ''}, Honorar ${eur2(hon)}${fr ? ', Kosten des Eigentümers ' + eur2(fr) : ''} (${months.size} Monate)`;
-    if (!Object.keys(data).length) return { docType, issuer: '', year, summary: `Gelesen und rechnerisch geprüft: ${base}. Stimmt mit den schon erfassten Werten überein – nichts doppelt übernommen.`, household: {}, items: [], warnings, _final: true, _verified: true };
-    if (!tr && S.items.some((i) => i.type === 'rental')) warnings.push('Die Abrechnung konnte keinem der Mietobjekte sicher zugeordnet werden – als eigenes Objekt angelegt, bitte prüfen.');
-    const added = Object.keys(data).filter((k) => k !== 'autresFDesc' && k !== 'mois').map((k) => ({ loyers: 'Kaltmiete', garages: 'Stellplatz', gerance: 'Verwaltungskosten ' + eur2(data.gerance), autresF: 'sonstige Kosten ' + eur2(data.autresF) }[k])).join(', ');
-    return { docType, issuer: '', year, summary: `Gelesen und rechnerisch geprüft: ${base}.${tr ? ' Dem Mietobjekt „' + (tr.data.adresse || '') + '“ zugeordnet.' : ''} Übernommen: ${added}. Eintrag in der Anlage 190/210.`, household: {}, items: [{ type: 'rental', patch: true, match: tr ? { id: tr.id } : { text: t }, person: tr ? tr.person : 'AB', shareA: 50, data, confidence: 0.97, evidence: 'Abrechnung der Hausverwaltung ohne KI gelesen; Monatszeilen ergeben die Jahressumme' }], warnings, _verified: true };
+    return rentMerge({ t, year, docType, lot, dwell, park, honD: dwell > 0 ? hon : 0, honP: dwell > 0 ? 0 : hon, fr, av, months: months.size, evidence: 'Abrechnung der Hausverwaltung ohne KI gelesen; Monatszeilen ergeben die Jahressumme' });
+  }
+  // Monatsabrechnungen (CRG = compte rendu de gérance), ein Blatt je Monat und Einheit: Miete + Vorauszahlung = Einnahmen, Honorar + TVA = Ausgaben
+  function readCrgDossier(text) {
+    const t = String(text || ''); const H = /CRG\s+([a-zéèûôç]+)\s+(20\d\d)\s*-\s*Num\.?\s*Mandat/gi; const heads = []; let m; while ((m = H.exec(t))) heads.push({ i: m.index, mois: m[1].toLowerCase(), an: +m[2] });
+    if (!heads.length || !/Honoraires/i.test(t)) return null;
+    const first = (seg, re) => { const k = seg.search(re); if (k < 0) return null; const mm = seg.slice(k).match(new RegExp(RAM)); return mm ? rnv(mm[1]) : null; };
+    const lots = {}; const bad = []; const years = {};
+    heads.forEach((h, n) => { const seg = t.slice(h.i, n + 1 < heads.length ? heads[n + 1].i : t.length); const lot = ((seg.match(/Lot\s*:\s*([^\n]+)/i) || [])[1] || '').trim() || '?';
+      const loyer = first(seg, /Loyer\s/i), av = first(seg, /Avances sur charges/i) || 0, hon = first(seg, /Honoraires/i) || 0, tva = first(seg, /T\.?\s?V\.?\s?A/i) || 0; const tt = seg.match(new RegExp('Total\\s*:\\s*' + RAM + '\\s+' + RAM, 'i'));
+      if (loyer == null && !/Lot\s*:/i.test(seg)) return;      /* kein Monatsblatt: Überweisungstext „CRG MARS 2025 - NUM. MANDAT …“ auf dem Blatt des Folgemonats */
+      if (loyer == null || !tt || Math.abs(hon + tva - rnv(tt[1])) > 0.02 || Math.abs(loyer + av - rnv(tt[2])) > 0.02) { bad.push(h.mois + ' ' + h.an); return; }
+      const L = lots[lot] || (lots[lot] = { loyer: 0, hon: 0, av: 0, months: new Set() }); if (L.months.has(h.mois)) return; L.months.add(h.mois); L.loyer += loyer; L.hon += hon + tva; L.av += av; years[h.an] = (years[h.an] || 0) + 1; });
+    const year = +(Object.keys(years).sort((a, b) => years[b] - years[a])[0] || 2025); const keys = Object.keys(lots); const maxM = Math.max(0, ...keys.map((k) => lots[k].months.size)); const docType = 'Monatsabrechnungen der Hausverwaltung ' + year;
+    if (bad.length || !keys.length) return { docType, issuer: '', year, summary: `Monatsabrechnungen nicht vollständig lesbar${bad.length ? ' (' + bad.slice(0, 4).join(', ') + ')' : ''}. Nichts übernommen.`, household: {}, items: [], warnings: ['Bei mindestens einem Monat gehen Miete, Vorauszahlung und Honorar nicht mit der Summenzeile auf – nichts übernommen. Maßgeblich ist die Jahresabrechnung der Hausverwaltung.'], _final: true };
+    let dwell = 0, park = 0, honD = 0, honP = 0, av = 0; keys.forEach((k) => { const L = lots[k]; av += L.av; if (isParkLot(k)) { park += L.loyer; honP += L.hon; } else { dwell += L.loyer; honD += L.hon; } });
+    const lot = park > 0 && dwell === 0 ? 'Stellplatz' : park > 0 ? 'Wohnung und Stellplatz' : 'Wohnung'; const res = rentMerge({ t, year, docType, lot, dwell: rr2(dwell), park: rr2(park), honD: rr2(honD), honP: rr2(honP), fr: 0, av: rr2(av), months: maxM, evidence: 'Monatsabrechnungen der Hausverwaltung ohne KI gelesen; jedes Blatt geht mit seiner Summenzeile auf' });
+    if (keys.some((k) => lots[k].months.size < 12)) res.warnings.push(`Es liegen nicht für alle 12 Monate Blätter vor (${keys.map((k) => k + ': ' + lots[k].months.size).join(', ')}) – bei durchgehender Vermietung die fehlenden Monate nachreichen.`);
+    return res;
   }
   // ---------- Mietaufstellung / Abrechnung der Hausverwaltung mit Tabelle je Einheit: Kaltmiete + Nebenkosten = Brutto, Brutto − Verwaltung = Auszahlung ----------
   function readRentSummary(text) {
@@ -1020,6 +1044,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     // Haushaltsdaten nur ergänzen, nie überschreiben
     const hh = res.household || {};
     mergeHousehold(hh, doc);
+    if (+doc.pages > PDF_MAX && !doc.ocr) doc.warnings.push(`Die Datei hat ${doc.pages} Seiten – gelesen wurden die ersten ${PDF_MAX}. Den Rest bitte als eigene Datei hochladen.`);
     try { learnAddress(S); } catch (e) { /* Anschrift bleibt offen */ }
     try { learnHouseNo(S); } catch (e) { /* Hausnummer bleibt offen */ }
     (Array.isArray(res.items) ? res.items : []).forEach((x) => {
@@ -1260,7 +1285,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { const dl = readDividendList(text); if (dl) return dl; }
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
-    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readOwnerStatement(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text) || readCsaInvoice(text); if (j) return j; }
+    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readOwnerStatement(text) || readCrgDossier(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text) || readCsaInvoice(text); if (j) return j; }
     { const h = heuristic(text, hint, file.name); if (h) h._heur = true; return h; }
   }
   // ---------- Text anzeigen & zuweisen ----------
