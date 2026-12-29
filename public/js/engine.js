@@ -162,7 +162,9 @@
 
     // --- Gehälter (S) ---
     /* Eigenbeiträge zur Zusatzrente, die der Arbeitgeber schon als steuerfrei (Befreiung) vom Lohn abgezogen hat: dort herausnehmen und in Feld 1605 ansetzen – sonst doppelt */
-    const regInSal = {}; byType('regCompl').forEach((it) => { const d = it.data || {}; if (!d.inSalaire) return; persons.forEach((p) => { const s = shareOf(it, p); if (s) regInSal[p] = (regInSal[p] || 0) + num(d.montant) * s; }); });
+    /* Steht der eigene Beitrag zur Betriebsrente schon auf einer Lohnbescheinigung (dort gelesen), ist ein eigener Eintrag über denselben Betrag dieselbe Zahlung – er zählt nicht noch einmal, egal welcher Person er zugeordnet ist */
+    const certPens = byType('salary').map((it) => num((it.data || {}).regCompl)).filter((x) => x > 0); const samePens = (it) => certPens.some((x) => Math.abs(x - num((it.data || {}).montant)) < 1);
+    const regInSal = {}; byType('regCompl').forEach((it) => { const d = it.data || {}; if (!d.inSalaire || samePens(it)) return; persons.forEach((p) => { const s = shareOf(it, p); if (s) regInSal[p] = (regInSal[p] || 0) + num(d.montant) * s; }); });
     persons.forEach((p) => {
       const sal = byType('salary').filter((it) => shareOf(it, p) > 0);
       if (!sal.length) return;
@@ -372,7 +374,7 @@
     persons.forEach((p) => { const cp = colOf(p); if (per[p].cotis) set('N.' + col(cp, '1601', '1602'), per[p].cotis); });
     const cotisT = r2(persons.reduce((s, p) => s + per[p].cotis, 0)); if (cotisT) L('DS', 'Pflichtbeiträge Sozialversicherung (lt. Bescheinigungen)', cotisT);
     // Zusatzrente Arbeitnehmerbeiträge
-    byType('regCompl').forEach((it) => persons.forEach((p) => { const s = shareOf(it, p); if (s) per[p].regC += num((it.data || {}).montant) * s; }));
+    byType('regCompl').forEach((it) => { if (samePens(it)) return; persons.forEach((p) => { const s = shareOf(it, p); if (s) per[p].regC += num((it.data || {}).montant) * s; }); });
     let regT = 0; persons.forEach((p) => { const cp = colOf(p); const v = Math.min(per[p].regC, P.regCompl); if (per[p].regC) { set('N.' + col(cp, '1605', '1606'), v); regT += v; } });
     if (regT) L('DS', 'Eigenbeiträge betriebliche Zusatzrente (max. 1.200 €)', regT);
     // Spenden
