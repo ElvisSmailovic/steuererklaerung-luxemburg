@@ -19,8 +19,8 @@
     jetons: { label: 'Sitzungsgelder', group: 'Einkünfte', icon: 'J', fields: [['payeur', 'Auszahlende Stelle (Gemeinde, Kammer …)', 't'], ['brut', 'Sitzungsgelder brutto', 'n'], ['frais', 'Abzug für Auslagen (pauschal 15 € je Sitzung, max. 45 €/Monat und 540 €/Jahr – oder tatsächliche Kosten)', 'n'], ['rts', 'Einbehaltene Steuer', 'n']] },
     capital: { label: 'Kapitalerträge', group: 'Einkünfte', icon: 'CM', fields: [['broker', 'Bank / Broker', 't'], ['kind', 'Art', 's', [['dtt_div', 'Dividenden Aktien aus DBA-Staat (50 % frei)'], ['lux_div', 'Dividenden Luxemburger AG (50 % frei, 15 % QSt)'], ['dtt_other', 'Fonds/ETF-Ausschüttungen aus DBA-Staat (voll)'], ['lux_fund', 'Ausschüttungen Luxemburger Fonds/SICAV'], ['nondtt', 'Erträge aus Nicht-DBA-Staaten'], ['interest', 'Zinsen (ohne 20 % RELIBI)'], ['other', 'Sonstige Kapitalerträge']]], ['gross', 'Bruttoertrag', 'n'], ['whtLux', 'Luxemburger Quellensteuer', 'n'], ['whtForeign', 'Ausländische Quellensteuer', 'n'], ['dttRate', 'Anrechenbarer DBA-Satz in % (Standard 15)', 'n'], ['fees', 'Depot-/Bankgebühren', 'n']] },
     speculation: { label: 'Spekulationsgewinne (≤ 6 Monate)', group: 'Einkünfte', icon: 'D', fields: [['description', 'Beschreibung', 't'], ['gain', 'Netto-Gewinn (Verluste negativ)', 'n']] },
-    rental: { label: 'Vermietetes Objekt (190/210)', group: 'Immobilien', icon: 'L', fields: [['adresse', 'Straße + Hausnummer', 't'], ['cp', 'PLZ', 't'], ['localite', 'Ort', 't'], ['etage', 'Etage', 't'], ['cadastre', 'Kataster / Urkunde', 't'], ['acheve', 'Fertigstellung', 'd'], ['achete', 'Kaufdatum', 'd'], ['premiereLocation', 'Erste Vermietung', 'd'], ['mois', 'Monate vermietet 2025', 'n'], ['loyers', 'Kaltmiete 2025 (ohne Nebenkosten)', 'n'], ['garages', 'Miete Garage/Stellplatz (separat)', 'n'], ['chargesLoc', 'Nebenkosten ohne Abrechnung an Mieter', 'n'], ['prix', 'Kaufpreis (Urkunde)', 'n'], ['fraisActe', 'Notarkosten / Aktkosten (Feld 206 bzw. 210)', 'n'], ['terrain', 'Anteil Grundstück (oft 20 %)', 'n'], ['tvaRemb', 'Rückerstattete TVA', 'n'], ['amortBase', 'AfA-Basis (Gebäudeanteil)', 'n'], ['amortRate', 'AfA-Satz %', 'n'], ['amort2Desc', '2. Abschreibung: Bezeichnung (z. B. Küche)', 't'], ['amort2Base', '2. Abschreibung: Wert', 'n'], ['amort2Rate', '2. Abschreibung: Satz in %', 'n'], ['entretienTotal', 'Instandhaltung/Reparaturen', 'n'], ['fraisDTotal', 'Nicht umgelegte Kosten (Versicherung, Strom, Fonds de travaux)', 'n'], ['banque', 'Kreditinstitut Mietobjekt', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Schuldzinsen 2025', 'n'], ['gerance', 'Verwaltungskosten (Gérance)', 'n'], ['impotFoncier', 'Grundsteuer, Kanal, Müll', 'n'], ['autresF', 'Sonstige Kosten', 'n'], ['forfait', 'Pauschale 35 % (nur Gebäude ≥ 15 Jahre)', 'b'], ['quotePart', 'Vermieteter Anteil % (Standard 100)', 'n'], ['exempt', 'Objekt im Ausland (DBA-befreit)', 'b']] },
-    homeLoan: { label: 'Kredit Eigenheim (Zinsen)', group: 'Immobilien', icon: 'L2', fields: [['banque', 'Kreditinstitut', 't'], ['relation', 'Zweck (Kauf, Bau, Renovierung)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Schuldzinsen 2025', 'n'], ['subvention', 'Zinszuschuss / Bonifikation', 'n'], ['habitation', 'Wohnung (Bezeichnung)', 't'], ['numero', 'Hausnummer', 't'], ['rue', 'Straße + Nr.', 't'], ['localite', 'Ort', 't'], ['annee', 'Jahr der Verfügbarkeit (Einzug/Fertigstellung)', 'n']] },
+    rental: { label: 'Vermietetes Objekt (190/210)', group: 'Immobilien', icon: 'L', fields: [['adresse', 'Straße + Hausnummer', 't'], ['cp', 'PLZ', 't'], ['localite', 'Ort', 't'], ['etage', 'Etage', 't'], ['cadastre', 'Kataster / Urkunde', 't'], ['acheve', 'Fertigstellung', 'd'], ['achete', 'Kaufdatum', 'd'], ['premiereLocation', 'Erste Vermietung', 'd'], ['mois', 'Monate vermietet 2025', 'n'], ['loyers', 'Kaltmiete 2025 (ohne Nebenkosten)', 'n'], ['garages', 'Miete Garage/Stellplatz (separat)', 'n'], ['chargesLoc', 'Nebenkosten ohne Abrechnung an Mieter', 'n'], ['prix', 'Kaufpreis (Urkunde)', 'n'], ['fraisActe', 'Notarkosten / Aktkosten (Feld 206 bzw. 210)', 'n'], ['terrain', 'Anteil Grundstück (oft 20 %)', 'n'], ['tvaRemb', 'Rückerstattete TVA', 'n'], ['amortBase', 'AfA-Basis (Gebäudeanteil)', 'n'], ['amortRate', 'AfA-Satz %', 'n'], ['amort2Desc', '2. Abschreibung: Bezeichnung (z. B. Küche)', 't'], ['amort2Base', '2. Abschreibung: Wert', 'n'], ['amort2Rate', '2. Abschreibung: Satz in %', 'n'], ['entretienTotal', 'Instandhaltung/Reparaturen', 'n'], ['fraisDTotal', 'Nicht umgelegte Kosten (Versicherung, Strom, Fonds de travaux)', 'n'], ['banque', 'Kreditinstitut Mietobjekt', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Schuldzinsen 2025', 'n'], ['gerance', 'Verwaltungskosten (Gérance)', 'n'], ['impotFoncier', 'Grundsteuer, Kanal, Müll', 'n'], ['autresFDesc', 'Sonstige Kosten: Bezeichnung', 't'], ['autresF', 'Sonstige Kosten', 'n'], ['forfait', 'Pauschale 35 % (nur Gebäude ≥ 15 Jahre)', 'b'], ['quotePart', 'Vermieteter Anteil % (Standard 100)', 'n'], ['exempt', 'Objekt im Ausland (DBA-befreit)', 'b']] },
+    homeLoan: { label: 'Kredit Eigenheim (Zinsen)', group: 'Immobilien', icon: 'L2', fields: [['banque', 'Kreditinstitut', 't'], ['relation', 'Zweck (Kauf, Bau, Renovierung)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Schuldzinsen 2025', 'n'], ['subvention', 'Zinszuschuss / Bonifikation', 'n'], ['habitation', 'Wohnung (Bezeichnung)', 't'], ['numero', 'Hausnummer', 't'], ['rue', 'Straße + Nr.', 't'], ['localite', 'Ort', 't'], ['annee', 'Jahr der Verfügbarkeit (Einzug/Fertigstellung)', 'n'], ['dispo', 'Verfügbar seit (genaues Datum, Feld 1051)', 'd']] },
     consumerLoan: { label: 'Konsumkredit (Zinsen)', group: 'Sonderausgaben', icon: 'DS', fields: [['creancier', 'Kreditgeber', 't'], ['relation', 'Zweck (Auto, PV-Anlage …)', 't'], ['dette', 'Restschuld 31.12.2025', 'n'], ['interets', 'Gezahlte Zinsen 2025', 'n']] },
     insurance: { label: 'Versicherung', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Versicherer', 't'], ['risque', 'Risiko (Leben, Haftpflicht, Unfall, Kranken …)', 't'], ['prime', 'Prämie 2025 (inkl. Steuern)', 'n']] },
     prevoyance: { label: 'Private Altersvorsorge (111bis)', group: 'Sonderausgaben', icon: 'DS', fields: [['compagnie', 'Anbieter', 't'], ['debut', 'Vertragsbeginn', 'd'], ['fin', 'Vertragsende', 'd'], ['montant', 'Einzahlung 2025', 'n']] },
@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 21;
+  const READER = 22;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -137,7 +137,7 @@
     // 0) Vorjahr: nur feste Angaben behalten – frühere Vorlagen mit Beträgen aus der Vorjahreserklärung (Versicherungen, Vorsorge, Bausparen, Lohn …) entfernen, solange sie nicht für 2025 bestätigt oder geändert wurden; beim Eigenheimkredit nur die Stammdaten behalten
     { const prevDoc = (i) => !!(i.docId && (s.docs.find((d) => d.id === i.docId) || {}).prev); const tpl = (i) => (i.prevYear || prevDoc(i)) && !i.y2025 && !i.edited;
       s.items = s.items.filter((i) => !(tpl(i) && i.type !== 'rental' && i.type !== 'homeLoan'));
-      s.items.forEach((i) => { if (i.type === 'homeLoan' && tpl(i) && i.data) Object.keys(i.data).forEach((k) => { if (!['banque', 'relation', 'habitation', 'numero', 'rue', 'localite', 'annee', 'dette'].includes(k)) delete i.data[k]; }); }); }
+      s.items.forEach((i) => { if (i.type === 'homeLoan' && tpl(i) && i.data) Object.keys(i.data).forEach((k) => { if (!['banque', 'relation', 'habitation', 'numero', 'rue', 'localite', 'annee', 'dispo', 'dette'].includes(k)) delete i.data[k]; }); }); }
     const docOf = (id) => s.docs.find((d) => d.id === id) || {}; const isSP = (i) => i.type === 'salary' || i.type === 'pension'; const brut = (i) => +E.num(i.data && i.data.brut) || 0;
     // 1) Beleg wurde schon von einer früheren Version rechnerisch geprüft, die Einträge standen damals aber grundsätzlich auf „prüfen“ → gelten jetzt als erledigt
     s.docs.forEach((d) => { if (d.verified || d.prev || d.status !== 'fertig' || !/^Gelesen und rechnerisch geprüft/.test(d.summary || '')) return; d.verified = true; s.items.forEach((i) => { if (i.docId === d.id && i.status === 'review' && !i.prevYear) i.status = 'ok'; }); });
@@ -614,7 +614,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const cert = await tryCert(file, doc);
       if (cert && (cert._verified || !CAP.sample)) { applyExtraction(doc, cert); doc.offline = true; touch(); render(); return; }
       let own = null; if (!cert) { try { own = await offlineExtract(file, doc, hint); } catch (e) { if (!CAP.sample) throw e; } }
-      if (own && !own._heur && (own.items || []).length) { applyExtraction(doc, own); doc.offline = true; touch(); render(); return; }
+      if (own && !own._heur && ((own.items || []).length || own._final)) { applyExtraction(doc, own); doc.offline = true; touch(); render(); return; }
       if (!CAP.sample) { applyExtraction(doc, own); doc.offline = true; doc.unknown = true; touch(); render(); return; }
       doc.unknown = false;
       const maxImg = CAP.limits?.images?.maxCount || 0;
@@ -672,7 +672,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (c) return certToResult(c, r.text || '');
       { const dl = readDividendList(r.text || ''); if (dl) return dl; }
       const pw = readPagewise(String(r.text || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())); if (pw) return pw;
-      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx) || readCsaInvoice(tx);
+      const tx = r.text || ''; return readJetons(tx) || readLoanCert(tx) || readImpotFoncier(tx) || readEpargne(tx) || readOwnerStatement(tx) || readRentSummary(tx) || readCreditAttest(tx) || readPremiumNotice(tx) || readInsurance(tx) || readCsaInvoice(tx);
     } catch (e) { return null; }
   }
   // ---------- Zinsbescheinigung der Bank („Certificat … pour l'Administration des contributions directes“) ----------
@@ -704,6 +704,31 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!tpl && type === 'consumerLoan') warnings.push(`Wofür ist dieser Kredit${fresh ? ' (2025 neu aufgenommen)' : ''}? Die Bescheinigung der Bank nennt den Zweck nicht. Er ist als Konsumkredit eingetragen, weil der Beleg in diesem Schritt hochgeladen wurde.`); else
     if (!tpl) warnings.push(rentals.length ? 'Wofür ist dieser Kredit? Er passt zu keiner Restschuld aus dem Vorjahr. Gehört er zum Mietobjekt, diesen Eintrag löschen und die Zinsen beim Mietobjekt eintragen.' : 'Bitte prüfen, wofür dieser Kredit ist (Eigenheim oder sonstiger Kredit).');
     return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${tpl ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}.${tpl ? ' Der Anfangssaldo stimmt mit der Restschuld des Vorjahres überein.' : ''}`, household: {}, items: [{ type, target: tpl && tpl.id, person: tpl ? tpl.person : two ? 'AB' : 'A', personFixed: true, data, confidence: tpl ? 0.97 : 0.6, evidence: 'Zinsbescheinigung ohne KI gelesen' }], warnings, _verified: !!tpl };
+  }
+  // ---------- Jahresabrechnung der Hausverwaltung für den Eigentümer (Décompte propriétaire): Miete je Monat, Honorar, Kosten des Eigentümers ----------
+  // Je Einheit (Wohnung, Stellplatz) kommt eine eigene Abrechnung; dieselbe Abrechnung liegt oft doppelt vor. Deshalb: nur ergänzen, was noch fehlt – nie überschreiben, was eine Gesamtaufstellung schon geliefert hat.
+  function readOwnerStatement(text) {
+    const t = String(text || ''); if (!/D[ÉE]COMPTE PROPRI[ÉE]TAIRE/i.test(t) || !/REVENUS LOCATIFS/i.test(t)) return null;
+    const AM = '(\\d{1,3}(?: \\d{3})*[.,]\\d{2})(?!\\d)'; const G = new RegExp(AM, 'g'); const nv = (x) => +String(x).replace(/ /g, '').replace(',', '.'); const r2 = (x) => Math.round(x * 100) / 100;
+    const lines = t.split(/\n/).map((l) => l.replace(/\s+/g, ' ').trim()); const rows = lines.filter((l) => /^\d{2}\/\d{2}\/\d{4} /.test(l) && / - Loyer\b/i.test(l));
+    let dwell = 0, park = 0, cut = 0; const months = new Set();
+    rows.forEach((l) => { const m = l.slice(l.search(/ - Loyer\b/i)).match(G) || []; if (m.length < 2) { cut++; return; } const v = nv(m[1]); if (/^\S+ (park|garage|empl|box)/i.test(l)) park += v; else dwell += v; months.add(l.slice(3, 10)); });      /* zweite Zahl der Zeile = eingegangene Miete */
+    const one = (re) => { const m = t.match(new RegExp(re + '\\s*:?\\s*' + AM, 'i')); return m ? nv(m[1]) : null; };
+    const tot = one('Total des revenus locatifs'), hon = one('Total des honoraires') || 0, fr = one('Total des frais [àa] charge du propri[ée]taire') || 0, av = one('Avances sur charges') || 0;
+    const ym = t.match(/au 31\/12\/(20\d\d)/); const year = ym ? +ym[1] : 2025; const lot = park > 0 && dwell === 0 ? 'Stellplatz' : park > 0 ? 'Wohnung und Stellplatz' : 'Wohnung'; const docType = 'Abrechnung der Hausverwaltung ' + year + ' · ' + lot;
+    if (tot == null || cut > 0 || Math.abs(dwell + park - tot) > 0.02) return { docType, issuer: '', year, summary: `Abrechnung unvollständig: ${months.size} ${months.size === 1 ? 'Monat' : 'Monate'} Miete lesbar${cut ? ', eine Zeile bricht ab' : ''}, die Schlussrechnung („Décompte final“ mit Honorar) fehlt. Nichts übernommen.`, household: {}, items: [], warnings: [`Die Abrechnung für ${lot === 'Stellplatz' ? 'den Stellplatz' : 'die Einheit'} endet mitten in der Tabelle – bitte die vollständige Datei von der Hausverwaltung hochladen. Bis dahin gelten die schon erfassten Werte.`], _final: true };
+    const tr = findRental({ text: t }); const cur = (tr && tr.data) || {}; const stale = (tr && tr.stale) || []; const have = (k) => (stale.includes(k) ? 0 : +E.num(cur[k]) || 0); const near = (a, b) => Math.abs(a - b) < 1;
+    const data = {}; let fresh = false;
+    if (dwell > 0 && !near(have('loyers'), dwell)) { data.loyers = r2(dwell); fresh = true; } if (park > 0 && !near(have('garages'), park)) { data.garages = r2(park); fresh = true; }
+    if (dwell > 0 && months.size >= 1 && months.size <= 12 && +cur.mois !== months.size && fresh) data.mois = months.size;
+    const g0 = have('gerance'); if (hon > 0) { if (fresh) data.gerance = r2(g0 + hon); else if (g0 + 0.005 < hon) data.gerance = hon; }      /* neue Einheit: Honorar kommt dazu; bestätigte Einheit: steckt schon in der Summe */
+    const d0 = String(cur.autresFDesc || ''); if (fr > 0 && !d0.includes(lot)) { const a0 = have('autresF'); data.autresF = r2(a0 + fr); data.autresFDesc = a0 > 0 ? (d0 || 'Sonstige') + ', Bankspesen der Hausverwaltung: ' + lot : 'Bankspesen der Hausverwaltung: ' + lot; }
+    const warnings = []; if (av) warnings.push(`Nebenkosten-Vorauszahlungen des Mieters ${eur2(av)} sind nicht als Miete angesetzt – sie stehen den Zahlungen an den Syndic gegenüber. Was ihr dem Syndic darüber hinaus zahlt, gehört beim Mietobjekt unter „Nicht umgelegte Kosten“.`);
+    const base = `${dwell > 0 ? 'Kaltmiete ' + eur2(dwell) : ''}${dwell > 0 && park > 0 ? ', ' : ''}${park > 0 ? 'Stellplatz ' + eur2(park) : ''}, Honorar ${eur2(hon)}${fr ? ', Kosten des Eigentümers ' + eur2(fr) : ''} (${months.size} Monate)`;
+    if (!Object.keys(data).length) return { docType, issuer: '', year, summary: `Gelesen und rechnerisch geprüft: ${base}. Stimmt mit den schon erfassten Werten überein – nichts doppelt übernommen.`, household: {}, items: [], warnings, _final: true, _verified: true };
+    if (!tr && S.items.some((i) => i.type === 'rental')) warnings.push('Die Abrechnung konnte keinem der Mietobjekte sicher zugeordnet werden – als eigenes Objekt angelegt, bitte prüfen.');
+    const added = Object.keys(data).filter((k) => k !== 'autresFDesc' && k !== 'mois').map((k) => ({ loyers: 'Kaltmiete', garages: 'Stellplatz', gerance: 'Verwaltungskosten ' + eur2(data.gerance), autresF: 'sonstige Kosten ' + eur2(data.autresF) }[k])).join(', ');
+    return { docType, issuer: '', year, summary: `Gelesen und rechnerisch geprüft: ${base}.${tr ? ' Dem Mietobjekt „' + (tr.data.adresse || '') + '“ zugeordnet.' : ''} Übernommen: ${added}. Eintrag in der Anlage 190/210.`, household: {}, items: [{ type: 'rental', patch: true, match: tr ? { id: tr.id } : { text: t }, person: tr ? tr.person : 'AB', shareA: 50, data, confidence: 0.97, evidence: 'Abrechnung der Hausverwaltung ohne KI gelesen; Monatszeilen ergeben die Jahressumme' }], warnings, _verified: true };
   }
   // ---------- Mietaufstellung / Abrechnung der Hausverwaltung mit Tabelle je Einheit: Kaltmiete + Nebenkosten = Brutto, Brutto − Verwaltung = Auszahlung ----------
   function readRentSummary(text) {
@@ -918,7 +943,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   // Rechnungen sammeln: ein Eintrag Kinderbetreuung für den Haushalt, jede Rechnung einmal (gleiche Rechnungsnummer = ersetzt)
   function csaTotals(d) { const fs = d.factures || []; const sum = Math.round(fs.reduce((a, f) => a + (+f.parents || 0), 0) * 100) / 100; const months = new Set(fs.map((f) => f.mois).filter(Boolean)); d.annuel = sum; d.mois = months.size || 1; d.mensuel = Math.round(sum / d.mois * 100) / 100; d.prestataire = Array.from(new Set(fs.map((f) => f.sea).filter(Boolean))).join(' / ') || d.prestataire || 'Maison relais / Crèche'; }
   function mergeCsa(host, list, docId, okAll) { const d = host.data; d.factures = (d.factures || []).filter((f) => !list.some((g) => (g.no && g.no === f.no) || (!g.no && g.enfant === f.enfant && g.du === f.du))); list.forEach((g) => d.factures.push(Object.assign({ doc: docId }, g))); d.factures.sort((a, b) => String(a.du).localeCompare(String(b.du)) || String(a.enfant).localeCompare(String(b.enfant))); csaTotals(d); host.y2025 = true; if (!okAll) host.status = 'review'; }
-  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readRentSummary(t) || readCreditAttest(t) || readPremiumNotice(t) || readInsurance(t) || readCsaInvoice(t)); }
+  function readOnePage(t) { const c = window.Cert160 && window.Cert160.parseLines(t); return c ? certToResult(c, t) : (readJetons(t) || readLoanCert(t) || readImpotFoncier(t) || readEpargne(t) || readOwnerStatement(t) || readRentSummary(t) || readCreditAttest(t) || readPremiumNotice(t) || readInsurance(t) || readCsaInvoice(t)); }
   /* Prämienrechnungen mit unsicherer Tausenderziffer (2.450 oder 450?) mit anderen Seiten derselben Datei klären:
      1) Zwillingsvertrag: gleicher Versicherer, gleicher Beginn und gleiches Ende (bzw. beide lebenslang), Betrag sicher gelesen und gleich einem der beiden Werte.
      2) Altersvorsorge einer Person: nur eine Wahl ergibt zusammen genau den Höchstbetrag von 3.200 € (Art. 111bis) – die Prämien werden meist so gewählt. */
@@ -1046,7 +1071,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           tpl.data = Object.assign(base, data); tpl.prevYear = undefined; tpl.docId = doc.id; tpl.status = sx; tpl.r = READER; tpl.confidence = x.confidence; tpl.evidence = x.evidence ? String(x.evidence).slice(0, 200) : ''; delete tpl.edited; return;
         }
       }
-      if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data))) return;
+      /* Mehrere Kredite bei derselben Bank mit gleicher Bezeichnung (z. B. Hauskredit und zwei Renovierungskredite) sind verschiedene Kredite: Solange beide Einträge noch die Restschuld des Vorjahres tragen, unterscheidet sie diese */
+      const otherLoan = (i) => (x.type === 'homeLoan' || x.type === 'consumerLoan') && !!(i.prevYear || i.tplYear) && E.num(i.data && i.data.dette) > 0 && E.num(data.dette) > 0 && Math.abs(E.num(i.data.dette) - E.num(data.dette)) > 1;
+      if (prev && S.items.some((i) => i.type === x.type && i.person === person && sameContract(i.data, data) && !otherLoan(i))) return;
       if (x.type === 'rental' && prev) { x._tplYear = res.year || 'Vorjahr'; x._stale = []; }
       if (x.type === 'childcare' && Array.isArray(data.factures) && !prev) { let host = S.items.find((i) => i.type === 'childcare' && !i.disabled && Array.isArray(i.data && i.data.factures)); if (!host) { host = { id: uid(), type: 'childcare', person: 'A', data: { prestataire: data.prestataire, factures: [] }, docId: doc.id, status: sx, r: READER, y2025: true }; S.items.push(host); } mergeCsa(host, data.factures, doc.id, sx === 'ok'); return; }
       if (x.type === 'rental' && prev) vefaRule({ type: 'rental', data });
@@ -1233,7 +1260,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { const dl = readDividendList(text); if (dl) return dl; }
     { const pw = readPagewise(pageTexts); if (pw) return pw; }
     if (window.Cert160) { const c = (ocrPages.length && window.Cert160.parse(ocrPages)) || window.Cert160.parseLines(text); if (c) return certToResult(c, text); }
-    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text) || readCsaInvoice(text); if (j) return j; }
+    { const j = readJetons(text) || readLoanCert(text) || readImpotFoncier(text) || readEpargne(text) || readOwnerStatement(text) || readRentSummary(text) || readCreditAttest(text) || readPremiumNotice(text) || readInsurance(text) || readCsaInvoice(text); if (j) return j; }
     { const h = heuristic(text, hint, file.name); if (h) h._heur = true; return h; }
   }
   // ---------- Text anzeigen & zuweisen ----------
@@ -1516,7 +1543,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     // höchstens 2 parallel
     const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); if (redo && list.length === 1) await processFile(f, redo); else await readCurrent(f, st.k); } };
     const sig0 = hhSig(); await Promise.all([run(), run()]);
-    if (hhSig() !== sig0 || S.docs.some((d) => (d.warnings || []).some((w) => /konnte keiner Person/.test(w)))) { try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ } }
+    try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ }
   }
   // Beleg lesen; liegt dieselbe Datei schon in der Liste, wird der alte Stand ersetzt (auch wenn sie früher mehrfach hochgeladen wurde)
   async function readCurrent(f, stepKey) {
@@ -1526,7 +1553,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   // ---------- Vorjahreserklärung ----------
   /* Aus der Vorjahreserklärung kommen nur feste Angaben: Personen, Adresse, Kinder, Aktennummer, Steuerbüro (Haushalt) sowie die Stammdaten von Mietobjekt und Eigenheim. Keine Beträge. */
-  const PREV_TYPES = new Set(['rental', 'homeLoan']); const HOME_FIXED = ['banque', 'relation', 'habitation', 'numero', 'rue', 'localite', 'annee', 'dette'];      /* dette = Restschuld Ende Vorjahr: nur zum Wiedererkennen des Kredits in der Bescheinigung 2025 */
+  const PREV_TYPES = new Set(['rental', 'homeLoan']); const HOME_FIXED = ['banque', 'relation', 'habitation', 'numero', 'rue', 'localite', 'annee', 'dispo', 'dette'];      /* dette = Restschuld Ende Vorjahr: nur zum Wiedererkennen des Kredits in der Bescheinigung 2025 */
   const keyOf = (d) => String(d.banque || d.creancier || d.compagnie || d.caisse || d.beneficiaire || d.prestataire || d.adresse || d.employer || d.activite || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
   /* Bausparauszug doppelt? gleiche Kasse, centgleicher Betrag, aus einem anderen Beleg; Vertragsbeginn und Unterzeichner dürfen fehlen, aber nicht verschieden sein */
   function sameEpargne(i, data, docId) {
@@ -1541,7 +1568,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     ['A', 'B'].forEach((p) => { const src = hh[p] || {}; ['nom', 'prenom', 'matricule', 'lieuNaissance', 'profession', 'tel', 'email'].forEach((k) => fill(`hh.${p}.${k}`, k === 'matricule' ? String(src[k] || '').replace(/\D/g, '') : src[k])); });
     const ad = hh.adresse || {}; ['numero', 'rue', 'cp', 'localite', 'pays'].forEach((k) => fill(`hh.adresse.${k}`, ad[k]));
     fill('hh.dossier', String(hh.dossier || '').replace(/\D/g, ''));
-    fill('hh.bureau', hh.bureau);
+    fill('hh.bureau', hh.bureau); fill('hh.mariage', isoDate(hh.mariage));
+    if (hh.etatCivil === 'marie' && hh.from !== 'annexe' && S.hh.regimeFrom === 'annexe') delete S.hh.regimeFrom;      /* der Vordruck 100 des Vorjahres bestätigt die Ehe: keine Annahme mehr */
     if (hh.etatCivil && ['celibataire', 'marie', 'divorce', 'veuf'].includes(hh.etatCivil) && (S.hh.etatCivil === 'celibataire' || !S.hh.etatCivil) && S.hh.regime === 'single' && !S.items.length) { S.hh.etatCivil = hh.etatCivil; n++; }
     const reg = hh.regime; if (S.hh.regime === 'single' && ['married', 'partners', 'cohab'].includes(reg)) { S.hh.regime = reg; S.hh.collective = reg === 'cohab' ? false : (hh.collective !== false); if (reg === 'married') S.hh.etatCivil = 'marie'; if (hh.from === 'annexe') S.hh.regimeFrom = 'annexe'; n++; }
     else if (S.hh.regime === 'single' && (hh.B?.nom || hh.B?.prenom) && hh.etatCivil === 'marie') { S.hh.regime = 'married'; S.hh.collective = true; S.hh.etatCivil = 'marie'; n++; }
@@ -1573,7 +1601,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { const bu = String(v['T.Bureaux_d_imposition'] || '').trim(); if (bu && !/^veranlagungsstelle|^bureau d.imposition\s*:?$/i.test(bu)) hh.bureau = bu; }
     hh.adresse.cp = fv(v, '0120'); hh.adresse.localite = fv(v, '0121'); const pays = fv(v, '0124'); if (pays && pays.trim()) hh.adresse.pays = pays.trim().charAt(0) + pays.trim().slice(1).toLowerCase();
     const ec = String(v['R.0301'] || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); if (/mari/.test(ec)) hh.etatCivil = 'marie'; else if (/divor/.test(ec)) hh.etatCivil = 'divorce'; else if (/veu/.test(ec)) hh.etatCivil = 'veuf'; else if (/celib/.test(ec)) hh.etatCivil = 'celibataire';
-    if (hh.etatCivil === 'marie') { hh.regime = 'married'; hh.collective = true; } if (v['C.0312']) { hh.regime = 'partners'; hh.collective = true; }
+    if (hh.etatCivil === 'marie') { hh.regime = 'married'; hh.collective = true; if (isoDate(v['D.0305'])) hh.mariage = isoDate(v['D.0305']); } if (v['C.0312']) { hh.regime = 'partners'; hh.collective = true; }
     for (let i = 0; i < 8; i++) { const b = String(201 + i * 3).padStart(4, '0'); const nom = v[`A.${b}a`], pre = v[`A.${b}b`]; if (!nom && !pre) continue; const id = String(v['D.' + String(202 + i * 3).padStart(4, '0')] || '').replace(/\D/g, ''); hh.children.push({ nom, prenom: pre, matricule: id.length >= 11 ? id : '', naissance: id.length === 8 ? `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}` : '' }); }
     const items = []; const push = (type, person, data, extra) => { Object.keys(data).forEach((k) => (data[k] === undefined || data[k] === '') && delete data[k]); if (Object.keys(data).length) items.push(Object.assign({ type, person, data }, extra || {})); };
     const pers = (a, b) => (fnum(a) && fnum(b) ? 'AB' : fnum(b) ? 'B' : 'A');
@@ -1584,7 +1612,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     for (let i = 0; i < 2; i++) { const b = 1503 + i * 5; const co = v['A.' + b]; if (!co) continue; const pa = v['N.' + (b + 3)], pb = v['N.' + (b + 4)]; push('prevoyance', pers(pa, pb), { compagnie: co, debut: isoDate(v['D.' + (b + 1)]), fin: isoDate(v['D.' + (b + 2)]), montant: amt(pa, pb) }, { shareA: shareA(pa, pb) }); }
     for (let i = 0; i < 4; i++) { const b = 1529 + i * 5; const ca = v['A.' + b]; if (!ca) continue; const pa = v['N.' + (b + 3)], pb = v['N.' + (b + 4)]; push('epargneLogement', pers(pa, pb), { caisse: ca, souscripteur: v['F.' + (b + 1)], debut: isoDate(v['D.' + (b + 2)]), montant: amt(pa, pb) }, { shareA: shareA(pa, pb) }); }
     for (let i = 0; i < 6; i++) { const b = 1615 + i * 3; const be = v['A.' + b]; if (!be) continue; const pa = v['N.' + (b + 1)], pb = v['N.' + (b + 2)]; push('don', pers(pa, pb), { beneficiaire: be, montant: amt(pa, pb) }); }
-    const yAvail = String(v['D.1051'] || '').match(/(\d{4})/); const habit = { habitation: 'Eigenheim', numero: v['A.1049'], rue: v['A.1050'], localite: v['A.1048'], annee: yAvail ? +yAvail[1] : undefined };
+    const yAvail = String(v['D.1051'] || '').match(/(\d{4})/); const habit = { habitation: 'Eigenheim', numero: v['A.1049'], rue: v['A.1050'], localite: v['A.1048'], annee: yAvail ? +yAvail[1] : undefined, dispo: isoDate(v['D.1051']) || undefined };
     [1033, 1038, 1043].forEach((b) => { const bk = v['A.' + b]; if (!bk) return; const ia = v['N.' + (b + 3)], ib = v['N.' + (b + 4)]; push('homeLoan', pers(ia, ib), Object.assign({ banque: bk, relation: v['A.' + (b + 1)], dette: fnum(v['N.' + (b + 2)]), interets: amt(ia, ib) }, habit), { shareA: shareA(ia, ib) }); });
     if (amt(v['N.1605'], v['N.1606'])) push('regCompl', pers(v['N.1605'], v['N.1606']), { montant: amt(v['N.1605'], v['N.1606']) }, { shareA: shareA(v['N.1605'], v['N.1606']) });
     if (amt(v['N.1501'], v['N.1502'])) push('volontaire', pers(v['N.1501'], v['N.1502']), { montant: amt(v['N.1501'], v['N.1502']) });
@@ -1705,8 +1733,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
      werden Belege, deren Inhaber vorher niemandem zugeordnet werden konnte, aus dem gespeicherten Text noch einmal zugeordnet. Von Hand geänderte Einträge bleiben. */
   const hhSig = () => JSON.stringify([['A', 'B'].map((p) => [S.hh[p] && S.hh[p].nom, S.hh[p] && S.hh[p].prenom, S.hh[p] && S.hh[p].matricule]), S.hh.regime, (S.children || []).map((k) => [k.prenom, k.matricule])]);
   function resettleHolders() {
-    const todo = S.docs.filter((d) => !d.prev && d.text && !/^(liest|OCR)/.test(d.status || '') && (d.warnings || []).some((w) => /konnte keiner Person/.test(w)) && !S.items.some((i) => i.docId === d.id && i.edited)); let n = 0;
-    todo.forEach((d) => { try { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; const res = textRead(d.text, d.ocr); if (!res || !Array.isArray(res.items) || !res.items.length) return; const before = (d.warnings || []).filter((w) => /konnte keiner Person/.test(w)).length, after = (res.warnings || []).filter((w) => /konnte keiner Person/.test(w)).length; if (after >= before) return; const keepStep = d.step; detachItems(d.id); d.error = ''; applyExtraction(d, res); d.step = keepStep; n++; } catch (e) { /* Beleg bleibt, wie er ist */ } });
+    const OPEN = /konnte keiner Person|Wof[üu]r ist dieser Kredit|wof[üu]r dieser Kredit ist/;      /* Inhaber unbekannt – oder Kredit, der zu keiner Restschuld des Vorjahres passte */
+    const tplLoan = S.items.some((i) => (i.type === 'homeLoan' || i.type === 'consumerLoan' || i.type === 'rental') && (i.prevYear || i.tplYear) && !i.disabled); const unproven = (d) => tplLoan && /^Zinsbescheinigung/.test(d.docType || '') && !/^Gelesen und rechnerisch geprüft/.test(d.summary || '');      /* Zinsbescheinigung, die vor der Erklärung des Vorjahres gelesen wurde */
+    const todo = S.docs.filter((d) => !d.prev && d.text && !/^(liest|OCR)/.test(d.status || '') && ((d.warnings || []).some((w) => OPEN.test(w)) || unproven(d)) && !S.items.some((i) => i.docId === d.id && i.edited)); let n = 0;
+    todo.forEach((d) => { try { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; const res = textRead(d.text, d.ocr); if (!res || !Array.isArray(res.items) || !res.items.length) return; const before = (d.warnings || []).filter((w) => OPEN.test(w)).length, after = (res.warnings || []).filter((w) => OPEN.test(w)).length; if (after >= before && !(unproven(d) && res._verified)) return; const keepStep = d.step; detachItems(d.id); d.error = ''; applyExtraction(d, res); d.step = keepStep; n++; } catch (e) { /* Beleg bleibt, wie er ist */ } });
     if (n) { touch(); render(); } return n;
   }
   // Nach einem Programm-Update: Belege, die bisher nicht vollständig gelesen wurden und deren Datei auf dem Gerät liegt, mit den verbesserten Lesern neu lesen.

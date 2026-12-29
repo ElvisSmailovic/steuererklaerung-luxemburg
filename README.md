@@ -73,6 +73,13 @@ Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her –
 - **Bausparauszug doppelt** (`sameEpargne`): gleiche Kasse und centgleicher Betrag aus einer anderen Datei = derselbe Vertrag, sofern Beginn und Unterzeichner nicht widersprechen; `heal()` bereinigt gespeicherte Stände.
 - **Eigenheim**: Kredit mit Zinszuschuss des Staates gilt ohne Rückfrage als Eigenheim-Kredit; fehlt das Jahr der Verfügbarkeit, ist der Schritt offen (`homeYearMissing`) – sonst würde still mit 2.000 € je Person gerechnet.
 
+## Vorjahr und wiederkehrende Belege (Stand 29.12.2026, Leser 22)
+
+- **Mehrere Kredite derselben Bank** mit gleicher Bezeichnung (Hauskredit + Renovierungskredite) bleiben getrennte Vorlagen, solange ihre Restschuld verschieden ist. Jede Zinsbescheinigung findet ihren Kredit über den Anfangssaldo – auch wenn sie **vor** der Erklärung des Vorjahres hochgeladen wurde (`resettleHolders`).
+- Aus dem Vordruck 100 des Vorjahres kommen zusätzlich das **Heiratsdatum** (Feld 305) und das **genaue Datum der Verfügbarkeit** der Wohnung (Feld 1051, `dispo`).
+- **Abrechnung der Hausverwaltung für den Eigentümer** (`readOwnerStatement`, „Décompte propriétaire“): Miete aus den Monatszeilen, Honorar, Kosten des Eigentümers. Je Einheit eine Abrechnung; dieselbe Datei doppelt oder eine Gesamtaufstellung daneben führt nicht zu doppelten Beträgen. Bricht die Datei mitten in der Tabelle ab, wird nichts übernommen und das gesagt.
+- Ein Leser darf „nichts Neues“ melden (`_final`, leere `items`) – der Beleg gilt dann als gelesen, nicht als unbekannt.
+
 ## Neues Steuerjahr – was jedes Jahr zu prüfen ist
 
 Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:

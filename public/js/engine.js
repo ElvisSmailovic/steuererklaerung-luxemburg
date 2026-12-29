@@ -286,7 +286,7 @@
           // Die selbst bewohnte Wohnung ist die Anschrift des Haushalts: fehlende Teile (v. a. die Hausnummer) von dort übernehmen, wenn die Straße dieselbe ist
           const ad = hh.adresse || {}; const nz = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
           const same = !d0.rue || (!!nz(ad.rue) && (nz(d0.rue).includes(nz(ad.rue)) || nz(ad.rue).includes(nz(d0.rue))));
-          set('A.1048', d0.localite || (same ? ad.localite : '') || ''); { const lead = (x) => (String(x || '').match(/^\s*(\d+\s?[a-zA-Z]?)\s*[, ]\s*\D/) || [])[1] || ''; set('A.1049', d0.numero || lead(d0.rue) || (same ? (ad.numero || lead(ad.rue)) : '') || ''); } set('A.1050', d0.rue || ad.rue || ''); if (d0.annee) set('D.1051', `01/01/${d0.annee}`);
+          set('A.1048', d0.localite || (same ? ad.localite : '') || ''); { const lead = (x) => (String(x || '').match(/^\s*(\d+\s?[a-zA-Z]?)\s*[, ]\s*\D/) || [])[1] || ''; set('A.1049', d0.numero || lead(d0.rue) || (same ? (ad.numero || lead(ad.rue)) : '') || ''); } set('A.1050', d0.rue || ad.rue || ''); if (d0.annee) set('D.1051', d0.dispo && String(d0.dispo).slice(0, 4) === String(d0.annee) ? fmtDate(d0.dispo) : `01/01/${d0.annee}`);      /* genaues Datum aus dem Vorjahr, sonst der 1.1. des Jahres */
         }
         if (gi === 1) { set('A.1052', d0.localite || ''); set('A.1054', d0.rue || ''); if (d0.annee) set('D.1055', `01/01/${d0.annee}`); }
         L('L', `Eigenheim ${d0.habitation || ''}: Schuldzinsen ${intTotal.toFixed(2)} €, ${hc.label} × ${nPers} Personen`, -ded, intTotal > ded ? `nicht abziehbar: ${(intTotal - ded).toFixed(2)} €` : 'voll abgezogen');
@@ -491,6 +491,7 @@
     kidA.slice(0, 4).forEach((k, i) => { const b = 201 + i * 3; set('A.' + String(b).padStart(4, '0') + 'a', k.nom); set('A.' + String(b).padStart(4, '0') + 'b', k.prenom); set('D.' + String(b + 1).padStart(4, '0'), String(k.matricule || '').replace(/\D/g, '') || (k.naissance || '').replace(/-/g, '')); });
     // Familienstand
     const ec = hh.etatCivil || (collective ? 'marie' : 'celibataire'); set('R.0301', { celibataire: 'celibataire', marie: 'marie', divorce: 'divorce', veuf: 'veuf' }[ec] || 'celibataire');
+    if (ec === 'marie' && hh.mariage) set('D.0305', fmtDate(hh.mariage));      /* Datum der Eheschließung, aus dem Vordruck des Vorjahres */
     if (collective && hh.regime === 'partners') { set('C.0312', true); if (hh.partenariatDate) set('D.0313', fmtDate(hh.partenariatDate)); }
     set('R.1915', 'DAC6N');
 
