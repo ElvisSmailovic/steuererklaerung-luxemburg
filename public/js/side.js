@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 20;
+  const READER = 21;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -67,6 +67,20 @@
     if (+E.num(d.prix)) return; let acte = +E.num(d.fraisActe) || n('A.p2206'); if (!acte && gap > 1 && gap <= f208 * 0.05) acte = gap; if (!acte) return; d.fraisActe = acte;
     const share = n('A.p2201') > 0 ? Math.round(acte * n('A.p2201') / (n('A.p2200') + n('A.p2201')) * 100) / 100 : 0;
     if (Math.abs(base - (f208 + acte)) < 1 && Math.abs(acte - share) > 1) { d.afaAuto = { from: base, acte, share }; d.amortBase = Math.round((f208 + share) * 100) / 100; }
+  }
+  /* Anschrift des Haushalts fehlt: In fast jedem Beleg steht sie direkt unter dem Namen der Person (Bank, Versicherung, Gemeinde).
+     Gesucht wird nur hinter dem Familiennamen einer Person des Haushalts – so wird nie die Anschrift des Absenders genommen. Häufigster Treffer gewinnt; nur leere Felder werden gefüllt. */
+  function learnAddress(s) {
+    const hh = s.hh || {}; const ad = hh.adresse || {}; if (String(ad.rue || '').trim() && String(ad.cp || '').trim()) return false;
+    const plain = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); const names = ['A', 'B'].map((p) => plain(hh[p] && hh[p].nom).trim().toLowerCase()).filter((x) => x.length >= 3); if (!names.length) return false;
+    const KIND = "(?:rue|route|rte|avenue|av\\.|boulevard|bd|place|chemin|allee|impasse|montee|cite|val|quai|sentier|op|um|an|am|bei|a|in)"; const NO = '(\\d{1,4}\\s?[a-zA-Z]?)';
+    const reS = new RegExp('(?:^|[\\s,;])(?:' + NO + '\\s*,?\\s+)?(' + KIND + "\\s[a-z' .-]{2,38}?)(?:\\s*,?\\s*" + NO + ')?(?=\\s{2,}|\\s*\\n|\\s*,|\\s+(?:l|lu)\\s?-\\s?\\d{4}|$)', 'i'); const reP = /(?:^|[\s,;])(?:l|lu)\s?-\s?(\d{4})\s+([a-z][a-z' -]{1,28}?)(?=\s{2,}|\s*\n|\s*[,;.(]|\s+\d|$)/i;
+    const votes = {}; (s.docs || []).forEach((d) => { if (!d || d.prev || !d.text) return; const t = plain(d.text); const low = t.toLowerCase(); const seen = new Set();
+      names.forEach((nm) => { let at = -1; while ((at = low.indexOf(nm, at + 1)) >= 0) { const win = t.slice(at + nm.length, at + nm.length + 260); const pm = win.match(reP); if (!pm) continue; const head = win.slice(0, pm.index + 1); const sm = head.match(reS); if (!sm) continue; const no = (sm[1] || sm[3] || '').replace(/\s/g, ''); if (!no) continue;
+        const rue = sm[2].replace(/\s+/g, ' ').trim(), loc = pm[2].replace(/\s+/g, ' ').trim(); const key = pm[1] + '|' + rue.toLowerCase().replace(/[^a-z]/g, ''); if (seen.has(key)) continue; seen.add(key); const v = votes[key] = votes[key] || { n: 0, no: {}, rue, cp: pm[1], loc }; v.n++; v.no[no] = (v.no[no] || 0) + 1; if (rue !== rue.toUpperCase()) v.rue = rue; if (loc !== loc.toUpperCase()) v.loc = loc; } }); });
+    const best = Object.values(votes).sort((x, y) => y.n - x.n)[0]; if (!best) return false; const small = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'l', 'd', 'a', 'au', 'aux', 'et', 'sur', 'rue', 'route', 'rte', 'avenue', 'boulevard', 'place', 'chemin', 'allee', 'impasse', 'montee', 'cite', 'val', 'quai', 'sentier', 'op', 'um', 'an', 'am', 'bei', 'in']);
+    const cap = (x, keepSmall) => (x === x.toUpperCase() || x === x.toLowerCase() ? x.toLowerCase().replace(/[a-z]+/g, (w) => (keepSmall && small.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))) : x); const no = Object.entries(best.no).sort((x, y) => y[1] - x[1])[0][0];
+    s.hh.adresse = Object.assign({}, ad, { rue: String(ad.rue || '').trim() || cap(best.rue, true).replace(/^Rue /, 'rue ').replace(/^Route /, 'route '), numero: String(ad.numero || '').trim() || no, cp: String(ad.cp || '').trim() || best.cp, localite: String(ad.localite || '').trim() || cap(best.loc, false) }); s.hh.adresseFrom = 'belege'; return true;
   }
   // Hausnummer des Haushalts fehlt: aus der Straßenzeile oder aus den gelesenen Belegen ablesen (Zahl direkt vor dem Straßennamen, häufigster Treffer)
   function learnHouseNo(s) {
@@ -151,6 +165,10 @@
     // 2e) Bankkredit im Schritt „Versicherungen & Konsumkredite“ hochgeladen, von einer älteren Version aber als Eigenheim-Kredit angelegt → Konsumkredit; der Zweck wird noch erfragt
     s.items.forEach((i) => { if (i.type !== 'homeLoan' || i.edited || i.prevYear || i.tpl || i.tplYear || !i.docId || (i.data && (i.data.annee || i.data.rue))) return; const dc = docOf(i.docId); if (dc.step !== 'ins') return; const d = i.data || {};
       i.type = 'consumerLoan'; i.data = { creancier: d.banque || '', dette: d.dette, interets: Math.round(((+E.num(d.interets) || 0) - (+E.num(d.subvention) || 0)) * 100) / 100 }; i.status = 'review'; });
+    // 2f) Derselbe Bausparauszug aus zwei Dateien (frühere Versionen verglichen nur wortgleiche Einträge): den zweiten entfernen, fehlende Angaben in den ersten übernehmen
+    { const drop = new Set(); const ep = s.items.filter((i) => i.type === 'epargneLogement' && !i.disabled && !i.prevYear && i.docId);
+      ep.forEach((a, ai) => { if (drop.has(a)) return; ep.slice(ai + 1).forEach((b) => { if (drop.has(b) || !sameEpargne(a, b.data, b.docId)) return; const keep = b.edited && !a.edited ? b : a, gone = keep === a ? b : a; if (keep !== a) return; ['debut', 'souscripteur'].forEach((k) => { if (!keep.data[k] && gone.data[k]) keep.data[k] = gone.data[k]; }); if (keep.person === 'AB' && gone.person !== 'AB' && !keep.edited) { keep.person = gone.person; delete keep.shareA; } drop.add(gone); }); });
+      if (drop.size) s.items = s.items.filter((i) => !drop.has(i)); }
     // 3) Derselbe Beleg steht zweimal in der Liste (alt und ohne Ergebnis, neu und geprüft) → den alten Listeneintrag entfernen
     s.docs = s.docs.filter((d) => d.prev || d.verified || d.status === 'liest …' || s.items.some((i) => i.docId === d.id) || !s.docs.some((o) => o !== d && o.verified && o.name === d.name && (d.size === undefined || o.size === d.size)));
   }
@@ -681,6 +699,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     const tpl = home || cons; const type = home ? 'homeLoan' : cons ? 'consumerLoan' : (hint === 'consumerLoan' || hint === 'insurance') ? 'consumerLoan' : 'homeLoan'; const two = /co-?demandeur|co-?emprunteur|mitantragsteller|mitkreditnehmer/i.test(t) && S.hh.regime !== 'single';
     const data = type === 'homeLoan' ? { banque: (tpl && tpl.data.banque) || bank, dette: fin, interets: int } : { creancier: (tpl && tpl.data.creancier) || bank, dette: fin, interets: net }; if (type === 'homeLoan' && sub) data.subvention = sub;
+    const stateAid = !tpl && type === 'homeLoan' && sub > 0; if (stateAid) data.relation = 'Erwerb/Bau Eigenheim';      /* Zinszuschuss/Bonifikation des Staates gibt es nur für die eigene Wohnung */
+    if (stateAid) { /* Zweck steht fest – offen bleibt höchstens das Einzugsjahr */ } else
     if (!tpl && type === 'consumerLoan') warnings.push(`Wofür ist dieser Kredit${fresh ? ' (2025 neu aufgenommen)' : ''}? Die Bescheinigung der Bank nennt den Zweck nicht. Er ist als Konsumkredit eingetragen, weil der Beleg in diesem Schritt hochgeladen wurde.`); else
     if (!tpl) warnings.push(rentals.length ? 'Wofür ist dieser Kredit? Er passt zu keiner Restschuld aus dem Vorjahr. Gehört er zum Mietobjekt, diesen Eintrag löschen und die Zinsen beim Mietobjekt eintragen.' : 'Bitte prüfen, wofür dieser Kredit ist (Eigenheim oder sonstiger Kredit).');
     return { docType: 'Zinsbescheinigung der Bank' + (bank ? ' · ' + bank : ''), issuer: bank, year, summary: `${tpl ? 'Gelesen und rechnerisch geprüft' : 'Gelesen'}: ${base}.${tpl ? ' Der Anfangssaldo stimmt mit der Restschuld des Vorjahres überein.' : ''}`, household: {}, items: [{ type, target: tpl && tpl.id, person: tpl ? tpl.person : two ? 'AB' : 'A', personFixed: true, data, confidence: tpl ? 0.97 : 0.6, evidence: 'Zinsbescheinigung ohne KI gelesen' }], warnings, _verified: !!tpl };
@@ -891,7 +911,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const sea = ((flat.match(/\b(SEA [A-Za-zÀ-ÿ' -]{2,40}?)\s*\(/) || flat.match(/\b(maison relais [A-Za-zÀ-ÿ' -]{2,30}|cr[èe]che [A-Za-zÀ-ÿ' -]{2,30})/i) || [])[1] || '').trim();
     const du = per ? `${per[3]}-${per[2]}-${per[1]}` : '', au = per ? `${per[6]}-${per[5]}-${per[4]}` : ''; const year = per ? +per[3] : 2025;
     const f = { no, enfant: kid ? kid[1].trim() : '', du, au, mois: du.slice(0, 7), parents: total, etat: etat ?? (ok ? st : null), sea };
-    return { docType: 'Rechnung Chèque-Service Accueil' + (sea ? ' · ' + sea : ''), issuer: sea, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen (bitte vergleichen)'}: ${f.enfant || 'Kind'}, ${per ? per[1] + '.' + per[2] + '.–' + per[4] + '.' + per[5] + '.' + per[6] : 'Zeitraum ?'}, von euch bezahlt ${eur2(total)}${etat != null ? ' (Anteil des Staates ' + eur2(etat) + ' zählt nicht)' : ''}.`, household: {}, items: [{ type: 'childcare', person: 'A', data: { prestataire: sea || 'Maison relais / Crèche', factures: [f] }, confidence: ok ? 0.95 : 0.6 }], warnings: ok ? [] : ['Die Zeilen der Rechnung ergeben nicht den Betrag „Montant à régler“ – bitte vergleichen.'], _verified: ok && !!per };
+    /* Das Kind steht mit Namen und Matrikelnummer auf der Rechnung: fehlt es im Haushalt, wird es dort ergänzt (nur Kinder, die betreut werden, gehören zum Haushalt) */
+    const household = {}; if (kid) { const w = kid[1].trim().split(/\s+/); household.children = [{ prenom: nice(w[0]), nom: nice(w.slice(1).join(' ')), matricule: kid[2], household: true }]; }
+    return { docType: 'Rechnung Chèque-Service Accueil' + (sea ? ' · ' + sea : ''), issuer: sea, year, summary: `${ok ? 'Gelesen und rechnerisch geprüft' : 'Gelesen (bitte vergleichen)'}: ${f.enfant || 'Kind'}, ${per ? per[1] + '.' + per[2] + '.–' + per[4] + '.' + per[5] + '.' + per[6] : 'Zeitraum ?'}, von euch bezahlt ${eur2(total)}${etat != null ? ' (Anteil des Staates ' + eur2(etat) + ' zählt nicht)' : ''}.`, household, items: [{ type: 'childcare', person: 'A', data: { prestataire: sea || 'Maison relais / Crèche', factures: [f] }, confidence: ok ? 0.95 : 0.6 }], warnings: ok ? [] : ['Die Zeilen der Rechnung ergeben nicht den Betrag „Montant à régler“ – bitte vergleichen.'], _verified: ok && !!per };
   }
   // Rechnungen sammeln: ein Eintrag Kinderbetreuung für den Haushalt, jede Rechnung einmal (gleiche Rechnungsnummer = ersetzt)
   function csaTotals(d) { const fs = d.factures || []; const sum = Math.round(fs.reduce((a, f) => a + (+f.parents || 0), 0) * 100) / 100; const months = new Set(fs.map((f) => f.mois).filter(Boolean)); d.annuel = sum; d.mois = months.size || 1; d.mensuel = Math.round(sum / d.mois * 100) / 100; d.prestataire = Array.from(new Set(fs.map((f) => f.sea).filter(Boolean))).join(' / ') || d.prestataire || 'Maison relais / Crèche'; }
@@ -921,7 +943,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     resolveUncertain(items, hits.map((h) => h.r._notice).filter(Boolean));
     if (miss.length) warnings.unshift(`Seite ${miss.join(', ')} ${miss.length === 1 ? 'wurde' : 'wurden'} nicht erkannt – bitte einzeln hochladen oder die Angaben von Hand eintragen.`);
     const short = (x) => String(x.summary || x.docType || '').replace(/^Gelesen[^:]*: /, '').replace(/ Eintrag in der Anlage[^.]*\./, '').replace(/ Wird im Vordruck[^.]*\./, '');
-    return { docType: `${hits.length} Belege in einer Datei`, issuer: '', year: 2025, summary: hits.map((h) => `Seite ${h.p}${h.r._verified ? ' ✓' : ' (bitte vergleichen)'}: ${short(h.r)}`).join(' · ').slice(0, 1400), household: {}, items, warnings, _verified: !miss.length && hits.every((h) => h.r._verified) };
+    /* Haushaltsangaben der einzelnen Seiten mitnehmen (z. B. die Kinder aus mehreren Rechnungen der Maison relais in einer Datei) */
+    const household = {}; hits.forEach((h) => { const hh = h.r.household || {}; if (Array.isArray(hh.children) && hh.children.length) household.children = (household.children || []).concat(hh.children); ['A', 'B', 'adresse'].forEach((k) => { if (hh[k] && !household[k]) household[k] = hh[k]; }); });
+    return { docType: `${hits.length} Belege in einer Datei`, issuer: '', year: 2025, summary: hits.map((h) => `Seite ${h.p}${h.r._verified ? ' ✓' : ' (bitte vergleichen)'}: ${short(h.r)}`).join(' · ').slice(0, 1400), household, items, warnings, _verified: !miss.length && hits.every((h) => h.r._verified) };
   }
   // ---------- Bescheinigung über Sitzungsgelder (jetons de présence) – z. B. der Gemeinde für Gemeinderat und beratende Kommissionen ----------
   // Rundschreiben L.I.R. Nr. 91/1: Gewinn aus freiem Beruf → Vordruck 100 Seite 6 Abschnitt D. Rechenprobe: Brutto − Pauschalabzug = steuerpflichtiger Betrag.
@@ -971,6 +995,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     // Haushaltsdaten nur ergänzen, nie überschreiben
     const hh = res.household || {};
     mergeHousehold(hh, doc);
+    try { learnAddress(S); } catch (e) { /* Anschrift bleibt offen */ }
     try { learnHouseNo(S); } catch (e) { /* Hausnummer bleibt offen */ }
     (Array.isArray(res.items) ? res.items : []).forEach((x) => {
       if (!x || !TYPES[x.type]) return; const data = {}; const allowed = new Set(TYPES[x.type].fields.map((f) => f[0]));
@@ -994,6 +1019,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         const t = findRental(x.match);
         if (t) { const old = {}; Object.keys(data).forEach((k) => { old[k] = t.data[k] === undefined ? null : t.data[k]; t.data[k] = data[k]; }); t.patches = t.patches || {}; t.patches[doc.id] = old; t.stale = (t.stale || []).filter((k) => !(k in data)); if (sx !== 'ok') t.status = 'review'; settleRental(t); return; }
       }
+      /* Derselbe Jahresauszug liegt in einer zweiten Datei (z. B. noch einmal gescannt): Die Texterkennung liest nicht jedes Mal jedes Feld gleich.
+         Gleicher Betrag bei derselben Kasse aus einem ANDEREN Beleg ist derselbe Vertrag, solange Beginn und Unterzeichner nicht widersprechen. */
+      if (!prev && x.type === 'epargneLogement') { const tw = S.items.find((i) => sameEpargne(i, data, doc.id)); if (tw) { ['debut', 'souscripteur'].forEach((k) => { if (!tw.data[k] && data[k]) tw.data[k] = data[k]; }); if (tw.person === 'AB' && person !== 'AB' && !tw.edited) { tw.person = person; delete tw.shareA; }
+        const od = S.docs.find((d) => d.id === tw.docId); doc.warnings.push(`Bausparvertrag ${eur2(E.num(data.montant))}: derselbe Auszug ist schon erfasst${od ? ' (aus „' + od.name + '“)' : ''} – nicht doppelt übernommen. Sind es zwei verschiedene Verträge mit gleichem Betrag, den zweiten im Schritt „Vorsorge“ von Hand ergänzen.`); return; } }
       const dup = S.items.find((i) => i.type === x.type && i.person === person && JSON.stringify(i.data) === JSON.stringify(data));
       if (dup) { if (!prev) doc.warnings.push(`${TYPES[x.type].label}: diese Angaben sind bereits erfasst – nicht doppelt übernommen.`); return; }
       if ((x.type === 'salary' || x.type === 'pension') && data.brut && S.items.some((i) => i.type === x.type && i.person === person && !i.prevYear && Math.abs(E.num(i.data?.brut) - E.num(data.brut)) < 1)) { doc.warnings.push(`${TYPES[x.type].label} mit ${data.brut} € brutto ist bereits erfasst – nicht doppelt übernommen.`); return; }
@@ -1255,6 +1284,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   const stepIndex = (k) => WSTEPS.findIndex((x) => x.k === (STEP_ALIAS[k] || k));
   function wStep() { const i = Math.max(0, Math.min(WSTEPS.length - 1, (S.wiz && S.wiz.step) || 0)); return WSTEPS[i]; }
   function stepItems(st) { return S.items.filter((i) => (st.types || []).includes(i.type)); }
+  /* Eigenheim-Kredit erfasst, aber nirgends das Jahr, seit dem die Wohnung verfügbar ist: Der Höchstbetrag (2.000–4.000 € je Person, anfangs unbegrenzt) hängt daran */
+  function homeYearMissing() { const hl = S.items.filter((i) => i.type === 'homeLoan' && !i.disabled && !isRef(i) && +E.num(i.data && i.data.interets) > 0); return hl.length > 0 && !S.items.some((i) => i.type === 'homeLoan' && !i.disabled && i.data && +i.data.annee > 1900); }
   function stepState(st) {
     const ans = S.wiz.ans[st.k];
     if (st.k === 'hh') return S.hh.A?.nom && S.hh.A?.matricule && S.hh.adresse?.cp ? 'done' : 'todo';
@@ -1266,6 +1297,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (its.some((i) => i.status === 'review' || i.prevYear)) return 'review';
     if (st.k === 'salary' && !its.some((i) => +E.num(i.data?.brut) > 0)) return 'review';
     if (its.some((i) => i.type === 'capital' && !(+E.num(i.data?.gross) > 0))) return 'review';
+    if (st.k === 'home' && homeYearMissing()) return 'review';
     return 'done';
   }
   function stepper() {
@@ -1483,7 +1515,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     // höchstens 2 parallel
     const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); if (redo && list.length === 1) await processFile(f, redo); else await readCurrent(f, st.k); } };
-    await Promise.all([run(), run()]);
+    const sig0 = hhSig(); await Promise.all([run(), run()]);
+    if (hhSig() !== sig0 || S.docs.some((d) => (d.warnings || []).some((w) => /konnte keiner Person/.test(w)))) { try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ } }
   }
   // Beleg lesen; liegt dieselbe Datei schon in der Liste, wird der alte Stand ersetzt (auch wenn sie früher mehrfach hochgeladen wurde)
   async function readCurrent(f, stepKey) {
@@ -1495,6 +1528,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   /* Aus der Vorjahreserklärung kommen nur feste Angaben: Personen, Adresse, Kinder, Aktennummer, Steuerbüro (Haushalt) sowie die Stammdaten von Mietobjekt und Eigenheim. Keine Beträge. */
   const PREV_TYPES = new Set(['rental', 'homeLoan']); const HOME_FIXED = ['banque', 'relation', 'habitation', 'numero', 'rue', 'localite', 'annee', 'dette'];      /* dette = Restschuld Ende Vorjahr: nur zum Wiedererkennen des Kredits in der Bescheinigung 2025 */
   const keyOf = (d) => String(d.banque || d.creancier || d.compagnie || d.caisse || d.beneficiaire || d.prestataire || d.adresse || d.employer || d.activite || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+  /* Bausparauszug doppelt? gleiche Kasse, centgleicher Betrag, aus einem anderen Beleg; Vertragsbeginn und Unterzeichner dürfen fehlen, aber nicht verschieden sein */
+  function sameEpargne(i, data, docId) {
+    if (!i || i.type !== 'epargneLogement' || i.disabled || i.prevYear || !i.data || !i.docId || i.docId === docId) return false; const a = i.data, b = data || {}; const fit = (x, y) => !x || !y || String(x) === String(y);
+    return keyOf(a) === keyOf(b) && Math.abs(E.num(a.montant) - E.num(b.montant)) < 0.005 && E.num(b.montant) > 0 && fit(a.debut, b.debut) && fit(String(a.souscripteur || '').replace(/\D/g, ''), String(b.souscripteur || '').replace(/\D/g, ''));
+  }
   function sameContract(a, b) { const ka = keyOf(a || {}), kb = keyOf(b || {}); return ka && ka === kb && String((a || {}).risque || (a || {}).relation || '').toLowerCase() === String((b || {}).risque || (b || {}).relation || '').toLowerCase(); }
   function isoDate(s) { const m = String(s || '').match(/(\d{1,2})[./-](\d{1,2})[./-](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; const m2 = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : ''; }
   function mergeHousehold(hh, doc) {
@@ -1505,7 +1543,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     fill('hh.dossier', String(hh.dossier || '').replace(/\D/g, ''));
     fill('hh.bureau', hh.bureau);
     if (hh.etatCivil && ['celibataire', 'marie', 'divorce', 'veuf'].includes(hh.etatCivil) && (S.hh.etatCivil === 'celibataire' || !S.hh.etatCivil) && S.hh.regime === 'single' && !S.items.length) { S.hh.etatCivil = hh.etatCivil; n++; }
-    const reg = hh.regime; if (S.hh.regime === 'single' && ['married', 'partners', 'cohab'].includes(reg)) { S.hh.regime = reg; S.hh.collective = reg === 'cohab' ? false : (hh.collective !== false); if (reg === 'married') S.hh.etatCivil = 'marie'; n++; }
+    const reg = hh.regime; if (S.hh.regime === 'single' && ['married', 'partners', 'cohab'].includes(reg)) { S.hh.regime = reg; S.hh.collective = reg === 'cohab' ? false : (hh.collective !== false); if (reg === 'married') S.hh.etatCivil = 'marie'; if (hh.from === 'annexe') S.hh.regimeFrom = 'annexe'; n++; }
     else if (S.hh.regime === 'single' && (hh.B?.nom || hh.B?.prenom) && hh.etatCivil === 'marie') { S.hh.regime = 'married'; S.hh.collective = true; S.hh.etatCivil = 'marie'; n++; }
     (Array.isArray(hh.children) ? hh.children : []).forEach((c) => {
       if (!c || !(c.prenom || c.nom)) return; const mat = String(c.matricule || '').replace(/\D/g, '');
@@ -1578,7 +1616,16 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (rows[0].q && rows[1].q) shareA = (mA && rows[1].m === mA) ? rows[1].q : rows[0].q;
     const single = !(rows[0].q && rows[1].q) && !txt('A.114');
     const once = []; if (fnum(v['T.p3324'])) once.push(`Reparaturen ${eur(fnum(v['T.p3324']))} aus ${year || 'dem Vorjahr'} sind einmalig und nicht übernommen.`);
-    return { docType: `Anlage 190/210 ${year || 'Vorjahr'} (ausgefülltes PDF)`, issuer: 'ACD', year, summary: `Mietobjekt ${d.adresse || ''}: Kaufdaten, Eigentümer${d.amort2Base ? ', beide Abschreibungen' : ' und Abschreibung'} übernommen; Miete, Zinsen und Kosten als Vorjahreswerte vorgemerkt.`, household: {}, items: [{ type: 'rental', person: single ? 'A' : 'AB', shareA: single ? undefined : shareA, data: d }], warnings: once };
+    /* Haushalt aus der Anlage herleiten (falls kein Vordruck 100 des Vorjahres vorliegt): Aktennummer, Steuerbüro und die Eigentümer mit Matrikelnummer.
+       Stehen unter „Name des Steuerpflichtigen“ beide Eigentümer, wird das Paar zusammen veranlagt – Reihenfolge wie dort. Nur leere Felder werden gefüllt. */
+    const household = {}; { const split = (full) => { const w = String(full || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? { prenom: w[0], nom: w.slice(1).join(' ') } : { nom: w[0] || '' }; }; const nz = (x) => nrm(x).replace(/\s+/g, '');
+      const own = [113, 114].map((n) => ({ name: txt('A.' + n), m: dg(v['F.p1' + n]) })).filter((o) => o.name); const tp = txt('A.p1NomContribuable'); const parts = tp.split(/\s*(?:\/|&| et | und |;)\s*/i).map((x) => x.trim()).filter(Boolean);
+      const inTp = (o) => { const a = nrm(o.name).split(' ').filter((w) => w.length > 1); return a.length > 0 && a.every((w) => (' ' + nrm(tp) + ' ').includes(' ' + w + ' ')); };
+      if (txt('F.1')) household.dossier = txt('F.1'); if (txt('A.p1Bureau_Imposition')) household.bureau = txt('A.p1Bureau_Imposition');
+      if (own.length === 2 && parts.length === 2 && own.every(inTp)) { const first = nz(parts[0]); const ord = nz(own[1].name) === first || (first.includes(nz(own[1].name)) && !first.includes(nz(own[0].name))) ? [own[1], own[0]] : own;
+        household.A = Object.assign(split(ord[0].name), { matricule: ord[0].m }); household.B = Object.assign(split(ord[1].name), { matricule: ord[1].m }); household.regime = 'married'; household.collective = true; household.etatCivil = 'marie'; household.from = 'annexe'; }
+      else if (own.length >= 1 && parts.length === 1) { const me = own.find(inTp); if (me) household.A = Object.assign(split(me.name), { matricule: me.m }); } }
+    return { docType: `Anlage 190/210 ${year || 'Vorjahr'} (ausgefülltes PDF)`, issuer: 'ACD', year, summary: `Mietobjekt ${d.adresse || ''}: Kaufdaten, Eigentümer${d.amort2Base ? ', beide Abschreibungen' : ' und Abschreibung'} übernommen; Miete, Zinsen und Kosten als Vorjahreswerte vorgemerkt.`, household, items: [{ type: 'rental', person: single ? 'A' : 'AB', shareA: single ? undefined : shareA, data: d }], warnings: once };
   }
   function prevPromptExtra() {
     return `\n\nWICHTIG: Dies ist eine Steuererklärung oder ein Steuerbescheid aus einem VORJAHR. Ziel ist, die Stammdaten für 2025 zu übernehmen:
@@ -1625,6 +1672,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       } catch (e) { doc.status = 'Fehler'; doc.error = errText(e); }
       touch(); render();
     }
+    try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ }      /* Personen und Kinder aus dem Vorjahr sind jetzt bekannt: schon gelesene Belege richtig zuordnen */
   }
   async function onFormFiles(files) {
     for (const f of Array.from(files || [])) { const b = new Uint8Array(await f.arrayBuffer()); const nm = f.name.toLowerCase(); const lang = S.settings.lang === 'F' ? 'f' : 'd'; if (/190/.test(nm)) UI.forms[`190-210${lang}-2025.pdf`] = b; else UI.forms[`100${lang}-2025.pdf`] = b; }
@@ -1651,13 +1699,23 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     } else setSaveState('nur in diesem Browser');
     render();
   }
+  // Leser, die allein mit dem gespeicherten Text eines Belegs auskommen
+  function textRead(t, ocr) { OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); }
+  /* Die Reihenfolge der Belege darf keine Rolle spielen: Wird eine Person oder ein Kind erst durch einen späteren Beleg bekannt (Vorjahres-Anlage, Rechnung der Maison relais),
+     werden Belege, deren Inhaber vorher niemandem zugeordnet werden konnte, aus dem gespeicherten Text noch einmal zugeordnet. Von Hand geänderte Einträge bleiben. */
+  const hhSig = () => JSON.stringify([['A', 'B'].map((p) => [S.hh[p] && S.hh[p].nom, S.hh[p] && S.hh[p].prenom, S.hh[p] && S.hh[p].matricule]), S.hh.regime, (S.children || []).map((k) => [k.prenom, k.matricule])]);
+  function resettleHolders() {
+    const todo = S.docs.filter((d) => !d.prev && d.text && !/^(liest|OCR)/.test(d.status || '') && (d.warnings || []).some((w) => /konnte keiner Person/.test(w)) && !S.items.some((i) => i.docId === d.id && i.edited)); let n = 0;
+    todo.forEach((d) => { try { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; const res = textRead(d.text, d.ocr); if (!res || !Array.isArray(res.items) || !res.items.length) return; const before = (d.warnings || []).filter((w) => /konnte keiner Person/.test(w)).length, after = (res.warnings || []).filter((w) => /konnte keiner Person/.test(w)).length; if (after >= before) return; const keepStep = d.step; detachItems(d.id); d.error = ''; applyExtraction(d, res); d.step = keepStep; n++; } catch (e) { /* Beleg bleibt, wie er ist */ } });
+    if (n) { touch(); render(); } return n;
+  }
   // Nach einem Programm-Update: Belege, die bisher nicht vollständig gelesen wurden und deren Datei auf dem Gerät liegt, mit den verbesserten Lesern neu lesen.
   // Nur ohne KI, und nur wenn danach alles rechnerisch aufgeht; von Hand bestätigte oder geänderte Einträge bleiben unberührt.
   async function autoReread() {
     const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && !d.verified && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || ''));      /* auch Belege mit von Hand geänderten Einträgen: diese Einträge bleiben unangetastet, die übrigen werden berichtigt */
     if (!todo.length) return; let n = 0;
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
-    const fromText = (t, ocr) => { OCRMODE = !!ocr; return readDividendList(t) || readPagewise(String(t).split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim())) || readOnePage(t); };
+    const fromText = textRead;
     // Scans brauchen dafür die Texterkennung (bis zu einer Minute je Beleg): Fortschritt anzeigen, und solange gilt das Programm als beschäftigt, damit ein Update nicht mittendrin neu lädt
     UI.rereading = true; let k = 0;
     try {
@@ -1703,6 +1761,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         if (i.data.missGross) li.push(`Bei <b>${esc(i.data.missGross.join(', '))}</b> fehlt in der Liste der Bruttobetrag. Angesetzt ist nur der ausgezahlte Betrag – zu erklären ist aber der Bruttobetrag vor Quellensteuer. Brutto in der Liste ergänzen und die Datei neu hereinziehen, oder den Bruttoertrag beim Eintrag „${esc(i.data.broker || '')}“ erhöhen und „Geprüft ✓“ klicken.`);
       }
       else if (i.status === 'review' && i.type === 'consumerLoan' && !(i.data && i.data.relation)) li.push(`Kredit ${esc((i.data && i.data.creancier) || '')} (Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}${E.num(i.data && i.data.dette) ? ', Restschuld ' + esc(eur2(E.num(i.data.dette))) : ''}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. ${purposeBtns(i)} Gehört er zu einem Mietobjekt, den Eintrag löschen und die Zinsen beim Mietobjekt eintragen.`);
+      else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee) && +E.num(i.data && i.data.subvention) > 0) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}, Zinszuschuss des Staates ${esc(eur2(E.num(i.data.subvention)))}): als Kredit für die <b>eigene Wohnung</b> erkannt (den Zuschuss gibt es nur dafür). Stimmt das, auf „Geprüft ✓“ klicken.`);
       else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) li.push(`Kredit ${esc((i.data && i.data.banque) || '')} (Restschuld ${esc(eur2(E.num(i.data && i.data.dette)))}, Zinsen ${esc(eur2(E.num(i.data && i.data.interets)))}): <b>Wofür ist er?</b> Die Bescheinigung der Bank sagt es nicht. ${purposeBtns(i)} Gehört er zu einem Mietobjekt, den Eintrag löschen und die Zinsen beim Mietobjekt eintragen.`);
       else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
@@ -1721,6 +1780,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (!(hh.A && hh.A.nom) || dg(hh.A && hh.A.matricule).length !== 13) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) der ersten Person fehlt.');
     if (two && (!(hh.B && hh.B.nom) || dg(hh.B && hh.B.matricule).length !== 13)) add(open, 'hh', 'Name oder Matrikelnummer (13 Ziffern) des Ehepartners/Partners fehlt.');
     if (!(hh.adresse && hh.adresse.cp && hh.adresse.localite)) add(open, 'hh', 'Anschrift (Postleitzahl und Ort) fehlt.');
+    if (hh.regimeFrom === 'annexe' && hh.regime === 'married') add(assume, 'hh', `Zusammenveranlagung als Ehepaar (${esc(nameOf('A'))} und ${esc(nameOf('B'))}) aus der Anlage 190/210 des Vorjahres hergeleitet – dort stehen beide als Steuerpflichtige. Bei eingetragener Partnerschaft oder Einzelveranlagung im Schritt „Start“ umstellen.`);
+    if (hh.adresseFrom === 'belege' && hh.adresse && hh.adresse.rue) add(assume, 'hh', `Anschrift aus den Belegen übernommen: ${esc([hh.adresse.numero, hh.adresse.rue].filter(Boolean).join(', '))}, L-${esc(hh.adresse.cp || '')} ${esc(hh.adresse.localite || '')}.`, true);
+    if (two && (S.children || []).length && !S.docs.some((d) => d.prev && /Vordruck 100|Erkl[äa]rung/i.test(d.docType || ''))) add(assume, 'hh', `Kinder im Haushalt aus den Belegen übernommen: ${(S.children || []).map((k) => esc(k.prenom || k.nom || 'Kind')).join(', ')}. Fehlt ein Kind, im Schritt „Start“ ergänzen – jedes Kind erhöht die Höchstbeträge.`, true);
     S.items.filter((i) => i.type === 'consumerLoan' && !i.disabled && i.data && !(E.num(i.data.dette) > 0) && i.data.dette !== 0).forEach((i) => add(assume, 'ins', `Kredit ${i.data.creancier || ''}: Die Restschuld am 31.12.2025 steht nicht auf der Bescheinigung – Feld „Höhe der Schuld“ bleibt leer. Steht sie auf dem Kontoauszug oder Tilgungsplan, beim Eintrag nachtragen.`));
     S.items.filter((i) => i.type === 'volontaire' && !i.disabled && !isRef(i) && i.status === 'review').forEach((i) => add(open, 'vors', `Feld 1501 „Freiwillige Sozialbeiträge“ ${eur2(E.num(i.data && i.data.montant))} aus dem Vorjahr: nur für die gesetzliche Sozialversicherung (CNS, Pensionskasse) – war es die private Krankenversicherung, Eintrag löschen (sie steht schon auf Seite 14).`));
     S.items.filter((i) => i.type === 'childcare' && !i.disabled && i.data && Array.isArray(i.data.factures) && i.data.factures.length).forEach((i) => { const ms = Array.from(new Set(i.data.factures.map((f) => f.mois))).sort(); const nm = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']; const lab = ms.map((m) => nm[+m.slice(5, 7) - 1] || m).join(', ');
@@ -1742,6 +1804,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         if (two && caps.some((i) => Array.isArray(i.data.rows) && i.person === 'A')) add(assume, 'cap', 'Das Depot ist der ersten Person zugeordnet. Gehört es beiden oder dem Partner, beim Eintrag die Person ändern – bei Zusammenveranlagung ändert das die Steuer nicht.');
       } }
     { const hl = S.items.find((i) => i.type === 'homeLoan' && !i.disabled && i.data && (i.data.rue || i.data.annee)) || S.items.find((i) => i.type === 'homeLoan' && !i.disabled); const samePl = hl && hh.adresse && hh.adresse.rue && hl.data && hl.data.rue && String(hl.data.rue).toLowerCase().replace(/[^a-z0-9]/g, '').includes(String(hh.adresse.rue).toLowerCase().replace(/[^a-z0-9]/g, '')); if (hl && !(hl.data && (hl.data.numero || /^\s*\d/.test(hl.data.rue || ''))) && !((samePl || !(hl.data && hl.data.rue)) && hh.adresse && hh.adresse.numero)) add(open, 'home', 'Die <b>Hausnummer</b> der selbst bewohnten Wohnung fehlt (Vordruck 100, Feld 1049). In keinem gelesenen Beleg steht sie vor dem Straßennamen. Im Schritt „Eigenheim“ den Kredit aufklappen und im Feld „Hausnummer“ eintragen.'); }
+    if (homeYearMissing()) add(open, 'home', 'Eigenheim: Das <b>Jahr, seit dem ihr die Wohnung bewohnen könnt</b>, fehlt. Davon hängt der Höchstbetrag der Zinsen ab (2.000 bis 4.000 € je Person im Haushalt, im Einzugsjahr und im Jahr danach unbegrenzt) – ohne das Jahr rechnet das Programm nur mit 2.000 € je Person. Im Schritt „Eigenheim“ den Kredit aufklappen und „Jahr der Verfügbarkeit“ eintragen.');
     WSTEPS.forEach((st) => {
       if (!st.types) return; const all = stepItems(st).filter((i) => !i.disabled); const its = all.filter((i) => !isRef(i) || INCOME.has(i.type));
       all.filter((i) => isRef(i) && i.type === 'homeLoan').forEach((i) => add(open, st.k, `Zinsbescheinigung 2025 fehlt: ${esc(itemHeadline(i) || 'Kredit Eigenheim')}`));
@@ -1760,6 +1823,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         if (i.type === 'rental' && !rentYear(i)) add(open, st.k, `Mietobjekt „${i.data.adresse || '—'}“: Mieten, Zinsen und Kosten 2025 fehlen – Abrechnung 2025 hochladen.`);
         else if (i.prevYear) add(open, st.k, sp ? `${T} 2025 für ${who} fehlt (Platzhalter aus dem Vorjahr).` : `${T} „${hl}“: Beleg 2025 fehlt – im Formular steht der Wert aus ${i.prevYear}. Vertrag beendet? Dann den Eintrag auf „Nicht berücksichtigen“ stellen.`);
         else if (sp && !(E.num(i.data && i.data.brut) > 0)) add(open, st.k, `${T} für ${who}: Bruttobetrag fehlt – wird nicht ins Formular eingetragen.`);
+        else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee) && +E.num(i.data && i.data.subvention) > 0) add(open, st.k, `Kredit ${(i.data && i.data.banque) || ''} (Restschuld ${eur2(E.num(i.data && i.data.dette))}, Zinszuschuss des Staates ${eur2(E.num(i.data.subvention))}): als Kredit für die eigene Wohnung erkannt – im Schritt „Eigenheim“ mit „Geprüft“ bestätigen.`);
         else if (i.status === 'review' && i.type === 'homeLoan' && !(i.data && i.data.annee)) add(open, st.k, `Kredit ${(i.data && i.data.banque) || ''} (Restschuld ${eur2(E.num(i.data && i.data.dette))}, Zinsen ${eur2(E.num(i.data && i.data.interets))}): Wofür ist er? Die Bescheinigung der Bank sagt es nicht. Eigene Wohnung → „Geprüft“ klicken. Mietobjekt → Eintrag löschen und die Zinsen beim Mietobjekt eintragen. Auto, Photovoltaik oder anderer Konsum → Eintrag löschen und im Schritt „Versicherungen & Konsumkredite“ eintragen.`);
         else if (i.status === 'review') add(open, st.k, `${T} „${hl}“ (${who}): Beträge mit dem Beleg vergleichen und „Geprüft“ klicken.`);
       });

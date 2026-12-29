@@ -62,6 +62,28 @@ auf einem echten Windows aus und prüft, dass das Programmfenster startet.
 - Keine echten Steuerdaten, Belege oder API-Schlüssel ins Repository legen – auch keine echten Beträge als Beispiele in Kommentaren. Testdaten sind erfunden (Haushalt „Muster“).
 - Vor dem Hochladen `npm test` laufen lassen.
 
+## Haushalt ohne Vordruck 100 des Vorjahres (seit 29.12.2026)
+
+Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her – unabhängig von der Reihenfolge der Dateien:
+
+- **Anlage 190/210 des Vorjahres** (`mapForm190`): Aktennummer, Steuerbüro, beide Eigentümer mit Matrikelnummer. Stehen beide unter „Name des Steuerpflichtigen“, gilt Zusammenveranlagung (als Annahme unter „Prüfen“).
+- **Rechnungen Chèque-Service Accueil** (`readCsaInvoice`): Kinder mit Matrikelnummer – auch aus mehreren Rechnungen in einer Datei (`readPagewise` reicht Haushaltsangaben der Seiten weiter).
+- **Anschrift** (`learnAddress`): steht in den Belegen unter dem Familiennamen einer Person des Haushalts; häufigster Treffer, nie die Anschrift des Absenders.
+- **Nachträgliche Zuordnung** (`resettleHolders`): Wird eine Person erst durch einen späteren Beleg bekannt, werden Belege mit „Inhaber konnte niemandem zugeordnet werden“ aus dem gespeicherten Text neu zugeordnet.
+- **Bausparauszug doppelt** (`sameEpargne`): gleiche Kasse und centgleicher Betrag aus einer anderen Datei = derselbe Vertrag, sofern Beginn und Unterzeichner nicht widersprechen; `heal()` bereinigt gespeicherte Stände.
+- **Eigenheim**: Kredit mit Zinszuschuss des Staates gilt ohne Rückfrage als Eigenheim-Kredit; fehlt das Jahr der Verfügbarkeit, ist der Schritt offen (`homeYearMissing`) – sonst würde still mit 2.000 € je Person gerechnet.
+
+## Neues Steuerjahr – was jedes Jahr zu prüfen ist
+
+Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:
+
+1. Amtliche Vordrucke 100, 190/210 und 180 des neuen Jahres nach `public/assets/` legen, `tools/prep.py` und `tools/fill_rules.py` laufen lassen.
+2. **Feldnummern vergleichen**: Die Verwaltung nummeriert um (2025: Anlage 190/210, Felder 441–444 neu belegt). Zuordnung über die Lage der Felder prüfen, nicht über den Feldnamen.
+3. **Tabelle `P` in `public/js/engine.js`** gegen die ACD-Seiten prüfen: Tarif, Höchstbeträge (Versicherungen, Bausparen samt Altersgrenze, Altersvorsorge, Kinderbetreuung, Eigenheimzinsen), Pauschalen, Steuerkredite. Bekannt für 2026: Kinderbetreuung/Haushaltshilfe 6.000 € statt 5.400 € (500 € statt 450 € je Monat), geplanter Wegfall der Altersgrenze 40 beim Bausparen.
+4. Jahreszahlen im Code (`2025`, Stichtag 1.1.) und den Speicher-Schlüssel je Jahr prüfen – der Stand des Vorjahres darf nicht überschrieben werden.
+5. Zeitabhängiges: Abschreibungssatz der Mietwohnung (6 %/4 % → 2 %), Ende der Abschreibung von Einrichtung, Staffel der Eigenheimzinsen nach Einzugsjahr.
+6. `npm test`.
+
 ## Aufbau
 
 | Pfad | Inhalt |

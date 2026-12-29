@@ -22,6 +22,9 @@
             try { f.setFontSize(opts.fontSize); } catch (e) { /* Größe bleibt automatisch */ }
           }
           f.setText(v);
+          /* Summen- und Ergebnisfelder sind im amtlichen Vordruck versteckt, solange sie leer sind – das Formular blendet sie in Acrobat per Skript ein.
+             Dieses Skript läuft hier nicht (und auch nicht in Edge, Chrome oder beim Druck): Ein Feld mit Wert wird deshalb sichtbar und druckbar gemacht, sonst fehlen im gespeicherten PDF alle Summen. */
+          if (v.trim() !== '' && !/^-?0+(?:[.,]0+)?$/.test(v.trim())) f.acroField.getWidgets().forEach((w) => { try { const fl = w.dict.lookup(PDFName.of('F')); const n = fl && typeof fl.asNumber === 'function' ? fl.asNumber() : 0; if (n & 2) w.dict.set(PDFName.of('F'), PDFLib.PDFNumber.of((n & ~2) | 4)); } catch (e) { /* Feld bleibt, wie es ist */ } });
         } else if (f instanceof PDFCheckBox) { if (raw) f.check(); else f.uncheck(); }
         else if (f instanceof PDFRadioGroup) { const optsR = f.getOptions(); const val = optsR.find((o) => o === raw) || optsR.find((o) => o.normalize('NFD').replace(/[̀-ͯ]/g, '') === String(raw)); if (val) f.select(val); else { errors.push(name + ': Option ' + raw + ' fehlt'); continue; } }
         else if (f instanceof PDFLib.PDFDropdown || f instanceof PDFLib.PDFOptionList) {

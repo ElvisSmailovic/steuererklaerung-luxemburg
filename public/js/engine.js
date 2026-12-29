@@ -485,7 +485,7 @@
     const ad = hh.adresse || {}; set('A.0116', ad.numero); set('A.0117', ad.rue); set('A.0120', ad.cp); set('A.0121', ad.localite); set('A.0124', ad.pays || 'Luxembourg');
     // Zusammen veranlagte Ehepartner/Partner: gleiche Anschrift auch in der Spalte des Partners
     if (collective) { set('A.0118', ad.numero); set('A.0119', ad.rue); set('A.0122', ad.cp); set('A.0123', ad.localite); set('A.0125', ad.pays || 'Luxembourg'); }
-    if (hh.dossier) set('F.0109', String(hh.dossier).replace(/\D/g, ''));
+    if (hh.dossier) { set('F.0109', String(hh.dossier).replace(/\D/g, '')); set('F.1', String(hh.dossier).replace(/\D/g, '').slice(0, 11)); }      /* F.1 = Aktennummer im Kopf der Seiten 2–20: Im amtlichen Vordruck überträgt sie ein Skript, das außerhalb von Acrobat nicht läuft */
     // Kinder
     const kidA = kidsHH.filter((k) => ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1) === null || ageAt(k.naissance || birthFromMatricule(k.matricule), 2025, 1, 1) < 21);
     kidA.slice(0, 4).forEach((k, i) => { const b = 201 + i * 3; set('A.' + String(b).padStart(4, '0') + 'a', k.nom); set('A.' + String(b).padStart(4, '0') + 'b', k.prenom); set('D.' + String(b + 1).padStart(4, '0'), String(k.matricule || '').replace(/\D/g, '') || (k.naissance || '').replace(/-/g, '')); });
@@ -532,7 +532,7 @@
     if (num(d.gerance)) { s('A.p4425', num(d.gerance)); s('A.p4426', 100); s('A.p4427', num(d.gerance)); }
     if (num(d.impotFoncier)) { s('A.p4428', num(d.impotFoncier)); s('A.p4429', 100); s('A.p4430', num(d.impotFoncier)); }
     if (num(d.autresF)) { s('A.p4431', d.autresFDesc || 'Sonstige'); s('A.p4432', num(d.autresF)); s('A.p4433', 100); s('A.p4434', num(d.autresF)); }
-    if (R.autres) s('T.p4439', R.autres); s('T.p4440', R.non); s('T.p4441', R.loyers); if (R.exo90) s('A.p4442', R.exo90);
+    if (R.autres) s('T.p4439', R.autres); s('T.p4440', R.non); s('T.p4441', R.frais);      /* gedruckt als Feld 442: Werbungskosten (402 + 440); 441 (Summe der Mieten) ist das zweite Feld von T.p2223 */ if (R.exo90) s('A.p4442', R.exo90);
     return C;
   }
 
