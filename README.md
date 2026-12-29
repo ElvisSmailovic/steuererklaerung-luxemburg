@@ -82,6 +82,12 @@ Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her –
 - PDF-Dateien werden bis **60 Seiten** gelesen (`PDF_MAX`, vorher 12 – der Rest fiel still weg); längere Dateien bekommen einen Hinweis.
 - Ein Leser darf „nichts Neues“ melden (`_final`, leere `items`) – der Beleg gilt dann als gelesen, nicht als unbekannt.
 
+## Oberfläche (Vorgabe 29.12.2026: keine Erklärtexte zum Programm)
+
+- Oben in jedem Schritt: **„Belege hochladen“** und **„Daten & Einstellungen“**. Dort: Projekt sichern/laden, **„Alle Daten und Belege löschen“** (legt vorher eine Sicherung an, löscht auch die gespeicherten Dateien), Server-Speicher, KI-Schlüssel, Installieren, Regeln & Quellen (eingeklappt).
+- Im Schritt stehen nur noch: offene Punkte, Ablagefeld, Belege, Angaben. Keine Server-Leiste, keine Installations-Karte, keine Sätze darüber, wie das Programm arbeitet.
+- **Ein Beleg je Angabe:** `dropSameFiles` (gleiche Datei unter anderem Namen) und `dropRedundant` (Inhalt steckt schon in anderen Belegen) – siehe Kommentar im Code.
+
 ## Neues Steuerjahr – was jedes Jahr zu prüfen ist
 
 Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:

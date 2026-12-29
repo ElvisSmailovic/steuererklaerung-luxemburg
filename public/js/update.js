@@ -67,7 +67,7 @@
   }
   function toast(text) { const d = document.createElement('div'); d.id = 'updToast'; d.textContent = text; document.body.appendChild(d); setTimeout(() => d.remove(), 9000); }
   function start() {
-    const tag = document.getElementById('verTag'); if (tag) tag.textContent = ' · Version ' + V.v;
+    const tag = document.getElementById('verTag'); if (tag) tag.textContent = 'Version ' + V.v;
     if (updated) toast('Programm aktualisiert (Version ' + V.v + '). Deine Angaben sind unverändert.');
     setInterval(() => { if (document.visibilityState === 'visible') check(); }, POLL);
     const soon = () => { if (document.visibilityState === 'visible' && Date.now() - lastCheck > 5000) check(); };

@@ -1356,7 +1356,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function stepper() {
     const cur = S.wiz.step;
-    return `<div class="stepper">${WSTEPS.map((st, i) => { const s = stepState(st); return `<a href="#" data-jump="${i}" class="stp ${i === cur ? 'cur' : ''} ${s}" title="${esc(st.t)}"><span class="stp-n">${s === 'done' ? '✓' : s === 'skip' ? '–' : i}</span><span class="stp-l">${esc(st.s)}</span></a>`; }).join('')}</div><button class="btn sm ghost gear" id="openSettings" title="Einstellungen, KI-Schlüssel, Sicherung">⚙ Einstellungen</button>${(() => { if (!S.items.length && !S.docs.length) return ''; const op = openPoints(); const ci = WSTEPS.findIndex((x) => x.k === 'check'); return ` <a href="#" data-jump="${ci}" class="pill ${op.open.length ? 'warn' : 'good'} openchip" title="Liste anzeigen">${op.open.length ? 'Fehlt noch: ' + op.open.length : '✓ nichts Zwingendes offen'}${op.assume.length ? ' · ' + op.assume.length + ' Annahmen' : ''} – anzeigen</a>`; })()}`;
+    return `<div class="stepper">${WSTEPS.map((st, i) => { const s = stepState(st); return `<a href="#" data-jump="${i}" class="stp ${i === cur ? 'cur' : ''} ${s}" title="${esc(st.t)}"><span class="stp-n">${s === 'done' ? '✓' : s === 'skip' ? '–' : i}</span><span class="stp-l">${esc(st.s)}</span></a>`; }).join('')}</div><button class="btn sm primary" data-upstep="any" title="Dateien auswählen – oder einfach ins Fenster ziehen">⬆ Belege hochladen</button> <button class="btn sm ghost gear" id="openSettings" title="Daten löschen oder sichern, Server, KI-Schlüssel">⚙ Daten &amp; Einstellungen</button>${(() => { if (!S.items.length && !S.docs.length) return ''; const op = openPoints(); const ci = WSTEPS.findIndex((x) => x.k === 'check'); return ` <a href="#" data-jump="${ci}" class="pill ${op.open.length ? 'warn' : 'good'} openchip" title="Liste anzeigen">${op.open.length ? 'Fehlt noch: ' + op.open.length : '✓ nichts Zwingendes offen'}${op.assume.length ? ' · ' + op.assume.length + ' Annahmen' : ''} – anzeigen</a>`; })()}`;
   }
   function wizGo(i, force) {
     i = Math.max(0, Math.min(WSTEPS.length - 1, i));
@@ -1379,7 +1379,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const msg = s === 'review' ? '<span class="pill warn">Noch offen – siehe oben</span>' : s === 'done' ? '<span class="pill good">Schritt erledigt</span>' : s === 'skip' ? '<span class="pill">Übersprungen</span>' : '';
     return `${warn}<div class="wfoot">${i > 0 ? '<button class="btn" id="wPrev">← Zurück</button>' : '<span></span>'}${msg}${last ? '' : `<button class="btn primary" id="wNext">${i === 0 ? 'Los geht’s →' : 'Weiter →'}</button>`}</div>`;
   }
-  function head(st) { const i = S.wiz.step; return `${claudeBar()}<div class="wnum">Schritt ${i + 1} von ${WSTEPS.length}</div><h1>${esc(st.t)}</h1>`; }
+  function head(st) { const i = S.wiz.step; return `<div class="wnum">Schritt ${i + 1} von ${WSTEPS.length}</div><h1>${esc(st.t)}</h1>`; }
   /* Leiste über jedem Schritt, solange kein Ordner für Claude freigegeben ist (oder die Freigabe nach einem Neustart bestätigt werden muss) */
   function claudeBar() {
     const V = window.ServerSync; if (!V) return ''; const st = V.status();
@@ -1407,10 +1407,9 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     if (st.k === 'hh') {
       const has = S.items.length || S.docs.length || S.hh.A?.nom; const pdocs = S.docs.filter((d) => d.prev);
-      if (window.PWA && !window.PWA.standalone()) h += appBox();
-      h += `<div class="btnrow"><label class="btn sm ghost" for="importJson">Gespeichertes Projekt laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
+      h += `<input type="file" id="importJson" accept=".json,application/json" hidden>
         <h3>1. Erklärung des Vorjahres <small class="muted">(empfohlen)</small></h3>
-        <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen</b><span>Übernommen werden nur feste Angaben: Personen, Kinder, Anschrift, Aktennummer, Steuerbüro, Mietobjekt und Eigenheim. Keine Beträge.</span></label>
+        <label class="drop prevzone" for="prevIn"><b>Erklärung 2024 hierher ziehen</b></label>
         ${pdocs.length ? `<div class="doclist">${pdocs.map(docCard).join('')}</div>` : ''}
         <h3>2. Personen & Familie</h3>${ownDocs()}${vHaushalt(r).replace(/<section><h1>Haushalt<\/h1>/, '<section>')}`;
       return h + `</section>` + navFooter(st);
@@ -1425,11 +1424,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     }
     if (st.k === 'save') {
       const atts = []; if (S.items.some((i) => i.type === 'salary' || i.type === 'pension')) atts.push('Lohn- bzw. Rentenbescheinigungen 2025'); if (S.items.some((i) => ['homeLoan', 'consumerLoan'].includes(i.type) || (i.type === 'rental' && +E.num(i.data?.interets) > 0))) atts.push('Zinsbescheinigungen der Banken'); if (S.items.some((i) => i.type === 'rental')) atts.push('Anlage(n) 190/210 (werden mit gespeichert)'); if (S.items.some((i) => i.type === 'capital')) atts.push('Steuerbescheinigung des Brokers (bei Anrechnung von Quellensteuer)'); if (S.items.some((i) => i.type === 'childcare')) atts.push('Belege Kinderbetreuung');
-      h += `<ol class="howto"><li><b>Ausgefülltes PDF speichern</b> – Vordruck 100 und je Mietobjekt die Anlage 190/210 als eigene Datei.<div class="btnrow"><button class="btn primary" data-act="savePdf">Ausgefüllte PDFs speichern</button><button class="btn" id="exportJson">Projekt sichern (für Änderungen später)</button></div></li>
-        <li><b>Öffnen und kontrollieren</b> – in Acrobat Reader oder im Browser. Summenfelder rechnet Acrobat beim Öffnen nach.</li>
-        <li><b>Unterschreiben</b> – Seite 20; bei Zusammenveranlagung beide Partner.</li>
-        <li><b>Abgeben</b> – MyGuichet.lu mit LuxTrust/eID anmelden → „Einkommensteuererklärung (Vordruck 100)“ → PDF hochladen und Belege anhängen. Oder ausdrucken und per Post an dein Steuerbüro.${atts.length ? `<div class="need"><b>Beilegen</b><ul>${atts.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</li>
-        <li><b>Frist</b>: 31.12.2026.</li></ol>${ownDocs()}`;
+      h += `<div class="btnrow"><button class="btn primary" data-act="savePdf">Ausgefüllte PDFs speichern</button><button class="btn" id="exportJson">Projekt sichern</button></div>
+        <ol class="howto"><li>PDFs öffnen und kontrollieren.</li><li>Seite 20 unterschreiben${S.hh.collective ? ' (beide)' : ''}.</li><li>Auf MyGuichet.lu hochladen oder per Post ans Steuerbüro – Frist 31.12.2026.${atts.length ? ' Beilegen: ' + atts.map(esc).join(' · ') + '.' : ''}</li></ol>${ownDocs()}`;
       return h + `</section>` + navFooter(st);
     }
     // Belegschritte
@@ -1451,25 +1447,23 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function appBox() {
     const P = window.PWA; if (!P || !P.supported()) return '';
     const off = P.offlineReady() ? '<span class="pill good">Startet auch ohne Internet</span>' : '<span class="pill">Offline-Start wird vorbereitet …</span>';
-    if (P.standalone()) return `<div class="need appbox"><b>✓ Läuft als Programm</b><p>Updates kommen von selbst über das Internet, deine Angaben bleiben auf diesem Gerät. ${off}</p></div>`;
-    if (P.installed()) return `<div class="need appbox"><b>✓ Installiert</b><p>Du findest „Steuererklärung 2025“ jetzt auf dem Desktop und im Startmenü. Dieses Browserfenster kannst du schließen. ${off}</p></div>`;
-    return `<div class="need appbox"><b>Als Programm auf dem Desktop</b><p>Eigenes Fenster, Symbol auf dem Desktop und im Startmenü, startet auch ohne Internet. Updates und deine Angaben bleiben dieselben wie hier.</p>
-      <div class="btnrow">${P.canInstall() ? '<button class="btn primary" id="pwaInstall">Jetzt als Programm installieren</button>' : ''}${off}</div>
-      <p class="hint">${P.canInstall() ? 'Oder' : 'So geht’s'} in Edge oder Chrome: rechts in der Adressleiste auf das Symbol „App installieren“ klicken – oder Menü (⋯) → Apps → „Diese Website als App installieren“.</p></div>`;
+    if (P.standalone()) return `<div class="need appbox"><b>✓ Läuft als Programm</b>${off ? '<div class="btnrow">' + off + '</div>' : ''}</div>`;
+    if (P.installed()) return `<div class="need appbox"><b>✓ Installiert</b>${off ? '<div class="btnrow">' + off + '</div>' : ''}</div>`;
+    return P.canInstall() ? `<div class="need appbox"><b>Als Programm auf dem Desktop</b><div class="btnrow"><button class="btn primary" id="pwaInstall">Installieren</button>${off}</div>` : `<div class="need appbox"><b>Als Programm auf dem Desktop</b> – im Browser-Menü „App installieren“.${off ? '<div class="btnrow">' + off + '</div>' : ''}</div>`;
   }
   function dataBox() {
     const U = window.Updater; const fmt = (t) => { try { return new Date(t).toLocaleString('de-LU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return t || ''; } };
     const bs = U ? U.backups() : [];
     return `<div class="card"><h3>Deine Daten</h3>
-      <p class="hint">${window.PWA && window.PWA.desktop() ? 'Deine Angaben liegen auf diesem Gerät im eigenen Datenverzeichnis des Programms (getrennt vom Browser) – nicht auf dem Server. Programm-Updates ändern daran nichts; vor jedem Update wird automatisch eine Sicherung angelegt.' : U ? 'Deine Angaben liegen in diesem Browser auf diesem Gerät – nicht auf dem Server. Programm-Updates ändern daran nichts; vor jedem Update wird automatisch eine Sicherung angelegt.' : 'Deine Angaben liegen in diesem Browser auf diesem Gerät.'} Für ein anderes Gerät, einen anderen Browser oder den Wechsel zwischen Browser und Programm: Projekt als Datei sichern und dort laden.</p>
-      <div class="btnrow"><button class="btn primary" id="exportJson">Projekt als Datei sichern</button><label class="btn" for="importJson">Projektdatei laden</label><input type="file" id="importJson" accept=".json,application/json" hidden></div>
+      <div class="btnrow"><button class="btn primary" id="exportJson">Projekt als Datei sichern</button><label class="btn" for="importJson">Projektdatei laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn danger" id="resetAll">Alle Daten und Belege löschen</button></div>
       ${bs.length ? `<h4>Automatische Sicherungen</h4><ul class="backups">${bs.map((b, i) => `<li><span><b>${esc(fmt(b.at))}</b> · ${esc(b.why || '')}${b.ver ? ' (Version ' + esc(b.ver) + ')' : ''} · ${b.items} ${b.items === 1 ? 'Eintrag' : 'Einträge'}</span><button class="btn sm" data-restore="${i}">Wiederherstellen</button></li>`).join('')}</ul>` : ''}
       ${U ? `<p class="hint">Programmversion <b>${esc(U.version.v)}</b>${U.version.t ? ' vom ' + esc(fmt(U.version.t)) : ''}. <button class="btn sm ghost" id="checkUpdate">Nach Update suchen</button> <span id="updMsg"></span></p>` : ''}</div>`;
   }
+  function srvCard() { const V = window.ServerSync; if (!V) return ''; const bar = claudeBar(); return `<div class="card"><h3>Server-Speicher</h3>${bar || '<p class="hint">' + (V.status().state === 'on' ? 'Verbunden – Stand und Belege liegen auf deinem Server.' : 'Schlüssel gespeichert – Verbindung wird aufgebaut.') + '</p>'}</div>`; }
   function vSettings(r) {
     let key = '', model = 'claude-sonnet-5-5'; try { key = localStorage.getItem('lux-steuer-apikey') || ''; model = localStorage.getItem('lux-steuer-model') || model; } catch (e) { /* */ }
-    const kiBox = CAP.native ? '<div class="card"><h3>KI</h3><p>Claude ist in dieser Ansicht direkt verfügbar – kein Schlüssel nötig.</p></div>' : `<div class="card"><h3>KI zum Auslesen (optional)</h3><p class="hint">Mit einem Anthropic-API-Schlüssel (console.anthropic.com → API Keys) liest Claude PDFs und Fotos zuverlässig aus. Der Schlüssel bleibt nur in diesem Browser gespeichert; Dokumente gehen direkt an die Anthropic-API. Ohne Schlüssel arbeitet die Datei mit Textsuche und OCR.</p><div class="grid"><label class="fld"><span>API-Schlüssel</span><input id="apiKey" type="password" value="${esc(key)}" placeholder="sk-ant-…" autocomplete="off"></label><label class="fld"><span>Modell</span><select id="apiModel">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (empfohlen)'], ['claude-opus-5-5', 'Claude Opus 5.5 (genauer)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (schnell)']].map(([k, l]) => `<option value="${k}" ${model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="btnrow"><button class="btn primary" id="saveKey">Speichern</button><button class="btn" id="testKey">Verbindung testen</button><span id="keyTest" class="hint"></span></div></div>`;
-    return `<section><div class="btnrow"><button class="btn" id="closeSettings">← Zurück zum Assistenten</button></div><h1>Einstellungen</h1></section>${appBox()}${dataBox()}${kiBox}${vRegeln(r)}`;
+    const kiBox = CAP.native ? '<div class="card"><h3>KI</h3><p>Claude ist in dieser Ansicht direkt verfügbar – kein Schlüssel nötig.</p></div>' : `<div class="card"><h3>KI zum Auslesen (optional)</h3><p class="hint">Anthropic-API-Schlüssel: liest Belege, die das Programm nicht selbst erkennt.</p><div class="grid"><label class="fld"><span>API-Schlüssel</span><input id="apiKey" type="password" value="${esc(key)}" placeholder="sk-ant-…" autocomplete="off"></label><label class="fld"><span>Modell</span><select id="apiModel">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (empfohlen)'], ['claude-opus-5-5', 'Claude Opus 5.5 (genauer)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (schnell)']].map(([k, l]) => `<option value="${k}" ${model === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="btnrow"><button class="btn primary" id="saveKey">Speichern</button><button class="btn" id="testKey">Verbindung testen</button><span id="keyTest" class="hint"></span></div></div>`;
+    return `<section><div class="btnrow"><button class="btn" id="closeSettings">← Zurück zum Assistenten</button></div><h1>Daten &amp; Einstellungen</h1>${flashBox()}</section>${dataBox()}${srvCard()}${kiBox}${appBox()}<details class="card"><summary>Regeln &amp; Quellen</summary>${vRegeln(r)}</details>`;
   }
 
   // ---------- Ereignisse ----------
@@ -1536,7 +1530,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'closeSettings': UI.settings = false; render(); break;
       case 'wNext': wizGo(S.wiz.step + 1, t.dataset.force === '1'); break;
       case 'wPrev': wizGo(S.wiz.step - 1, true); break;
-      case 'resetAll': if (t.dataset.confirm) { if (window.Updater) window.Updater.backup('vor „Alles zurücksetzen“'); S = defaultState(); UI.review = null; touch(); render(); } else { t.dataset.confirm = '1'; t.textContent = 'Wirklich alles löschen? Nochmal klicken'; } break;
+      case 'resetAll': if (t.dataset.confirm) { if (window.Updater) window.Updater.backup('vor „Alles zurücksetzen“'); (S.docs || []).forEach((d) => { try { Files.del(d.id); } catch (e) { /* Datei war nicht gespeichert */ } }); S = defaultState(); UI.settings = false; UI.flash = { text: 'Alle Angaben und Belege sind gelöscht. Der Stand davor liegt als Sicherung unter „Daten & Einstellungen“.', kind: 'info' }; UI.review = null; touch(); render(); } else { t.dataset.confirm = '1'; t.textContent = 'Wirklich alles löschen? Nochmal klicken'; } break;
     }
   }
   const isPdfFile = (f) => /pdf$/i.test(f.type || '') || /\.pdf$/i.test(f.name || '');
@@ -1848,7 +1842,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       else if (i.status === 'review') li.push(`${T} „${esc(itemHeadline(i) || '—')}“ (${who}): Beträge mit dem Beleg vergleichen, dann beim Eintrag auf „Geprüft ✓“ klicken.`);
     });
     if (li.length) return `<div class="need warnbox openbox"><b>Offen</b><ul>${li.map((x) => `<li>${x}</li>`).join('')}</ul></div>`;
-    if (its.length && stepState(st) === 'done') return `<div class="need okbox"><b>✓ Schritt erledigt</b><p>${its.some((i) => i.docId) ? 'Die Belege sind gelesen und rechts im Formular eingetragen.' : 'Die Angaben sind rechts im Formular eingetragen.'} Hier ist nichts mehr zu tun – weiter zum nächsten Schritt.</p></div>`;
+    if (its.length && stepState(st) === 'done') return `<div class="need okbox"><b>✓ Schritt erledigt</b></div>`;
     return '';
   }
   // ---------- Was fehlt noch? Eine Liste über alle Schritte: „offen“ (muss geklärt werden) und „angenommen“ (bitte kurz prüfen) ----------

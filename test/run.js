@@ -479,9 +479,10 @@ async function server(version, extra) {
     const call = (method, p, data) => new Promise((res, rej) => { const rq = http.request(URL + 'api/' + p, { method, headers: { Authorization: 'Bearer ' + TOK } }, (x) => { const b = []; x.on('data', (d) => b.push(d)); x.on('end', () => res({ status: x.statusCode, body: Buffer.concat(b) })); }); rq.on('error', rej); if (data) rq.write(data); rq.end(); });
     await load({ hh: hh2, items: [{ id: 's1', type: 'salary', person: 'A', status: 'ok', data: { employer: 'X', brut: 90000, cotis: 10000, rts: 15000 } }, { id: 'r1', type: 'regCompl', person: 'A', status: 'ok', data: { montant: 0 } }], docs: [] });
     await c.reload(); await c.waitForTimeout(900);
+    await c.click('#openSettings'); await c.waitForTimeout(300);      /* Server-Speicher steht unter „Daten & Einstellungen“ */
     const bar = !!(await c.$('.claudebar #srvKey')); await c.fill('#srvKey', 'falsch-0123456789abcdef'); await c.click('#srvConnect'); await c.waitForTimeout(800);
     const bad = await c.evaluate(() => ServerSync.status().state);
-    await c.fill('#srvKey', TOK); await c.click('#srvConnect'); await c.waitForTimeout(2500);
+    await c.fill('#srvKey', TOK); await c.click('#srvConnect'); await c.waitForTimeout(2500); await c.evaluate(() => { const b = document.querySelector('#closeSettings'); if (b) b.click(); }); await c.waitForTimeout(200);
     const up = JSON.parse((await call('GET', 'state')).body.toString()); const onSrv = up.state && up.state.items && up.state.items.some((i) => i.id === 'r1');
     await call('PUT', 'inbox/' + Date.now() + '-korrektur.claude.json', JSON.stringify({ note: 'Betriebsrente 1.200 € gilt auch 2025', ops: [{ item: 'r1', set: { 'data.montant': 1200 } }] }));
     await call('PUT', 'inbox/' + Date.now() + '-lohn.pdf', fs.readFileSync(path.join(FX, 'cert_A.pdf')));
@@ -553,7 +554,12 @@ async function server(version, extra) {
     await fresh(null); await up(certs.crg, 1); const g = await snap();
     ok(g.n === 1 && JSON.stringify(g.v) === '[12000,1200,772.2,null,12]' && /rechnerisch geprüft/.test(g.docs[0]) && g.unknown === 0, '41e Monatsabrechnungen (CRG, 24 Blätter): Miete und Stellplatz getrennt, Honorar inkl. TVA summiert – kein zweites Mietobjekt aus der Textsuche', g);
     await fresh(null); await up(certs.vwW, 1); await up(certs.crg, 2); const h = await snap(); await up(certs.vwP, 3); const h2 = await snap();
-    ok(h.n === 1 && JSON.stringify(h.v) === '[12000,1200,772.2,5.5,12]' && JSON.stringify(h2.v) === '[12000,1200,772.2,8,12]', '41f Jahresabrechnung der Wohnung, danach Monatsblätter beider Einheiten: nur der Stellplatz kommt dazu (Honorar 702 + 70,20), nichts doppelt; die Stellplatz-Abrechnung danach ergänzt nur ihre Bankspesen', [h, h2]); }
+    ok(h.n === 1 && JSON.stringify(h.v) === '[12000,1200,772.2,5.5,12]' && JSON.stringify(h2.v) === '[12000,1200,772.2,8,12]', '41f Jahresabrechnung der Wohnung, danach Monatsblätter beider Einheiten: nur der Stellplatz kommt dazu (Honorar 702 + 70,20), nichts doppelt; die Stellplatz-Abrechnung danach ergänzt nur ihre Bankspesen', [h, h2]);
+    // Aufgeräumte Oberfläche: Hochladen-Knopf in jedem Schritt, Löschen unter „Daten & Einstellungen“
+    const ui = await c.evaluate(() => ({ up: !!document.querySelector('#nav [data-upstep="any"]'), bar: !!document.querySelector('#side .claudebar'), erkl: /Hier ist nichts mehr zu tun|Übernommen werden nur feste Angaben/.test(document.querySelector('#side').innerText) }));
+    await c.click('#openSettings'); await c.waitForTimeout(250); await c.click('#resetAll'); await c.click('#resetAll'); await c.waitForTimeout(500);
+    const leer = await c.evaluate(() => ({ docs: APP.state().docs.length, items: APP.state().items.length, fl: (document.querySelector('.flash') || {}).innerText || '' }));
+    ok(ui.up && !ui.bar && !ui.erkl && leer.docs === 0 && leer.items === 0 && /gelöscht/.test(leer.fl), '42 Oberfläche: „Belege hochladen“ oben in jedem Schritt, keine Server-Leiste und keine Erklärtexte im Schritt; „Alle Daten und Belege löschen“ leert alles', { ui, leer }); }
   await ctx3.close();
 
   // ---------- 9) Desktop-Programm: installierbar, startet ohne Server, Update danach ----------
@@ -566,8 +572,8 @@ async function server(version, extra) {
   const os = require('os'); const pctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'steuer-')), Object.assign({ viewport: { width: 1200, height: 800 } }, launchOpt)); const pp = await pctx.newPage(); watch(pp);
   await pp.goto(URL); await pp.waitForFunction(() => window.PWA && PWA.offlineReady(), null, { timeout: 30000 }); await pp.click('#wNext').catch(() => {}); await pp.waitForTimeout(500);
   const inst = (await (await pctx.newCDPSession(pp)).send('Page.getInstallabilityErrors')).installabilityErrors.map((e) => e.errorId);
-  const home = await pp.evaluate(() => { document.querySelector('[data-jump="0"]').click(); return (document.querySelector('.appbox') || {}).innerText || ''; });
-  ok(inst.length === 0 && /Als Programm auf dem Desktop/.test(home), '9c Browser stuft die Seite als installierbare App ein; Installations-Karte auf der Startseite', { fehler: inst, karte: home.slice(0, 60) });
+  const home = await pp.evaluate(() => { document.querySelector('[data-jump="0"]').click(); const start = !!document.querySelector('.appbox'); document.querySelector('#openSettings').click(); return (start ? 'AUF DER STARTSEITE ' : '') + ((document.querySelector('.appbox') || {}).innerText || ''); });
+  ok(inst.length === 0 && /^Als Programm auf dem Desktop/.test(home), '9c Browser stuft die Seite als installierbare App ein; Installations-Karte nur unter „Daten & Einstellungen“', { fehler: inst, karte: home.slice(0, 60) });
   await pctx.close();
   // Server weg = kein Internet: Programm muss trotzdem starten und arbeiten
   srv.kill(); await new Promise((r) => srv.once('exit', r)); srv = null;
@@ -576,8 +582,8 @@ async function server(version, extra) {
   ok(s.step === 'hh' && s.nom === 'Muster' && /Version v3/.test(s.tag) && /^(\d+)\/\1$/.test(imgs), '9d Start ohne Server: Programm, Daten, alle Formularseiten und leeren Vordrucke sind da', { step: s.step, nom: s.nom, tag: s.tag, dateien: imgs });
   // so startet die Windows-Programmdatei (.exe): Adresse mit ?app=desktop, auch ohne Server
   await p.goto(URL + '?app=desktop'); await p.waitForTimeout(1500);
-  const desk = await p.evaluate(() => { const ok = PWA.desktop() && PWA.standalone() && APP.state().hh.A.nom === 'Muster'; document.querySelector('[data-jump="0"]').click(); const start = !!document.querySelector('.appbox'); document.querySelector('#openSettings').click(); const set = (document.querySelector('.appbox') || {}).innerText || ''; const data = document.querySelector('#side').innerText; document.querySelector('#closeSettings').click(); return { ok, start, set: set.slice(0, 22), dataHint: /Datenverzeichnis des Programms/.test(data) }; });
-  ok(desk.ok && !desk.start && /Läuft als Programm/.test(desk.set) && desk.dataHint, '9d2 Start wie über die .exe (?app=desktop), ohne Server: läuft als Programm, keine Installations-Karte', desk);
+  const desk = await p.evaluate(() => { const ok = PWA.desktop() && PWA.standalone() && APP.state().hh.A.nom === 'Muster'; document.querySelector('[data-jump="0"]').click(); const start = !!document.querySelector('.appbox'); document.querySelector('#openSettings').click(); const set = (document.querySelector('.appbox') || {}).innerText || ''; const data = document.querySelector('#side').innerText; document.querySelector('#closeSettings').click(); return { ok, start, set: set.slice(0, 22), del: /Alle Daten und Belege löschen/.test(data), kurz: !/Deine Angaben liegen/.test(data) }; });
+  ok(desk.ok && !desk.start && /Läuft als Programm/.test(desk.set) && desk.del && desk.kurz, '9d2 Start wie über die .exe (?app=desktop), ohne Server: läuft als Programm, keine Installations-Karte', desk);
   await jump('save'); await p.waitForTimeout(400); await p.click('[data-act="savePdf"]'); await p.waitForTimeout(400);
   const [dl3] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), p.click('[data-savei="0"]')]); await dl3.saveAs(path.join(OUT, 'offline.pdf'));
   ok(fs.statSync(path.join(OUT, 'offline.pdf')).size > 500000, '9e Ohne Server: ausgefülltes PDF lässt sich speichern');
