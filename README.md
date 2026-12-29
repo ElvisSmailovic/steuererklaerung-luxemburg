@@ -95,6 +95,12 @@ Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her –
 - **Lohnbescheinigung:** benannte Befreiungen werden ausgewertet – eigener Beitrag zur Betriebsrente (IDEP, LRCP, „pension“) geht nach Feld 1605 statt zu den Befreiungen; Zinsvergütung des Arbeitgebers (PPPH, BONIF, „bonification“) kürzt automatisch die abziehbaren Eigenheimzinsen (`bonifInt`, `bonifHabit`), außer sie steht schon von Hand als Zuschuss beim Kredit.
 - „Alles löschen“ legt vorher eine Sicherung an; „Wiederherstellen“ steht direkt daneben.
 
+## Neu lesen nach einem Update (`autoReread`) – Pflichtprobe vor jeder Veröffentlichung, die `READER` erhöht
+
+- Alle Belege werden neu gelesen, auch rechnerisch geprüfte. **Erst die Einträge des Belegs lösen, dann lesen** – Leser, die nur ergänzen (`rentMerge`), sähen sonst ihren eigenen alten Eintrag.
+- Belege, die dasselbe Mietobjekt ergänzen, werden **gemeinsam** neu gelesen (`rereadRentalGroup`): in umgekehrter Reihenfolge lösen, in ursprünglicher Reihenfolge neu anwenden; scheitert einer, bleibt alles unverändert.
+- **Probe:** `node tools/probe_neu_lesen.js <Ordner mit Belegen>` baut den Stand auf, stellt zweimal ein Update nach und muss dreimal dieselbe Steuer liefern. Am 29.12.2026 ging ohne diese Probe beim Nutzer die Kaltmiete verloren (Erstattung statt Nachzahlung).
+
 ## Neues Steuerjahr – was jedes Jahr zu prüfen ist
 
 Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:

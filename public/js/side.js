@@ -55,7 +55,7 @@
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
   // REGEL: READER erhöhen, sobald ein Leser (Lohnbescheinigung, Sitzungsgelder, Textsuche, OCR) besser wird – dann liest das Programm nicht vollständig gelesene Belege nach dem Update von selbst neu.
-  const READER = 28;
+  const READER = 29;
   const MIGRATIONS = { /* 1: (s) => { ... Umbau von Schema 1 auf 2 ... } */ };
   // Kauf vom Plan (Felder 200–208 der Anlage): Lag die bisherige AfA-Basis genau um einen kleinen Betrag über Feld 208, waren das die Aktkosten des Notars.
   // Der Vordruck lässt sie nur für den beim Kauf schon gebauten Teil zu (Feld 207). Sie kommen in Feld 206, die AfA-Basis wird Feld 208 (+ Anteil 207).
@@ -1818,9 +1818,18 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   // Nach einem Programm-Update: Belege, die bisher nicht vollständig gelesen wurden und deren Datei auf dem Gerät liegt, mit den verbesserten Lesern neu lesen.
   // Nur ohne KI, und nur wenn danach alles rechnerisch aufgeht; von Hand bestätigte oder geänderte Einträge bleiben unberührt.
+  /* Belege, die dasselbe Mietobjekt ergänzen, bauen aufeinander auf (jeder merkt sich, was vor ihm da stand). Einzeln neu gelesen geht dabei Miete oder Honorar verloren.
+     Deshalb: alle in umgekehrter Reihenfolge lösen, dann in der ursprünglichen Reihenfolge neu lesen. Klappt das bei einem Beleg nicht, bleibt alles, wie es war. */
+  async function rereadRentalGroup(ids) {
+    const docs = ids.map((id) => S.docs.find((x) => x.id === id)); if (docs.some((x) => !x || x.prev || S.items.some((i) => i.docId === x.id && i.edited))) return false;
+    const snap = JSON.stringify(S.items); docs.slice().reverse().forEach((x) => detachItems(x.id)); let okAll = true;
+    for (const x of docs) { let r = null; try { const stp = WSTEPS.find((w) => w.k === x.step); UI.stepHintFor = (stp && stp.hint) || null; const fx = x.kept ? await Files.get(x.id) : null; const tmp = { id: x.id }; const quick = x.ocr && x.text ? textRead(x.text, true) : null; r = quick && quick.items && quick.items.length ? quick : fx ? ((await tryCert(fx, tmp)) || (await offlineExtract(fx, tmp, null))) : (x.text ? textRead(x.text, x.ocr) : null); } catch (e) { r = null; }
+      if (!r || r._heur || !(r._verified || !x.verified) || !((r.items || []).length || r._final)) { okAll = false; break; } applyExtraction(x, r); x.offline = true; }
+    if (!okAll) { S.items = JSON.parse(snap); return false; } return true;
+  }
   async function autoReread() {
     const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || ''));      /* auch rechnerisch geprüfte Belege: ein besserer Leser ordnet anders ein (Sitzstaat, Betriebsrente, Zinsvergütung) – der alte Stand bliebe sonst für immer stehen */      /* auch Belege mit von Hand geänderten Einträgen: diese Einträge bleiben unangetastet, die übrigen werden berichtigt */
-    if (!todo.length) return; let n = 0;
+    if (!todo.length) return; let n = 0; const grouped = new Set();
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
     const fromText = textRead;
     // Scans brauchen dafür die Texterkennung (bis zu einer Minute je Beleg): Fortschritt anzeigen, und solange gilt das Programm als beschäftigt, damit ein Update nicht mittendrin neu lädt
@@ -1829,10 +1838,12 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     for (const d of todo) {
       k++; UI.flash = { text: `Neue Programmversion: ${todo.length === 1 ? 'ein Beleg wird' : todo.length + ' Belege werden'} neu gelesen – <b>${k} von ${todo.length}</b>: ${esc(d.name)}${d.ocr ? ' (Scan, Texterkennung läuft …)' : ''}. Bitte kurz warten, die Einträge erscheinen von selbst.`, kind: 'info' }; render();
       const f = d.kept ? await Files.get(d.id) : null; if (d.kept && !f) d.kept = false;
+      if (grouped.has(d.id)) { d.reader = READER; touch(); continue; }
+      { const rt = S.items.find((i) => i.type === 'rental' && i.patches && i.patches[d.id]); if (rt) { const ids = Object.keys(rt.patches).filter((id) => S.docs.some((x) => x.id === id)); ids.forEach((id) => grouped.add(id)); let done = false; try { done = !rt.edited && await rereadRentalGroup(ids); } catch (e) { done = false; } if (done) n++; d.reader = READER; touch(); continue; } }
       // der Schritt, in dem der Beleg hochgeladen wurde, entscheidet mit (z. B. Bankkredit im Schritt Versicherungen = Konsumkredit)
       { const stp = WSTEPS.find((x) => x.k === d.step); UI.stepHintFor = (stp && stp.hint) || null; }
       // Ergebnis eines eigenen Lesers ersetzt noch unbestätigte Einträge einer älteren Version auch ohne Rechenprobe; die allgemeine Textsuche nur mit Rechenprobe
-      try { const tmp = { id: d.id }; /* Scan mit gespeichertem Text: zuerst daraus lesen (Sekunden statt Minuten Texterkennung) – nur wenn das nichts ergibt, neu erkennen */ const quick = d.ocr && d.text ? fromText(d.text, true) : null; const ded = quick && quick.items && quick.items.length ? quick : f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); const res = ded || (f ? await offlineExtract(f, tmp, null) : null); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const hasEdit = S.items.some((i) => i.docId === d.id && i.edited); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
+      try { const tmp = { id: d.id }; /* Scan mit gespeichertem Text: zuerst daraus lesen (Sekunden statt Minuten Texterkennung) – nur wenn das nichts ergibt, neu erkennen */ const derive = async () => { const quick = d.ocr && d.text ? fromText(d.text, true) : null; const ded = quick && quick.items && quick.items.length ? quick : f ? await tryCert(f, tmp) : (d.text ? fromText(d.text, d.ocr) : null); return ded || (f ? await offlineExtract(f, tmp, null) : null); }; const res = await derive(); const hasOk = S.items.some((i) => i.docId === d.id && i.status === 'ok'); const hasEdit = S.items.some((i) => i.docId === d.id && i.edited); const wasHeur = /Textsuche gefunden|Keine Betr[äa]ge automatisch/.test(d.summary || '');      // alter Stand stammt nur aus der allgemeinen Textsuche: Den ersetzt jeder eigene Leser, auch wenn er schon bestätigt wurde
         /* Von Hand geänderter Lohn-Eintrag: Die neue Aufteilung der Befreiungen (Betriebsrente → Feld 1605, Zinsvergütung des Arbeitgebers) wird nachgezogen, solange die Summe dieselbe ist und genau diese Felder nicht von Hand geändert wurden */
         if (res && res._verified && hasEdit && Array.isArray(res.items)) res.items.filter((x) => x && x.type === 'salary' && x.data).forEach((x) => { const it = S.items.find((i) => i.docId === d.id && i.type === 'salary' && i.edited); if (!it || !it.data) return; const ef = it.editedF || {}; if (ef['data.autresExo'] || ef['data.regCompl']) return; const v = (o, k) => +E.num(o[k]) || 0; if (Math.abs(v(it.data, 'autresExo') + v(it.data, 'regCompl') - v(x.data, 'autresExo') - v(x.data, 'regCompl')) < 0.01 && Math.abs(v(it.data, 'autresExo') - v(x.data, 'autresExo')) > 0.01) { ['autresExo', 'regCompl', 'bonifInt', 'autresExoDesc'].forEach((kk) => { if (x.data[kk] === undefined) delete it.data[kk]; else it.data[kk] = x.data[kk]; }); n++; } });
         // Prämienrechnungen (Scan), bei denen schon etwas bestätigt ist: nur die Beträge je Vertrag nachziehen, wenn die neue Lesung eindeutig etwas anderes ergibt (z. B. 2.450 € → 450 €) – nichts löschen, nichts Neues anlegen
@@ -1841,7 +1852,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           const misread = ov >= 1000 && [nv, +E.num(x.data.alt)].some((c) => c > 0 && c < 1000 && Math.abs((ov - c) / 1000 - Math.round((ov - c) / 1000)) < 1e-6); const handEdited = it.edited && (it.editedF ? !!it.editedF['data.' + k] : !misread); if (handEdited) return;
           if (x.data.alt != null) { const other = Math.abs(ov - nv) < 0.005 ? +E.num(x.data.alt) : Math.abs(ov - +E.num(x.data.alt)) < 0.005 ? nv : null; if (other != null && it.data.alt == null) { it.data.alt = other; it.status = 'review'; ch++; } else if (misread || other == null) { if (Math.abs(ov - nv) > 0.005) { it.data[k] = nv; it.data.alt = +E.num(x.data.alt); it.status = 'review'; ch++; } } return; }
           if (nv > 0 && Math.abs(nv - ov) > 0.005) { it.data[k] = nv; delete it.data.alt; it.status = x._why ? 'ok' : 'review'; if (x._why) it.why = x._why; ch++; } else if (it.data.alt != null && nv > 0) { delete it.data.alt; if (x._why) it.why = x._why; ch++; } }); if (ch) { if (tmp.text) d.text = tmp.text; n++; } }
-        if (res && !hasEdit && (res._verified || (!res._heur && d.offline && (!hasOk || wasHeur)))) { detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; applyExtraction(d, res); d.offline = true; n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
+        /* Erst die eigenen Einträge des Belegs lösen, DANN lesen: Leser, die nur ergänzen, was noch fehlt (Abrechnungen der Hausverwaltung), sähen sonst ihren eigenen alten Eintrag, meldeten „schon erfasst“ – und nach dem Lösen wäre der Wert weg */
+        if (res && !hasEdit && (res._verified || (!res._heur && d.offline && (!hasOk || wasHeur)))) { const before = JSON.stringify(S.items); detachItems(d.id); d.error = ''; if (tmp.text) d.text = tmp.text; let res2 = null; try { res2 = await derive(); } catch (e) { res2 = null; } const use = res2 && (res2._verified || !res._verified) ? res2 : res; applyExtraction(d, use); d.offline = true; if (JSON.stringify(S.items) !== before) n++; } } catch (e) { /* Beleg bleibt, wie er ist */ }
       d.reader = READER; touch();      // erst jetzt als gelesen merken – ein Abbruch mittendrin wiederholt den Beleg beim nächsten Start
     }
     } finally { UI.rereading = false; }
