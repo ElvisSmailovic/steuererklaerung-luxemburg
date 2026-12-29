@@ -135,7 +135,7 @@
       const a = main[k]; const f = (cot.y - a.y) / span;
       const label = clean(a.row.items.filter((i) => i.x < a.x - 4 && !isNum(i.s) && /[A-Za-zÀ-ÿ]{2}/.test(i.s)).map((i) => i.s).join(' '));
       if (f < 0.43 && !label) { let j = 0; DED_POS.forEach((p, n) => { if (Math.abs(p - f) < Math.abs(DED_POS[j] - f)) j = n; }); const c = CODES[j]; d.codes[c] = r2((d.codes[c] || 0) + a.v); }
-      else { let j = 0; EXO_POS.forEach((p, n) => { if (Math.abs(p[0] - f) < Math.abs(EXO_POS[j][0] - f)) j = n; }); const kind = label ? 'x' : EXO_POS[j][1]; if (kind === 'hs') d.hs += a.v; else if (kind === 'nuit') d.nuit += a.v; exo += a.v; if (label) d.notes.push(label + ' ' + fmt(a.v)); }
+      else { let j = 0; EXO_POS.forEach((p, n) => { if (Math.abs(p[0] - f) < Math.abs(EXO_POS[j][0] - f)) j = n; }); const kind = label ? 'x' : EXO_POS[j][1]; if (kind === 'hs') d.hs += a.v; else if (kind === 'nuit') d.nuit += a.v; exo += a.v; if (label) { d.notes.push(label + ' ' + fmt(a.v)); (d.exoLab = d.exoLab || []).push([label, a.v]); } }
     }
     d.exoListed = r2(exo);
     // unter der Bemessungsgrundlage: Steuer, dann die Steuergutschriften – je eine Zeile (≈ 5 % des Abstands)
@@ -213,11 +213,16 @@
     const data = { employer: d.employer || '', brut: r2(d.total), cotis: r2(cot), rts: r2(d.tax || 0) };
     if (d.cis) data.cis = r2(d.cis); if (d.co2) data.co2 = r2(d.co2); if (d.cissm) data.cissm = r2(d.cissm);
     if (d.codes.FD) data.fd = r2(d.codes.FD); if (d.codes.LRCP) data.regCompl = r2(d.codes.LRCP);
-    if (hs) data.heuresSupp = hs; if (nuit) data.nuitDim = nuit; const rest = r2(exo - hs - nuit); if (rest > 0.05) data.autresExo = rest;
+    if (hs) data.heuresSupp = hs; if (nuit) data.nuitDim = nuit; /* Benannte Befreiungen: Der eigene Beitrag zur Betriebsrente gehört in Feld 1605 (wie die Zeile LRCP), nicht zu den Befreiungen; eine Zinsvergütung des Arbeitgebers kürzt die abziehbaren Zinsen */
+    const lab = d.exoLab || []; const isPens = (x) => /^(IDEP|LRCP|CPP\w*)$|pension|rente|pr[ée]voyance compl/i.test(x), isBonif = (x) => /^(PPPH|PP|PH|BONIF\w*)$|bonif|int[ée]r[êe]t|zins/i.test(x); const sumOf = (fn) => r2(lab.filter((x) => fn(x[0])).reduce((s, x) => s + x[1], 0));
+    const rest0 = r2(exo - hs - nuit); const pens = sumOf(isPens) > 0.05 && sumOf(isPens) <= rest0 + 0.05 ? sumOf(isPens) : 0; if (pens) data.regCompl = r2((data.regCompl || 0) + pens);
+    const rest = r2(rest0 - pens); if (rest > 0.05) data.autresExo = rest; const bonif = sumOf(isBonif); if (bonif > 0.05 && bonif <= rest + 0.05) data.bonifInt = bonif;
+    { const others = lab.filter((x) => !isPens(x[0])).map((x) => x[0]); if (rest > 0.05 && others.length) data.autresExoDesc = others.every(isBonif) ? "Bonification d'intérêt" : others.join(', '); }
     if (!data.employer) delete data.employer;
     if (d.tax === undefined) warnings.push('Einbehaltene Lohnsteuer (E) nicht gefunden – bitte nachtragen.');
     if (d.cim) warnings.push(`Auf der Bescheinigung steht ein ausgezahlter Steuerkredit für Alleinerziehende (CIM) von ${fmt(d.cim)} – bitte im Schritt „Kinder“ berücksichtigen.`);
     const info = [];
+    if (pens) info.push('Eigener Beitrag zur Betriebsrente ' + fmt(pens) + ' steht auf der Bescheinigung bei den Befreiungen – in der Erklärung gehört er in Feld 1605 und wird nur dort abgezogen');
     if (d.notes && d.notes.length) info.push('Steuerfrei laut Bescheinigung: ' + d.notes.join('; '));
     if (d.addNotes && d.addNotes.length) info.push('Im Brutto enthalten: ' + d.addNotes.join('; '));
     const other = ['FO', 'FFO', 'DS', 'FDS', 'CE', 'AC', 'AMD'].filter((c) => d.codes[c]).map((c) => c + ' ' + fmt(d.codes[c]));

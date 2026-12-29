@@ -88,6 +88,13 @@ Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her –
 - Im Schritt stehen nur noch: offene Punkte, Ablagefeld, Belege, Angaben. Keine Server-Leiste, keine Installations-Karte, keine Sätze darüber, wie das Programm arbeitet.
 - **Ein Beleg je Angabe:** `dropSameFiles` (gleiche Datei unter anderem Namen) und `dropRedundant` (Inhalt steckt schon in anderen Belegen) – siehe Kommentar im Code.
 
+## Regel: nur was fehlt, hält auf (Vorgabe 29.12.2026)
+
+- `hardReview(i)`: Ein Schritt bleibt nur offen bei fehlendem Betrag, zwei möglichen Lesarten, Kredit ohne Zweck/Einzugsjahr oder Wertpapier ohne Sitzstaat. Ein vollständig gelesener Betrag ohne Rechenprobe (Scan, eigene Eingabe) steht unter „Bitte kurz prüfen“.
+- **Dividendenliste:** fehlt die ISIN, bestimmt der Firmenname den Sitzstaat (`SEATS`, dazu `S.seats` aus der KI-Nachfrage `researchSeats`); ADR mit US-ISIN zählen nach dem Sitz der Firma (`ADR_SEATS`); fehlt der Bruttobetrag, wird er mit dem Quellensteuersatz des Sitzstaats hochgerechnet (`WHT`). Alles erscheint als Annahme.
+- **Lohnbescheinigung:** benannte Befreiungen werden ausgewertet – eigener Beitrag zur Betriebsrente (IDEP, LRCP, „pension“) geht nach Feld 1605 statt zu den Befreiungen; Zinsvergütung des Arbeitgebers (PPPH, BONIF, „bonification“) kürzt automatisch die abziehbaren Eigenheimzinsen (`bonifInt`, `bonifHabit`), außer sie steht schon von Hand als Zuschuss beim Kredit.
+- „Alles löschen“ legt vorher eine Sicherung an; „Wiederherstellen“ steht direkt daneben.
+
 ## Neues Steuerjahr – was jedes Jahr zu prüfen ist
 
 Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:

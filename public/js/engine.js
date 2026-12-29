@@ -167,14 +167,14 @@
       const sal = byType('salary').filter((it) => shareOf(it, p) > 0);
       if (!sal.length) return;
       const cp = colOf(p);
-      let brut = 0, hs = 0, nd = 0, ax = 0, fd = 0, i = 0, exempt = 0;
+      let brut = 0, hs = 0, nd = 0, ax = 0, axDesc = '', fd = 0, i = 0, exempt = 0;
       sal.forEach((it) => {
         const d = it.data || {}; const b = num(d.brut);
         if (!(b > 0)) { if (!it.prevYear && (num(d.rts) || num(d.cotis))) warn.push(`Lohnbescheinigung${d.employer ? ' „' + d.employer + '“' : ''} ohne Bruttobetrag – wird nicht mitgerechnet. Bitte Bescheinigung neu einlesen oder Brutto eintragen.`); return; }
         if (d.exempt) { exempt += b - num(d.heuresSupp) - num(d.nuitDim) - num(d.autresExo) - num(d.cotis); per[p].gross += b; return; }
         const slot = i === 0 ? ['0701', '0702'] : i === 1 ? ['0705', '0706'] : ['0714', '0715'];
         add('N.' + col(cp, slot[0], slot[1]), b); if (i >= 2) set('A.0713', 'Weitere Arbeitgeber'); i++;
-        brut += b; hs += num(d.heuresSupp); nd += num(d.nuitDim); ax += num(d.autresExo); fd = Math.max(fd, num(d.fd));
+        brut += b; hs += num(d.heuresSupp); nd += num(d.nuitDim); ax += num(d.autresExo); if (num(d.autresExo) && d.autresExoDesc && !axDesc.includes(d.autresExoDesc)) axDesc = axDesc ? axDesc + ', ' + d.autresExoDesc : String(d.autresExoDesc); fd = Math.max(fd, num(d.fd));
         per[p].rts += num(d.rts); per[p].cisB += num(d.cis); per[p].co2B += num(d.co2); per[p].cissmB += num(d.cissm);
         per[p].cotis += num(d.cotis); per[p].regC += num(d.regCompl); per[p].gross += b;
         if (d.lieu && !C['A.' + col(cp, '0751', '0752')]) set('A.' + col(cp, '0751', '0752'), d.lieu);
@@ -183,7 +183,7 @@
       if (brut > 0) {
         per[p].salaried = true; per[p].prof = true;
         set('T.' + col(cp, '0718', '0719'), brut); set('T.' + col(cp, '0726', '0727'), brut);
-        if (hs) set('N.' + col(cp, '0730', '0731'), hs); if (nd) set('N.' + col(cp, '0734', '0735'), nd); if (ax) { set('N.' + col(cp, '0738', '0739'), ax); set('A.0742', 'Sonstige Befreiungen lt. Lohnbescheinigung'); }
+        if (hs) set('N.' + col(cp, '0730', '0731'), hs); if (nd) set('N.' + col(cp, '0734', '0735'), nd); if (ax) { set('N.' + col(cp, '0738', '0739'), ax); set('A.0742', axDesc || 'Sonstige Befreiungen lt. Lohnbescheinigung'); }
         const base = brut - hs - nd - ax; const fo = Math.min(P.foSal, pos(base)); const fdd = Math.min(P.fdMax, fd, pos(base - fo));
         set('N.' + col(cp, '0743', '0744'), fo); if (fdd) set('N.' + col(cp, '0747', '0748'), fdd);
         const ded = hs + nd + ax + fo + fdd; set('T.' + col(cp, '0755', '0756'), ded);
@@ -268,16 +268,20 @@
       const ref = (homes.find((it) => it.data && it.data.annee) || homes[0]).data || {};
       homes.forEach((it) => { const d = it.data || {}; const own = d.habitation && ref.habitation && d.habitation !== ref.habitation; const key = (d.habitation || ref.habitation || 'Wohnung A') + '|' + (d.annee || (own ? '' : ref.annee) || ''); (groups[key] = groups[key] || []).push(it); });
       let lineNo = 0;
+      /* Steuerfreie Zinsvergütung des Arbeitgebers (Lohnbescheinigung) kürzt die abziehbaren Zinsen der eigenen Wohnung – außer sie steht schon von Hand als Zuschuss beim Kredit */
+      let bonifLeft = byType('salary').reduce((s, it) => { const d = it.data || {}; const b = num(d.bonifInt); return s + (b > 0 ? (d.bonifHabit === undefined || d.bonifHabit === '' || d.bonifHabit === null ? b : Math.min(b, pos(num(d.bonifHabit)))) : 0); }, 0);
+      if (bonifLeft > 0 && homes.reduce((s, it) => s + num((it.data || {}).subvention), 0) >= bonifLeft - 0.005) bonifLeft = 0;
+      const effSub = new Map(); homes.slice().sort((a, b) => num((b.data || {}).interets) - num((a.data || {}).interets)).forEach((it) => { const d = it.data || {}; const room = pos(num(d.interets) - num(d.subvention)); const a = Math.min(bonifLeft, room); bonifLeft = r2(bonifLeft - a); effSub.set(it, num(d.subvention) + a); });
       Object.entries(groups).forEach(([key, arr], gi) => {
         const d0 = (arr.find((it) => it.data && it.data.annee) || arr[0]).data || {}; const hc = habitCap(d0.annee);
         const capTotal = hc.cap === Infinity ? Infinity : hc.cap * nPers;
-        let intTotal = 0; arr.forEach((it) => { const d = it.data || {}; intTotal += pos(num(d.interets) - num(d.subvention)) * persons.reduce((s, p) => s + shareOf(it, p), 0); });
+        let intTotal = 0; arr.forEach((it) => { const d = it.data || {}; intTotal += pos(num(d.interets) - effSub.get(it)) * persons.reduce((s, p) => s + shareOf(it, p), 0); });
         const ded = Math.min(intTotal, capTotal);
         const factor = intTotal ? ded / intTotal : 0;
         let assigned = 0;
         arr.forEach((it) => {
           const d = it.data || {}; const base = ['1033', '1038', '1043'][lineNo];
-          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - num(d.subvention)) * s * factor); assigned += v; const tp = collective ? persons[0] : p; per[tp].L -= v; add('N.' + col(colOf(tp), '1021', '1022'), -v); /* bei Zusammenveranlagung steht der ganze Abzug in der ersten Spalte – für die Steuer zählt nur die Summe */ /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
+          persons.forEach((p) => { const s = shareOf(it, p); if (!s) return; const cp = colOf(p); const v = r2(pos(num(d.interets) - effSub.get(it)) * s * factor); assigned += v; const tp = collective ? persons[0] : p; per[tp].L -= v; add('N.' + col(colOf(tp), '1021', '1022'), -v); /* bei Zusammenveranlagung steht der ganze Abzug in der ersten Spalte – für die Steuer zählt nur die Summe */ /* im Vordruck negativ (1029 addiert) */ if (base) add('N.' + col(cp, String(+base + 3).padStart(4, '0'), String(+base + 4).padStart(4, '0')), r2(pos(num(d.interets) - num(d.subvention)) * s)); });
           if (base) { set('A.' + base, d.banque || ''); set('A.' + String(+base + 1).padStart(4, '0'), d.relation || 'Erwerb/Bau Eigenheim'); set('N.' + String(+base + 2).padStart(4, '0'), num(d.dette)); }
           lineNo++;
         });
