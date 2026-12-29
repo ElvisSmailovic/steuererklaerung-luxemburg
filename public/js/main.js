@@ -166,6 +166,8 @@
     view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
     view100.render($('#f100'), LABELS100);
     document.addEventListener('click', onClick); document.addEventListener('change', onChange); $('#forms').addEventListener('focusin', onFocus);
+    /* Klick auf ein aus Belegen ausgefülltes Feld: links daneben den Beleg zeigen, aus dem der Wert stammt */
+    $('#forms').addEventListener('click', (e) => { const el = e.target.closest('.ff.fauto'); if (!el || !window.APP || !window.APP.showSource) return; const in100 = !!el.closest('#f100'); const inst = in100 ? view100 : view190; const f = inst && inst.def.fields[+el.dataset.fi]; if (f) window.APP.showSource(f.n, in100 ? '100' : '190', true); });
     $('#forms').addEventListener('scroll', hideTip); $('#forms').addEventListener('input', hideTip);      /* Hinweis verschwindet beim Tippen */
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
     document.documentElement.style.setProperty('--pw', V.pw + 'px');

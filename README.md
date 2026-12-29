@@ -101,6 +101,11 @@ Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her –
 - Belege, die dasselbe Mietobjekt ergänzen, werden **gemeinsam** neu gelesen (`rereadRentalGroup`): in umgekehrter Reihenfolge lösen, in ursprünglicher Reihenfolge neu anwenden; scheitert einer, bleibt alles unverändert.
 - **Probe:** `node tools/probe_neu_lesen.js <Ordner mit Belegen>` baut den Stand auf, stellt zweimal ein Update nach und muss dreimal dieselbe Steuer liefern. Am 29.12.2026 ging ohne diese Probe beim Nutzer die Kaltmiete verloren (Erstattung statt Nachzahlung).
 
+## Beleg neben dem Formular und „Alles herunterladen“ (29.12.2026)
+
+- **Klick auf ein grünes (aus Belegen ausgefülltes) Feld** teilt den Bildschirm: links der Beleg, aus dem der Wert stammt (`showSource`, `vViewer`), rechts das Formular. Herkunft ohne eigene Buchführung: Ein Beleg ist Quelle, wenn das Feld ohne ihn einen anderen Wert hätte (`sourcesOf`); steht der Wert wörtlich in einem Beleg, zählen nur diese. Die Seite mit dem Betrag ist markiert. Felder ohne Beleg öffnen nichts.
+- **„Alles herunterladen (ZIP)“** unter „Daten & Einstellungen“: alle gespeicherten Belege (nach Art benannt), die Projektdatei und eine Belegliste (`exportAll`, `zipStore` – ohne Zusatzbibliothek).
+
 ## Neues Steuerjahr – was jedes Jahr zu prüfen ist
 
 Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:

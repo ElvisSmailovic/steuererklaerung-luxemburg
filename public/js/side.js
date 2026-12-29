@@ -249,7 +249,8 @@
     const r = computeAll();
     $('#nav').innerHTML = stepper();
     S.wiz = S.wiz || { step: 0, ans: {} }; S.wiz.ans = S.wiz.ans || {};
-    $('#side').innerHTML = previewNote() + (UI.settings ? vSettings(r) : UI.assign ? vAssign() : vStep(r));
+    $('#side').innerHTML = previewNote() + (UI.viewer ? vViewer() : UI.settings ? vSettings(r) : UI.assign ? vAssign() : vStep(r));
+    { const app = document.querySelector('.app'); if (app) app.classList.toggle('viewing', !!UI.viewer); if (UI.viewer) { const h = document.querySelector('#side .docpage.hit'); if (h && UI.viewer.scrolled !== UI.viewer.idx + ':' + h.src) { UI.viewer.scrolled = UI.viewer.idx + ':' + h.src; h.scrollIntoView({ block: 'start' }); } } }
     refreshLive();
     if (window.WIZ_onChange) window.WIZ_onChange();
   }
@@ -1384,7 +1385,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     i = Math.max(0, Math.min(WSTEPS.length - 1, i));
     const cur = wStep();
     if (!force && i > S.wiz.step && cur.req && stepState(cur) === 'todo') { UI.warnNext = cur.k; render(); return; }
-    UI.warnNext = null; UI.assign = null; UI.settings = false; UI.flash = null; S.wiz.step = i; touch(); render();
+    UI.warnNext = null; UI.assign = null; UI.settings = false; UI.viewer = null; UI.flash = null; S.wiz.step = i; touch(); render();
     const sd = $('#side'); if (sd) sd.scrollTop = 0;
   }
   function docCard(d) {
@@ -1477,7 +1478,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const U = window.Updater; const fmt = (t) => { try { return new Date(t).toLocaleString('de-LU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return t || ''; } };
     const bs = U ? U.backups() : [];
     return `<div class="card"><h3>Deine Daten</h3>
-      <div class="btnrow"><button class="btn primary" id="exportJson">Projekt als Datei sichern</button><label class="btn" for="importJson">Projektdatei laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn danger" id="resetAll" title="Leert die ganze Erklärung und alle Belege. Vorher wird eine Sicherung angelegt.">Alles löschen: Erklärung und Belege</button></div>
+      <div class="btnrow"><button class="btn primary" id="exportAll">Alles herunterladen (ZIP)</button><button class="btn" id="exportJson">Projekt als Datei sichern</button><label class="btn" for="importJson">Projektdatei laden</label><input type="file" id="importJson" accept=".json,application/json" hidden><button class="btn danger" id="resetAll" title="Leert die ganze Erklärung und alle Belege. Vorher wird eine Sicherung angelegt.">Alles löschen: Erklärung und Belege</button></div>
       ${bs.length ? `<h4>Automatische Sicherungen</h4><ul class="backups">${bs.map((b, i) => `<li><span><b>${esc(fmt(b.at))}</b> · ${esc(b.why || '')}${b.ver ? ' (Version ' + esc(b.ver) + ')' : ''} · ${b.items} ${b.items === 1 ? 'Eintrag' : 'Einträge'}</span><button class="btn sm" data-restore="${i}">Wiederherstellen</button></li>`).join('')}</ul>` : ''}
       ${U ? `<p class="hint">Programmversion <b>${esc(U.version.v)}</b>${U.version.t ? ' vom ' + esc(fmt(U.version.t)) : ''}. <button class="btn sm ghost" id="checkUpdate">Nach Update suchen</button> <span id="updMsg"></span></p>` : ''}</div>`;
   }
@@ -1508,6 +1509,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.dis) { const it = S.items.find((i) => i.id === d.dis); it.disabled = !it.disabled; touch(); render(); return; }
     if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
     if (d.amort) { const it = S.items.find((i) => i.id === d.amort); const dd = it.data; const sug = E.suggestAmortRate(dd.acheve, dd.achete); dd.amortRate = sug.rate; if (!+dd.amortBase && +dd.prix) { const glob = E.num(dd.prix) + E.num(dd.fraisActe); const terr = +dd.terrain ? E.num(dd.terrain) : glob * 0.2; if (!+dd.terrain) dd.terrain = Math.round(terr * 100) / 100; dd.amortBase = Math.round((glob - terr - E.num(dd.tvaRemb)) * 100) / 100; } touch(); render(); return; }
+    if (d.vdoc !== undefined && UI.viewer) { UI.viewer.idx = +d.vdoc; render(); loadViewer(UI.viewer.ids[UI.viewer.idx]); return; }
     if (d.deldoc) { detachItems(d.deldoc); S.docs = S.docs.filter((x) => x.id !== d.deldoc); Files.del(d.deldoc); touch(); render(); return; }
     if (d.redo) { const doc = S.docs.find((x) => x.id === d.redo); const pick = () => { UI.redo = d.redo; $('#fileIn').click(); }; if (doc && doc.kept) Files.get(doc.id).then((f) => { if (f) { UI.stepHintFor = (WSTEPS.find((x) => x.k === doc.step) || {}).hint || null; processFile(f, doc.id); } else { doc.kept = false; pick(); } }); else pick(); return; }
     if (d.delkid) { S.children.splice(+d.delkid, 1); touch(); render(); return; }
@@ -1550,6 +1552,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       case 'checkUpdate': if (window.Updater) { const m = $('#updMsg'); if (m) m.textContent = 'prüfe …'; window.Updater.check(true).then((neu) => { const m2 = $('#updMsg'); if (m2 && !neu) m2.textContent = 'Du hast die aktuelle Version.'; }); } break;
       case 'openSettings': UI.settings = true; render(); break;
       case 'closeSettings': UI.settings = false; render(); break;
+      case 'closeViewer': UI.viewer = null; render(); break;
+      case 'exportAll': exportAll(); break;
       case 'wNext': wizGo(S.wiz.step + 1, t.dataset.force === '1'); break;
       case 'wPrev': wizGo(S.wiz.step - 1, true); break;
       case 'resetAll': if (t.dataset.confirm) { if (window.Updater) window.Updater.backup('vor „Alles zurücksetzen“'); (S.docs || []).forEach((d) => { try { Files.del(d.id); } catch (e) { /* Datei war nicht gespeichert */ } }); S = defaultState(); UI.flash = { text: 'Erklärung und Belege sind gelöscht. <b>Rückgängig:</b> hier unter „Automatische Sicherungen“ beim obersten Eintrag zweimal auf „Wiederherstellen“ klicken.', kind: 'info' }; UI.review = null; touch(); render(); } else { t.dataset.confirm = '1'; t.textContent = 'Die ganze Erklärung und alle Belege löschen? Nochmal klicken'; } break;
@@ -1827,6 +1831,50 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (!r || r._heur || !(r._verified || !x.verified) || !((r.items || []).length || r._final)) { okAll = false; break; } applyExtraction(x, r); x.offline = true; }
     if (!okAll) { S.items = JSON.parse(snap); return false; } return true;
   }
+  // ---------- Alles herunterladen: alle gespeicherten Belege, die Projektdatei und eine Belegliste in EINER ZIP-Datei (ohne Zusatzbibliothek, unkomprimiert) ----------
+  const CRCT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (u8) => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRCT[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zipStore(files) {
+    const enc = new TextEncoder(); const parts = [], cen = []; let off = 0; const now = new Date(); const dt = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(), tm = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    files.forEach((f) => { const nm = enc.encode(f.name), crc = crc32(f.data), len = f.data.length;
+      const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, tm, true); h.setUint16(12, dt, true); h.setUint32(14, crc, true); h.setUint32(18, len, true); h.setUint32(22, len, true); h.setUint16(26, nm.length, true); parts.push(new Uint8Array(h.buffer), nm, f.data);
+      const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, tm, true); c.setUint16(14, dt, true); c.setUint32(16, crc, true); c.setUint32(20, len, true); c.setUint32(24, len, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true); cen.push(new Uint8Array(c.buffer), nm); off += 30 + nm.length + len; });
+    const cs = cen.reduce((s, x) => s + x.length, 0); const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(cen, [new Uint8Array(e.buffer)]), { type: 'application/zip' });
+  }
+  async function exportAll() {
+    const enc = new TextEncoder(); const safe = (x) => String(x || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 100); const files = [], idx = [], used = new Set(); let k = 0, miss = 0;
+    for (const d of S.docs) { let f = null; try { f = d.kept ? await Files.get(d.id) : null; } catch (e) { f = null; } k++; const ext = (String(d.name).match(/\.[A-Za-z0-9]{2,5}$/) || ['.pdf'])[0]; const stem = safe(String(d.name).replace(/\.[A-Za-z0-9]{2,5}$/, ''));
+      let nm = `Belege/${String(k).padStart(2, '0')} ${safe(String(d.docType || 'Beleg').replace(/ · /g, ' - '))} (${stem})${ext}`; while (used.has(nm)) nm = nm.slice(0, -ext.length) + '_' + ext; used.add(nm);
+      if (f) { files.push({ name: nm, data: new Uint8Array(await f.arrayBuffer()) }); idx.push(nm + '\t' + (d.summary || '')); } else { miss++; idx.push('(Datei liegt nicht auf diesem Gerät) ' + d.name + '\t' + (d.summary || '')); } }
+    const n = files.length; files.push({ name: 'Projekt (zum Wiederladen).json', data: enc.encode(JSON.stringify(S)) }, { name: 'Belegliste.txt', data: enc.encode(idx.join('\r\n')) });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(zipStore(files)); a.download = `Steuererklaerung ${S.year || 2025} - alle Daten und Belege.zip`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    flash(`Heruntergeladen: ${n} ${n === 1 ? 'Beleg' : 'Belege'}, die Projektdatei und die Belegliste in einer ZIP-Datei.${miss ? ' ' + miss + ' Belege fehlen darin, weil ihre Datei nicht auf diesem Gerät liegt.' : ''} Die ausgefüllten Formulare speicherst du im Schritt „Abgeben“.`, 'info');
+  }
+  // ---------- Beleg neben dem Formular: Klick auf ein ausgefülltes Feld zeigt links den Beleg, aus dem der Wert stammt (geteilter Bildschirm) ----------
+  // Herkunft ohne eigene Buchführung: Ein Beleg ist Quelle eines Feldes, wenn das Feld ohne diesen Beleg einen anderen Wert hätte.
+  function stateWithout(docId) { const x = JSON.parse(JSON.stringify(S)); x.items = x.items.filter((i) => i.docId !== docId); x.items.forEach((i) => { const pv = i.patches && i.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete i.data[k]; else i.data[k] = pv[k]; }); delete i.patches[docId]; }); return x; }
+  function sourcesOf(field) {
+    const valIn = () => { const S1 = S; S = effState(); try { for (const sc of scopes()) { const o = E.compute(S, sc); if (o.cases && o.cases[field] !== undefined && o.cases[field] !== '') return JSON.stringify(o.cases[field]); } return ''; } finally { S = S1; } };
+    const v0 = valIn(); const S0 = S; const ids = []; try { S0.docs.filter((d) => !d.prev).forEach((d) => { S = stateWithout(d.id); let v1 = v0; try { v1 = valIn(); } catch (e) { v1 = v0; } if (v1 !== v0) ids.push(d.id); }); } finally { S = S0; } return { ids, value: v0 };
+  }
+  const VIEW = {};
+  function pageOf(d, value) { let v = value; try { v = JSON.parse(value); } catch (e) { /* Text */ } const pages = String((d && d.text) || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim()); if (pages.length < 2 || v === '' || v === null || v === undefined) return 0; let pats = [];
+    if (typeof v === 'number') { const a = Math.abs(v), f = a.toFixed(2), [i, c] = f.split('.'); const g = (sep) => i.replace(/\B(?=(\d{3})+(?!\d))/g, sep); pats = [g('.') + ',' + c, g(' ') + ',' + c, i + ',' + c, g(' ') + '.' + c, g(',') + '.' + c, i + '.' + c]; } else pats = [String(v).slice(0, 14)];
+    const k = pages.findIndex((t) => pats.some((p) => p && t.includes(p))); return k + 1; }
+  function pageOfAny(d, value) { if (!d) return false; let v = value; try { v = JSON.parse(value); } catch (e) { /* Text */ } if (typeof v !== 'number' || !(Math.abs(v) > 0)) return false; const a = Math.abs(v).toFixed(2), [i, c] = a.split('.'); const g = (sep) => i.replace(/\B(?=(\d{3})+(?!\d))/g, sep); const t = String(d.text || ''); return [g('.') + ',' + c, g(' ') + ',' + c, i + ',' + c, g(' ') + '.' + c, g(',') + '.' + c, i + '.' + c].some((p) => t.includes(p)); }
+  async function loadViewer(id) { if (!VIEW[id]) { const d = S.docs.find((x) => x.id === id); let urls = []; try { const f = d && d.kept ? await Files.get(id) : null; if (f && isPdfFile(f)) { const r = await pdfToInputs(f, 30, 1500); urls = r.imgs.map((b) => URL.createObjectURL(b)); } else if (f) urls = [URL.createObjectURL(f)]; } catch (e) { urls = []; } VIEW[id] = { urls }; } if (UI.viewer) render(); }
+  function showSource(field, kind, quiet) {
+    let ids = [], value = ''; try { if (kind === '190') { const set = new Set(); S.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((i) => { if (i.docId) set.add(i.docId); Object.keys(i.patches || {}).forEach((id) => set.add(id)); }); ids = S.docs.filter((d) => set.has(d.id) && !d.prev).map((d) => d.id); } else { const r = sourcesOf(field); value = r.value; const withVal = r.ids.filter((id) => pageOfAny(S.docs.find((d) => d.id === id), value)); ids = (withVal.length ? withVal : r.ids).slice(0, 8); } } catch (e) { ids = []; }      /* steht der Wert wörtlich in einem der Belege, zählen nur diese – sonst alle, die das Feld beeinflussen (Summen) */
+    if (!ids.length && quiet) return;      /* Klick ins Formular auf ein Feld ohne Beleg (Name, Anschrift …): nichts öffnen, das Feld bleibt einfach bearbeitbar */
+    UI.viewer = { field, kind, ids, idx: 0, value }; render(); if (ids.length) loadViewer(ids[0]);
+  }
+  function vViewer() {
+    const v = UI.viewer; const docs = v.ids.map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); const d = docs[v.idx] || null; const no = String(v.field).replace(/^[A-Za-z]+\.p?0*/, ''); let body = '', pg = 0;
+    if (!d) body = '<p class="hint">Zu diesem Feld gibt es keinen Beleg: Der Wert kommt aus deinen eigenen Angaben, aus der Erklärung des Vorjahres oder wird berechnet.</p>';
+    else { const c = VIEW[d.id]; pg = pageOf(d, v.value); body = !c ? '<p class="hint">Beleg wird geladen …</p>' : c.urls.length ? c.urls.map((u, i) => `<img class="docpage${pg === i + 1 ? ' hit' : ''}" src="${u}" alt="Seite ${i + 1}">`).join('') : `<p class="hint">Die Datei liegt nicht auf diesem Gerät. Gelesener Text:</p><pre class="doctext">${esc(String(d.text || '').slice(0, 20000))}</pre>`; }
+    return `<section class="viewer"><div class="btnrow"><button class="btn" id="closeViewer">← Zurück</button><b class="vfield">Feld ${esc(no)}</b></div>${docs.length > 1 ? `<div class="vtabs">${docs.map((x, i) => `<button class="btn sm ${i === v.idx ? 'primary' : ''}" data-vdoc="${i}">${esc(String(x.name || x.docType).replace(/\.[A-Za-z0-9]{2,5}$/, ''))}</button>`).join('')}</div>` : ''}${d ? `<div class="doc-t"><b>${esc(d.docType || 'Beleg')}</b> · ${esc(d.name)}${pg ? ' · Seite ' + pg : ''}</div>` : ''}<div class="docview">${body}</div></section>`;
+  }
   async function autoReread() {
     const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || ''));      /* auch rechnerisch geprüfte Belege: ein besserer Leser ordnet anders ein (Sitzstaat, Betriebsrente, Zinsvergütung) – der alte Stand bliebe sonst für immer stehen */      /* auch Belege mit von Hand geänderten Einträgen: diese Einträge bleiben unangetastet, die übrigen werden berichtigt */
     if (!todo.length) return; let n = 0; const grouped = new Set();
@@ -2013,6 +2061,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); if (window.ServerSync) window.ServerSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
+  window.APP.showSource = showSource;
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
