@@ -103,7 +103,10 @@
   async function savePdf(f, btn) {
     try {
       if (btn) btn.textContent = 'erstellt …';
-      const res = await window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), f.cases || valuesOf(f.store, f.kind), f.kind === '180' ? { fontSize: 8 } : undefined);
+      const vals = f.cases || valuesOf(f.store, f.kind);
+      /* Aktennummer im Kopf der Seiten 2–20 (Feld F.1): Im amtlichen Vordruck 100 überträgt sie ein Skript aus Feld 0109, das nur in Acrobat läuft – hier von Hand übernehmen */
+      if (f.kind === '100' && vals['F.0109'] && !vals['F.1']) vals['F.1'] = String(vals['F.0109']).replace(/\D/g, '').slice(0, 11);
+      const res = await window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), vals, f.kind === '180' ? { fontSize: 8 } : undefined);
       const ok = await window.APP.saveBlob(f.name, new Blob([res.bytes], { type: 'application/pdf' }));
       if (ok) { stores().savedPdf = new Date().toISOString(); window.APP.persist(); window.APP.render(); }
       if (btn) btn.textContent = ok ? `Gespeichert (${res.done.length} Felder)` : 'Abgebrochen';
