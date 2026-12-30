@@ -97,7 +97,7 @@
   }
   // Belege, die eine ältere Programmversion gelesen hat: Der Text fehlt im Speicher, die Datei liegt aber auf dem Gerät → Text nachtragen (für Angaben wie die Hausnummer)
   async function fillTexts() {
-    const todo = S.docs.filter((d) => d && !d.text && d.kept && /\.pdf$/i.test(d.name || '') && !/^(liest|OCR)/.test(d.status || '')); if (!todo.length) return; let n = 0;
+    const todo = S.docs.filter((d) => d && !d.prev && !d.text && d.kept && /\.pdf$/i.test(d.name || '') && !/^(liest|OCR)/.test(d.status || '')); if (!todo.length) return; let n = 0;      /* nicht die Formulare des Vorjahres: Ihre Werte stehen in Formularfeldern, der Seitentext wäre nur der Vordruck */
     for (const d of todo) { try { const f = await Files.get(d.id); if (!f) continue; const r = await pdfToInputs(f, 0); if (r && r.text) { d.text = r.text.slice(0, 90000); n++; } } catch (e) { /* Beleg bleibt, wie er ist */ } }
     if (n) { learnHouseNo(S); touch(); render(); }
   }
@@ -1510,6 +1510,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.dup) { const it = S.items.find((i) => i.id === d.dup); const c = JSON.parse(JSON.stringify(it)); c.id = uid(); c.docId = null; c.status = 'ok'; S.items.push(c); UI.open[c.id] = true; touch(); render(); return; }
     if (d.amort) { const it = S.items.find((i) => i.id === d.amort); const dd = it.data; const sug = E.suggestAmortRate(dd.acheve, dd.achete); dd.amortRate = sug.rate; if (!+dd.amortBase && +dd.prix) { const glob = E.num(dd.prix) + E.num(dd.fraisActe); const terr = +dd.terrain ? E.num(dd.terrain) : glob * 0.2; if (!+dd.terrain) dd.terrain = Math.round(terr * 100) / 100; dd.amortBase = Math.round((glob - terr - E.num(dd.tvaRemb)) * 100) / 100; } touch(); render(); return; }
     if (d.vdoc !== undefined && UI.viewer) { UI.viewer.idx = +d.vdoc; render(); loadViewer(UI.viewer.ids[UI.viewer.idx]); return; }
+    if (d.vwhole !== undefined && UI.viewer) { const id = UI.viewer.ids[UI.viewer.idx]; UI.viewer.whole = UI.viewer.whole || {}; UI.viewer.whole[id] = d.vwhole === '1'; render(); return; }
     if (d.deldoc) { detachItems(d.deldoc); S.docs = S.docs.filter((x) => x.id !== d.deldoc); Files.del(d.deldoc); touch(); render(); return; }
     if (d.redo) { const doc = S.docs.find((x) => x.id === d.redo); const pick = () => { UI.redo = d.redo; $('#fileIn').click(); }; if (doc && doc.kept) Files.get(doc.id).then((f) => { if (f) { UI.stepHintFor = (WSTEPS.find((x) => x.k === doc.step) || {}).hint || null; processFile(f, doc.id); } else { doc.kept = false; pick(); } }); else pick(); return; }
     if (d.delkid) { S.children.splice(+d.delkid, 1); touch(); render(); return; }
@@ -1774,6 +1775,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
           }
         }
         applyExtraction(doc, res, true);
+        if (doc.prev) keepFile(doc, file);      /* auch das Formular des Vorjahres bleibt im Programm: Die Beleganzeige zeigt es bei übernommenen Werten (Kaufdaten, Abschreibung, Einzugsdatum) */      /* auch das Formular des Vorjahres bleibt im Programm: Die Beleganzeige zeigt es bei übernommenen Werten (Kaufdaten, Abschreibung, Einzugsdatum) */
         if (S.items.some((i) => i.type === 'rental')) S.items = S.items.filter((i) => !(i.type === 'note' && i.prevYear && /Mieteinkünfte/.test(i.data?.text || '')));
         const its = S.items.filter((i) => i.docId === doc.id).length;
         doc.summary = (doc.summary ? doc.summary + ' ' : '') + `${doc.hhFilled || 0} Stammdaten ergänzt, ${its} ${its === 1 ? 'Eintrag' : 'Einträge'} als Vorlage angelegt.`;
@@ -1852,28 +1854,137 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     flash(`Heruntergeladen: ${n} ${n === 1 ? 'Beleg' : 'Belege'}, die Projektdatei und die Belegliste in einer ZIP-Datei.${miss ? ' ' + miss + ' Belege fehlen darin, weil ihre Datei nicht auf diesem Gerät liegt.' : ''} Die ausgefüllten Formulare speicherst du im Schritt „Abgeben“.`, 'info');
   }
   // ---------- Beleg neben dem Formular: Klick auf ein ausgefülltes Feld zeigt links den Beleg, aus dem der Wert stammt (geteilter Bildschirm) ----------
-  // Herkunft ohne eigene Buchführung: Ein Beleg ist Quelle eines Feldes, wenn das Feld ohne diesen Beleg einen anderen Wert hätte.
-  function stateWithout(docId) { const x = JSON.parse(JSON.stringify(S)); x.items = x.items.filter((i) => i.docId !== docId); x.items.forEach((i) => { const pv = i.patches && i.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete i.data[k]; else i.data[k] = pv[k]; }); delete i.patches[docId]; }); return x; }
-  function sourcesOf(field) {
-    const valIn = () => { const S1 = S; S = effState(); try { for (const sc of scopes()) { const o = E.compute(S, sc); if (o.cases && o.cases[field] !== undefined && o.cases[field] !== '') return JSON.stringify(o.cases[field]); } return ''; } finally { S = S1; } };
-    const v0 = valIn(); const S0 = S; const ids = []; try { S0.docs.filter((d) => !d.prev).forEach((d) => { S = stateWithout(d.id); let v1 = v0; try { v1 = valIn(); } catch (e) { v1 = v0; } if (v1 !== v0) ids.push(d.id); }); } finally { S = S0; } return { ids, value: v0 };
+  /* Herkunft ohne eigene Buchführung. Zu jedem gespeicherten Wert steht fest, welcher Beleg ihn zuletzt gesetzt hat (Eintrag angelegt oder ergänzt).
+     Ein Beleg ist Quelle eines Feldes, wenn das Feld einen anderen Wert bekommt, sobald man NUR die Werte dieses Belegs ein wenig verändert:
+     bei Beträgen 13 Cent mehr oder weniger, bei Texten ein unsichtbares Zeichen, das im Feld wieder auftauchen muss.
+     So zählen Pauschalen, Freibeträge und überschrittene Höchstbeträge nicht als „aus dem Beleg“ – sie bleiben gleich, egal was auf dem Beleg steht.
+     (Früher wurde der Beleg ganz weggelassen: Dabei verschwanden auch die Pauschalen, und die Belege wurden nacheinander statt einzeln weggelassen – fast jeder Beleg galt als Quelle.) */
+  const MARK = '\u2063';
+  const jeq = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+  /* Schreibweisen eines Betrags, wie er auf Belegen steht (1.234,56 · 1 234,56 · 1234,56 · 1,234.56 …) */
+  function amountPats(n) { const a = Math.abs(n), f = a.toFixed(2), [i, c] = f.split('.'); const g = (sep) => i.replace(/\B(?=(\d{3})+(?!\d))/g, sep); return Array.from(new Set([g('.') + ',' + c, g(' ') + ',' + c, g('\u00a0') + ',' + c, g('\u202f') + ',' + c, i + ',' + c, g(' ') + '.' + c, g(',') + '.' + c, g("'") + '.' + c, i + '.' + c])); }
+  /* Betrag als eigene Zahl: „50,00“ steht nicht in „1.250,00“ */
+  function hasAmount(text, n) { const t = String(text || ''); if (!t || !(Math.abs(n) > 0)) return false; return amountPats(n).some((p) => { let i = -1; while ((i = t.indexOf(p, i + 1)) >= 0) { const a = t[i - 1] || ' ', b = t[i + p.length] || ' '; if (!/\d/.test(a) && !(/[.,'\u00a0\u202f ]/.test(a) && /\d/.test(t[i - 2] || '')) && !/\d/.test(b)) return true; } return false; }); }
+  const normTxt = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ');
+  /* Text oder Datum eines Feldes wörtlich im Beleg? Zusammengesetzte Angaben („Lalux · Vertrag 00/123“) zählen, wenn ein Teil mit Ziffern oder der erste Teil vorkommt */
+  function findText(text, v) { const t = normTxt(text); if (!t) return false; const sv = String(v || '').trim(); if (!sv) return false; const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(sv); if (m) return [sv, `${m[1]}.${m[2]}.${m[3]}`, `${m[3]}-${m[2]}-${m[1]}`, `${m[1]}-${m[2]}-${m[3]}`, `${m[1]}/${m[2]}/${m[3].slice(2)}`, `${m[1]}.${m[2]}.${m[3].slice(2)}`].some((x) => t.includes(x)); const parts = sv.split(/\s+[·+]\s+/).map((x) => normTxt(x.replace(/^vertrag\s+/i, '')).trim()).filter((x) => x.length >= 3); const dig = parts.filter((x) => /\d/.test(x)); return dig.length ? dig.some((x) => t.includes(x)) : parts.length ? t.includes(parts[0]) : false; }
+  /* Abfolge der Werte eines Schlüssels: [Beleg, Wert danach]. Der erste Beleg hat den Eintrag angelegt; patches[beleg] hält den Wert VOR diesem Beleg. */
+  function keyStates(it, k) { const P = it.patches || {}; const ids = Object.keys(P).filter((id) => P[id] && k in P[id]); if (!ids.length) return [[it.docId || '', it.data[k]]]; const seq = [[it.docId || '', P[ids[0]][k]]]; ids.forEach((id, j) => seq.push([id, j + 1 < ids.length ? P[ids[j + 1]][k] : it.data[k]])); return seq; }
+  /* Wem gehört der heutige Wert (oder ein Element einer Liste)? Dem frühesten Beleg, seit dem er unverändert so dasteht. Von Hand geänderte Werte gehören keinem Beleg.
+     Zusammengezählter Betrag: Steht die Summe nicht auf dem letzten Beleg, der Betrag davor aber wörtlich auf dem vorigen, hat der letzte nur etwas dazugezählt – beide sind Quelle. */
+  function ownersOf(it, k, el, docs) {
+    if (it.editedF && it.editedF['data.' + k]) return [];
+    if (el && typeof el === 'object' && el.doc) return [el.doc];
+    const seq = keyStates(it, k); const has = (v) => (el === undefined ? jeq(v, it.data[k]) : Array.isArray(v) && v.some((x) => jeq(x, el))); let j = seq.length - 1; while (j > 0 && has(seq[j - 1][1])) j--; const own = [seq[j][0]];
+    if (el === undefined && typeof it.data[k] === 'number') { let cur = it.data[k]; const txt = (id) => String((docs.find((x) => x.id === id) || {}).text || '');
+      while (j > 0) { const pv = seq[j - 1][1]; if (typeof pv !== 'number' || !pv) break; let i = j - 1; while (i > 0 && jeq(seq[i - 1][1], pv)) i--; const t1 = txt(seq[j][0]), t0 = txt(seq[i][0]); if (!t1 || !t0 || hasAmount(t1, cur) || !hasAmount(t0, pv)) break; own.push(seq[i][0]); cur = pv; j = i; } }
+    return own.filter(Boolean);
+  }
+  /* mode 1 / -1: Beträge etwas höher / tiefer; mode 0: Texte bekommen ein unsichtbares Zeichen, Daten einen Tag mehr. Ja/Nein-Angaben bleiben – sie schalten Regeln um und sagen nichts über die Herkunft.
+     Die Schrittweite hängt vom Schlüssel ab (11 bis 29 Cent): Sonst höben sich zwei Werte desselben Belegs auf, die voneinander abgezogen werden (Zinsen − Zinszuschuss).
+     Kleine Zahlen (Sätze, Monate, Anzahl) bekommen 30 % – 13 Cent gingen bei „2 %“ in der Rundung unter. */
+  function nudge(v, mode, salt) {
+    const h = String(salt || '').split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 7, 3);
+    if (typeof v === 'number') { if (!mode || !v) return v; const a = Math.abs(v); const step = a < 20 ? Math.max(a * 0.3, Math.min(0.11 + 0.03 * h, a / 2)) : 0.11 + 0.03 * h; return Math.round((v + mode * Math.sign(v) * step) * 1e4) / 1e4; }
+    if (typeof v === 'string') { const t = v.trim(); if (!t) return v;
+      if (mode) { if (/^-?\d+([.,]\d+)?$/.test(t) && t.length < 12) { const n = parseFloat(t.replace(',', '.')); const m = nudge(n, mode, salt); return m === n ? v : String(m); } return v; }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(t)) { const d = new Date(t + 'T12:00:00Z'); if (isNaN(d)) return v; d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+      return v + MARK; }
+    if (Array.isArray(v)) return v.map((x, i) => nudge(x, mode, salt + i));
+    if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach((k) => { o[k] = k === 'doc' ? v[k] : nudge(v[k], mode, salt + '.' + k); }); return o; }
+    return v;
+  }
+  const CSA_SUMS = ['annuel', 'mois', 'mensuel', 'prestataire'];      /* Summen der Betreuungsrechnungen: werden aus den Rechnungen neu gebildet */
+  /* Einträge, in denen dem Beleg mindestens ein Wert gehört */
+  function itemsOfDoc(base, docId) { return base.items.filter((it) => { const d = it.data || {}; return Object.keys(d).some((k) => (Array.isArray(d[k]) ? d[k].some((el) => ownersOf(it, k, el, base.docs).includes(docId)) : ownersOf(it, k, undefined, base.docs).includes(docId))); }); }
+  /* Kopie des Stands, in der nur die Werte dieses Belegs (docId) – oder nur die Werte ohne Beleg, also deine eigenen Angaben (docId null) – leicht verändert sind; auf Wunsch nur in einem Eintrag. null, wenn sich nichts verändern lässt */
+  function stateNudged(base, docId, mode, onlyItem) {
+    const x = JSON.parse(JSON.stringify(base)); let hit = false; const mine = (own) => (docId === null ? !own.length : own.includes(docId));
+    x.items.forEach((it, ix) => { if (onlyItem && it.id !== onlyItem) return; const d = it.data || {}; const src = base.items[ix]; const csa = it.type === 'childcare' && Array.isArray(d.factures) && d.factures.length;
+      Object.keys(d).forEach((k) => { if (csa && CSA_SUMS.includes(k)) return;
+        if (Array.isArray(d[k])) { const own = d[k].map((el) => mine(ownersOf(src, k, el, base.docs))); if (own.includes(true)) { const n = d[k].map((el, i) => (own[i] ? nudge(el, mode, k + i) : el)); if (!jeq(n, d[k])) { d[k] = n; hit = true; } } }
+        else if (mine(ownersOf(src, k, undefined, base.docs))) { const n = nudge(d[k], mode, k); if (!jeq(n, d[k])) { d[k] = n; hit = true; } } });
+      if (csa) csaTotals(d); });
+    return hit ? x : null;
+  }
+  function stateWithout(base, docIds) { const out = [].concat(docIds); const x = JSON.parse(JSON.stringify(base)); x.items = x.items.filter((i) => !out.includes(i.docId)); x.items.forEach((i) => { out.forEach((docId) => { const pv = i.patches && i.patches[docId]; if (pv) { Object.keys(pv).forEach((k) => { if (pv[k] === null) delete i.data[k]; else i.data[k] = pv[k]; }); delete i.patches[docId]; } }); if (i.type === 'childcare' && i.data && Array.isArray(i.data.factures) && i.data.factures.some((f) => out.includes(f.doc))) { i.data.factures = i.data.factures.filter((f) => !out.includes(f.doc)); csaTotals(i.data); } }); return x; }
+  /* Wert eines Feldes im Vordruck 100 (kind '100') oder in der Anlage 190/210 eines Mietobjekts (kind '190', itemId) – für den gerade gesetzten Stand S */
+  function fieldValue(field, kind, itemId) {
+    const S1 = S; const raw = S; S = effState(); try {
+      if (kind === '190') { const it = S.items.find((i) => i.id === itemId && i.type === 'rental' && !i.disabled); if (!it) return ''; const c = E.cases190(it, raw, E.rental(it)); return c[field] === undefined || c[field] === '' ? '' : JSON.stringify(c[field]); }
+      for (const sc of scopes()) { const o = E.compute(S, sc); if (o.cases && o.cases[field] !== undefined && o.cases[field] !== '') return JSON.stringify(o.cases[field]); } return '';
+    } finally { S = S1; }
+  }
+  const numOf = (js) => { try { const v = JSON.parse(js); return typeof v === 'number' ? v : null; } catch (e) { return null; } };
+  const strOf = (js) => { try { const v = JSON.parse(js); return typeof v === 'string' ? v : ''; } catch (e) { return ''; } };
+  function sourcesOf(field, kind, itemId) {
+    const S0 = S; const val = () => { try { return fieldValue(field, kind, itemId); } catch (e) { return null; } }; const v0 = val() || ''; const n0 = numOf(v0); const isDate = /^\d{2}\/\d{2}\/\d{4}$/.test(strOf(v0)); const ids = [], part = {}, items = {}; let presence = false, own = false;
+    /* verändert das Feld sich, wenn die Werte dieses Belegs (dieses Eintrags) sich ein wenig verändern? */
+    const moves = (docId, itemId2) => (n0 !== null ? [1, -1] : [0]).some((mode) => { const x = stateNudged(S0, docId, mode, itemId2); if (!x) return false; S = x; const v1 = val(); if (v1 === null || v1 === v0) return false; return n0 !== null || isDate || v1.includes(MARK); });
+    try {
+      if (v0 !== '') S0.docs.forEach((d) => { if (moves(d.id)) ids.push(d.id); });
+      /* Datei mit mehreren Belegen: welche Einträge daraus gehören zu diesem Feld? */
+      ids.forEach((id) => { const its = itemsOfDoc(S0, id); const hit = its.length > 1 ? its.filter((it) => moves(id, it.id)) : its; items[id] = { all: its.length, hit: (hit.length ? hit : its).map((it) => it.id) }; });
+      /* Anteil eines Belegs an einer Summe: Wert mit Beleg minus Wert ohne ihn */
+      if (n0 !== null) ids.forEach((id) => { S = stateWithout(S0, id); const v1 = val(); if (v1 === null) return; const n1 = v1 === '' ? 0 : numOf(v1); if (n1 !== null) part[id] = Math.round((n0 - n1) * 100) / 100; });
+      /* kein Beleg bestimmt den Betrag: Gäbe es das Feld ohne alle Belege trotzdem? Wenn nicht, ist es eine Pauschale, ein Freibetrag oder ein Höchstbetrag */
+      if (!ids.length && v0 !== '') { own = moves(null); if (!own) { S = stateWithout(S0, S0.docs.map((d) => d.id)); const v1 = val(); presence = v1 !== null && v1 !== v0; } }      /* own: der Wert ist deine eigene Angabe (von Hand eingetragen oder geändert) */
+    } finally { S = S0; }
+    return { ids, value: v0, part, presence, own, items };
   }
   const VIEW = {};
-  function pageOf(d, value) { let v = value; try { v = JSON.parse(value); } catch (e) { /* Text */ } const pages = String((d && d.text) || '').split(/\n?--- Seite \d+ ---\n?/).filter((x) => x.trim()); if (pages.length < 2 || v === '' || v === null || v === undefined) return 0; let pats = [];
-    if (typeof v === 'number') { const a = Math.abs(v), f = a.toFixed(2), [i, c] = f.split('.'); const g = (sep) => i.replace(/\B(?=(\d{3})+(?!\d))/g, sep); pats = [g('.') + ',' + c, g(' ') + ',' + c, i + ',' + c, g(' ') + '.' + c, g(',') + '.' + c, i + '.' + c]; } else pats = [String(v).slice(0, 14)];
-    const k = pages.findIndex((t) => pats.some((p) => p && t.includes(p))); return k + 1; }
-  function pageOfAny(d, value) { if (!d) return false; let v = value; try { v = JSON.parse(value); } catch (e) { /* Text */ } if (typeof v !== 'number' || !(Math.abs(v) > 0)) return false; const a = Math.abs(v).toFixed(2), [i, c] = a.split('.'); const g = (sep) => i.replace(/\B(?=(\d{3})+(?!\d))/g, sep); const t = String(d.text || ''); return [g('.') + ',' + c, g(' ') + ',' + c, i + ',' + c, g(' ') + '.' + c, g(',') + '.' + c, i + '.' + c].some((p) => t.includes(p)); }
-  async function loadViewer(id) { if (!VIEW[id]) { const d = S.docs.find((x) => x.id === id); let urls = []; try { const f = d && d.kept ? await Files.get(id) : null; if (f && isPdfFile(f)) { const r = await pdfToInputs(f, 30, 1500); urls = r.imgs.map((b) => URL.createObjectURL(b)); } else if (f) urls = [URL.createObjectURL(f)]; } catch (e) { urls = []; } VIEW[id] = { urls }; } if (UI.viewer) render(); }
-  function showSource(field, kind, quiet) {
-    let ids = [], value = ''; try { if (kind === '190') { const set = new Set(); S.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((i) => { if (i.docId) set.add(i.docId); Object.keys(i.patches || {}).forEach((id) => set.add(id)); }); ids = S.docs.filter((d) => set.has(d.id) && !d.prev).map((d) => d.id); } else { const r = sourcesOf(field); value = r.value; const withVal = r.ids.filter((id) => pageOfAny(S.docs.find((d) => d.id === id), value)); ids = (withVal.length ? withVal : r.ids).slice(0, 8); } } catch (e) { ids = []; }      /* steht der Wert wörtlich in einem der Belege, zählen nur diese – sonst alle, die das Feld beeinflussen (Summen) */
-    if (!ids.length && quiet) return;      /* Klick ins Formular auf ein Feld ohne Beleg (Name, Anschrift …): nichts öffnen, das Feld bleibt einfach bearbeitbar */
-    UI.viewer = { field, kind, ids, idx: 0, value }; render(); if (ids.length) loadViewer(ids[0]);
+  /* Seiten des gelesenen Texts mit ihrer Seitenzahl */
+  function docPages(d) { const parts = String((d && d.text) || '').split(/\n?--- Seite (\d+) ---\n?/); const out = []; if (parts[0] && parts[0].trim()) out.push({ n: 1, t: parts[0] }); for (let i = 1; i < parts.length; i += 2) if ((parts[i + 1] || '').trim()) out.push({ n: +parts[i], t: parts[i + 1] }); return out; }
+  function pageOf(d, value) { let v = value; if (typeof v === 'string') { try { v = JSON.parse(value); } catch (e) { /* Text */ } } const pages = docPages(d); if (pages.length < 2 || v === '' || v === null || v === undefined) return 0;
+    const p = typeof v === 'number' ? pages.find((x) => hasAmount(x.t, v)) : pages.find((x) => findText(x.t, v)); return p ? p.n : 0; }
+  function pageOfAny(d, value) { if (!d) return false; const v = typeof value === 'number' ? value : numOf(value); if (v !== null) return hasAmount(d.text, v); const sv = strOf(value); return sv ? findText(d.text, sv) : false; }
+  /* Datei mit mehreren Belegen (Sammel-Scan): die Seiten, auf denen die Angaben der betroffenen Einträge stehen. Gewertet wird je Seite, wie viele Angaben des Eintrags (Vertragsnummer, Betrag, Daten) dort vorkommen. */
+  function pagesOfItems(d, its, value) {
+    const pages = docPages(d); if (pages.length < 2 || !its.length) return null; const sel = new Set();
+    its.forEach((it) => { const needles = []; const walk = (v, k) => { if (k === 'doc') return; if (typeof v === 'number') { if (Math.abs(v) >= 1) needles.push([(t) => hasAmount(t, v), 2]); } else if (typeof v === 'string') { const t = v.trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(t)) { const [y, m, dd] = t.split('-'); needles.push([(x) => findText(x, `${dd}/${m}/${y}`), 1]); } else t.split(/\s+[·+/]\s+|\s{2,}/).map((x) => normTxt(x.replace(/^vertrag\s+/i, '')).trim()).filter((x) => x.length >= 4).forEach((x) => needles.push([(tx) => normTxt(tx).includes(x), /\d{3}/.test(x) ? 3 : 1])); } else if (Array.isArray(v)) v.forEach((x) => walk(x)); else if (v && typeof v === 'object') Object.keys(v).forEach((kk) => walk(v[kk], kk)); };
+      walk(it.data || {}); if (!needles.length) return; const score = pages.map((p) => needles.reduce((a, [f, w]) => a + (f(p.t) ? w : 0), 0)); const best = Math.max.apply(null, score); if (!(best > 0)) return; pages.forEach((p, i) => { if (score[i] >= best * 0.7) sel.add(p.n); }); });
+    /* steht der Wert des Feldes selbst auf einem Teil dieser Seiten, genügen diese */
+    const n = numOf(value), sv = strOf(value); const exact = pages.filter((p) => sel.has(p.n) && (n !== null ? hasAmount(p.t, n) : sv ? findText(p.t, sv) : false)).map((p) => p.n); const out = (exact.length ? exact : Array.from(sel)).sort((a, b) => a - b);
+    return out.length && out.length < pages.length ? out : null;
+  }
+  async function loadViewer(id) { if (!VIEW[id]) { const d = S.docs.find((x) => x.id === id); let urls = []; try { const f = d && d.kept ? await Files.get(id) : null; if (f && isPdfFile(f)) { const r = await pdfToInputs(f, 60, 1500); urls = r.imgs.map((b) => URL.createObjectURL(b)); } else if (f) urls = [URL.createObjectURL(f)]; } catch (e) { urls = []; } VIEW[id] = { urls }; } if (UI.viewer) render(); }
+  /* Feldnummer wie gedruckt: Vordruck 100 „N.0743“ → 743, „N.1470“ → 1470; Anlage 190/210 „A.p2218“ → 218 (p + Seite + Nummer) */
+  const fieldNo = (field) => { const m = /^[A-Za-z]+\.p\d(\d{3}[a-z]?)$/.exec(String(field)); return m ? m[1] : String(field).replace(/^[A-Za-z]+\.(p\d)?/, '').replace(/^0+(?=\d)/, '').replace(/_/g, ' '); };
+  /* ausgefülltes Formular des Vorjahres (ohne lesbaren Text): Das Feld steht dort auf derselben Seite wie im Formular dieses Jahres */
+  function prevPage(d, field, kind) { if (!d || !d.prev || d.text) return 0; const same = kind === '190' ? /190/.test(d.docType || '') : /Vordruck 100|Steuererkl/i.test(d.docType || ''); if (!same) return 0; const def = window.ASSETS && (kind === '190' ? window.ASSETS.def190 : window.ASSETS.def100); const f = def && def.fields.find((x) => x.n === field); return f && f.w && f.w[0] ? f.w[0][0] + 1 : 0; }
+  const isTotal = (field) => /^T\.p?\d+$/.test(String(field));
+  /* Zeigt die Belege zu einem Feld. Rückgabe: '' wenn die Anzeige offen ist oder nichts zu sagen ist, sonst ein kurzer Satz, warum es keinen Beleg gibt (für den Hinweis am Feld). */
+  function showSource(field, kind, quiet, itemId) {
+    let ids = [], value = '', part = {}, why = '', pages = {};
+    try {
+      const r = sourcesOf(field, kind, itemId); value = r.value; part = r.part; const docOf = (id) => S.docs.find((d) => d.id === id); const n = numOf(value); const itemOf = (id) => S.items.find((i) => i.id === id);
+      const withVal = r.ids.filter((id) => pageOfAny(docOf(id), value)); ids = withVal.length ? withVal : r.ids;      /* steht der Wert wörtlich in einem der Belege, zählen nur diese – sonst alle, die ihn bestimmen (Summen, berechnete Werte) */
+      /* Eigenheim: Zweck, Anschrift und Einzugsdatum stehen nicht auf der Zinsbescheinigung – sie sind aus der Erklärung des Vorjahres übernommen */
+      if (kind === '100' && n === null && ids.length && !withVal.length && ids.every((id) => { const d = docOf(id); return d && !d.prev && d.text && r.items[id] && r.items[id].hit.every((x) => (itemOf(x) || {}).type === 'homeLoan'); })) { const pv = S.docs.filter((d) => d.prev && /Vordruck 100|Steuererkl/i.test(d.docType || '')).map((d) => d.id); if (pv.length) ids = pv; }
+      /* Mietobjekt: Ein Jahreswert, der nur der Anlage des Vorjahres zugeschrieben ist, steht meist wörtlich in einem Beleg dieses Jahres (Herkunft ging bei einem früheren Neu-Lesen verloren) */
+      if (kind === '190' && n !== null && ids.length && (Math.abs(n) > 100 || Math.round(Math.abs(n) * 100) % 100) && !ids.some((id) => { const d = docOf(id); return d && !d.prev; })) { const cur = S.docs.filter((d) => !d.prev && d.step === 'rent' && pageOfAny(d, value)).map((d) => d.id); if (cur.length) ids = cur; }
+      ids = S.docs.filter((d) => ids.includes(d.id)).map((d) => d.id).slice(0, 8);
+      /* Datei mit mehreren Belegen: nur die Seiten des passenden Belegs zeigen */
+      ids.forEach((id) => { const info = r.items[id]; const d = docOf(id); if (!info || !d || !/^\d+ Belege in einer Datei/.test(d.docType || '') || info.all < 2 || info.hit.length >= info.all) return; const pg = pagesOfItems(d, info.hit.map(itemOf).filter(Boolean), value); if (pg) pages[id] = pg; });
+      /* ausgefülltes Formular des Vorjahres: nur die Seite mit demselben Feld */
+      ids.forEach((id) => { const d = docOf(id); const pg = prevPage(d, field, kind); if (pg) pages[id] = [pg]; });
+      if (!ids.length && n !== null) { const no = fieldNo(field); why = r.own ? `Feld ${no} ist deine eigene Angabe. Dazu gibt es keinen Beleg im Programm.` : r.presence ? `Feld ${no} steht so auf keinem Beleg: Es ist eine Pauschale, ein Freibetrag, ein Höchstbetrag oder ein berechneter Wert.` : `Zu Feld ${no} gibt es keinen Beleg: Der Betrag ist deine eigene Angabe oder wird berechnet.`; }
+    } catch (e) { ids = []; }
+    if (isTotal(field)) { ids = []; pages = {}; why = `Feld ${fieldNo(field)} wird berechnet: Summe oder Übertrag aus anderen Feldern. Dafür gibt es keinen eigenen Beleg.`; }
+    if (!ids.length && quiet && !UI.viewer) return why;      /* Klick ins Formular auf ein Feld ohne Beleg: nichts öffnen (Name, Anschrift … bleiben einfach bearbeitbar); bei Beträgen sagt ein Hinweis am Feld, warum */
+    UI.viewer = { field, kind, ids, idx: 0, value, part, why, pages, whole: {} }; render(); if (ids.length) loadViewer(ids[0]);      /* eine offene Anzeige folgt immer dem angeklickten Feld – sonst bliebe der Beleg des vorigen Feldes stehen */
+    return '';
   }
   function vViewer() {
-    const v = UI.viewer; const docs = v.ids.map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); const d = docs[v.idx] || null; const no = String(v.field).replace(/^[A-Za-z]+\.p?0*/, ''); let body = '', pg = 0;
-    if (!d) body = '<p class="hint">Zu diesem Feld gibt es keinen Beleg: Der Wert kommt aus deinen eigenen Angaben, aus der Erklärung des Vorjahres oder wird berechnet.</p>';
-    else { const c = VIEW[d.id]; pg = pageOf(d, v.value); body = !c ? '<p class="hint">Beleg wird geladen …</p>' : c.urls.length ? c.urls.map((u, i) => `<img class="docpage${pg === i + 1 ? ' hit' : ''}" src="${u}" alt="Seite ${i + 1}">`).join('') : `<p class="hint">Die Datei liegt nicht auf diesem Gerät. Gelesener Text:</p><pre class="doctext">${esc(String(d.text || '').slice(0, 20000))}</pre>`; }
-    return `<section class="viewer"><div class="btnrow"><button class="btn" id="closeViewer">← Zurück</button><b class="vfield">Feld ${esc(no)}</b></div>${docs.length > 1 ? `<div class="vtabs">${docs.map((x, i) => `<button class="btn sm ${i === v.idx ? 'primary' : ''}" data-vdoc="${i}">${esc(String(x.name || x.docType).replace(/\.[A-Za-z0-9]{2,5}$/, ''))}</button>`).join('')}</div>` : ''}${d ? `<div class="doc-t"><b>${esc(d.docType || 'Beleg')}</b> · ${esc(d.name)}${pg ? ' · Seite ' + pg : ''}</div>` : ''}<div class="docview">${body}</div></section>`;
+    const v = UI.viewer; const docs = v.ids.map((id) => S.docs.find((d) => d.id === id)).filter(Boolean); const d = docs[v.idx] || null; const no = fieldNo(v.field); let body = '', pg = 0, cut = ''; const n = numOf(v.value); const fmt = (x) => new Intl.NumberFormat('de-LU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x); const shown = n !== null ? fmt(n) : strOf(v.value);
+    const pt = d && v.part ? v.part[d.id] : undefined; const partial = d && n !== null && typeof pt === 'number' && Math.abs(pt) > 0.004 && Math.abs(pt - n) > 0.004 && docs.length > 1;
+    if (!d) body = `<p class="hint vnote">${esc(v.why || 'Zu diesem Feld gibt es keinen Beleg: Der Wert kommt aus deinen eigenen Angaben, aus der Erklärung des Vorjahres oder wird berechnet.')}</p>`;
+    else { const c = VIEW[d.id]; pg = pageOf(d, v.value) || (partial ? pageOf(d, pt) : 0) || prevPage(d, v.field, v.kind); const only = v.pages && v.pages[d.id] && !(v.whole && v.whole[d.id]) ? v.pages[d.id] : null; const total = c ? c.urls.length : 0;
+      if (only && pg && !only.includes(pg)) pg = 0;
+      if (c && total > 1 && v.pages && v.pages[d.id]) cut = only ? `<p class="hint vcut">${d.prev && !d.text ? `Formular des Vorjahres (${total} Seiten). Gezeigt wird nur Seite ${only.join(', ')} mit demselben Feld.` : `Die Datei enthält mehrere Belege (${total} Seiten). Gezeigt ${only.length === 1 ? 'wird nur Seite' : 'werden nur die Seiten'} ${only.join(', ')} mit dem passenden Beleg.`} <button class="btn sm" data-vwhole="1">Ganze Datei zeigen</button></p>` : `<p class="hint vcut">Ganze Datei (${total} Seiten). <button class="btn sm" data-vwhole="0">Nur den passenden Beleg zeigen</button></p>`;
+      body = !c ? '<p class="hint">Beleg wird geladen …</p>' : c.urls.length ? c.urls.map((u, i) => (only && !only.includes(i + 1) ? '' : `<img class="docpage${pg === i + 1 ? ' hit' : ''}" data-page="${i + 1}" src="${u}" alt="Seite ${i + 1}">`)).join('') : (d.text ? `<p class="hint">Die Datei liegt nicht auf diesem Gerät. Gelesener Text:</p><pre class="doctext">${esc((only ? docPages(d).filter((p) => only.includes(p.n)).map((p) => p.t).join('\n') : String(d.text || '')).slice(0, 20000))}</pre>` : `<p class="hint vnote">${d.prev ? 'Der Wert ist aus diesem Formular des Vorjahres übernommen' + (pg ? ' (dort Seite ' + pg + ', dasselbe Feld)' : '') + '. ' : ''}Die Datei ist nicht im Programm gespeichert. Lade sie noch einmal hoch (⬆ Belege hochladen), dann wird sie hier gezeigt.</p>`); }
+    const sum = docs.length > 1 && n !== null && !docs.some((x) => pageOfAny(x, v.value));
+    return `<section class="viewer"><div class="btnrow"><button class="btn" id="closeViewer">← Zurück</button><b class="vfield">Feld ${esc(no)}${shown ? ' · ' + esc(shown.replace(new RegExp(MARK, 'g'), '')) : ''}</b></div>${sum ? `<p class="hint vsum">Der Betrag setzt sich aus ${docs.length} Belegen zusammen.</p>` : ''}${docs.length > 1 ? `<div class="vtabs">${docs.map((x, i) => `<button class="btn sm ${i === v.idx ? 'primary' : ''}" data-vdoc="${i}">${esc(String(x.name || x.docType).replace(/\.[A-Za-z0-9]{2,5}$/, ''))}</button>`).join('')}</div>` : ''}${d ? `<div class="doc-t"><b>${esc(d.docType || 'Beleg')}</b> · ${esc(d.name)}${d.prev ? ' · aus dem Vorjahr übernommen' : ''}${partial ? ' · Anteil ' + esc(fmt(pt)) : ''}${pg ? ' · Seite ' + pg : ''}</div>` : ''}${cut}<div class="docview">${body}</div></section>`;
   }
   async function autoReread() {
     const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || ''));      /* auch rechnerisch geprüfte Belege: ein besserer Leser ordnet anders ein (Sitzstaat, Betriebsrente, Zinsvergütung) – der alte Stand bliebe sonst für immer stehen */      /* auch Belege mit von Hand geänderten Einträgen: diese Einträge bleiben unangetastet, die übrigen werden berichtigt */
@@ -2061,7 +2172,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); if (window.ServerSync) window.ServerSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
-  window.APP.showSource = showSource;
+  window.APP.showSource = showSource; window.APP.closeSource = () => { if (UI.viewer) { UI.viewer = null; render(); } }; window.APP.sourcesOf = sourcesOf;
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

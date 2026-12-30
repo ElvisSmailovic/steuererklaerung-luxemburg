@@ -282,6 +282,8 @@ body.dragging::after{content:attr(data-droplabel);position:fixed;inset:10px;z-in
 .docview{margin-top:8px}
 .docpage{display:block;width:100%;margin:0 0 10px;border:1px solid var(--line);background:#fff}
 .docpage.hit{outline:3px solid #e0a800;outline-offset:-3px}
+.ff.fjump{outline:3px solid #e0a800;outline-offset:1px}
+.viewer .vsum,.viewer .vcut{margin:6px 0 0}
 .doctext{white-space:pre-wrap;font-size:12px;line-height:1.4}
 #forms .ff.fauto{cursor:pointer}
 .app.viewing .side-top{display:none}

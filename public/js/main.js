@@ -64,6 +64,8 @@
   function formEstimate() {
     const r = window.APP.compute(); const res = r.out[V.decl]; if (!res) return null; const s = res.summary; const v = view100.store.v; const n = (k) => +window.FormKit.parseNum(v[k]) || 0;
     const ri = n('T.2038'); if (ri <= 0 && !s.ria) return null;
+    /* Formular unverändert und gleiches Einkommen wie in der Berechnung: dieselben Zahlen wie links zeigen. Die Nachrechnung unten kennt die Grenze der Anrechnung ausländischer Quellensteuer nicht (Feld 1907 enthält den vollen Betrag) und wich deshalb ab. */
+    if (!view100.manualList().length && Math.abs(ri - s.revImp) <= 1 && typeof s.taxTotal === 'number') return { tax: s.taxTotal, solde: typeof s.soldeInklCadep === 'number' ? s.soldeInklCadep : s.solde + (s.cadep || 0), ri, cls: s.cls, diff: false };
     const T = window.TaxEngine.impot(Math.max(0, ri - s.abat), s.cls, s.exemptTotal);
     const ded = n('N.1901') + n('N.1902') + n('N.1903') + n('N.1904') + n('N.1905') + n('N.1906') + n('N.1907') + n('N.1908');
     const solde = T.total - s.credDue + s.credPaid - ded - s.avances + s.cadep;
@@ -166,8 +168,16 @@
     view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
     view100.render($('#f100'), LABELS100);
     document.addEventListener('click', onClick); document.addEventListener('change', onChange); $('#forms').addEventListener('focusin', onFocus);
-    /* Klick auf ein aus Belegen ausgefülltes Feld: links daneben den Beleg zeigen, aus dem der Wert stammt */
-    $('#forms').addEventListener('click', (e) => { const el = e.target.closest('.ff.fauto'); if (!el || !window.APP || !window.APP.showSource) return; const in100 = !!el.closest('#f100'); const inst = in100 ? view100 : view190; const f = inst && inst.def.fields[+el.dataset.fi]; if (f) window.APP.showSource(f.n, in100 ? '100' : '190', true); });
+    /* Klick auf ein aus Belegen ausgefülltes Feld: links daneben den Beleg zeigen, aus dem der Wert stammt.
+       Felder 1001–1004 (Ergebnis der Vermietung) kommen aus der Anlage 190/210: dann rechts die Anlage öffnen – dort hat jedes Feld seinen Beleg.
+       Gibt es zu einem Betrag keinen Beleg (Pauschale, Freibetrag, Summe), sagt ein Hinweis am Feld, warum. */
+    $('#forms').addEventListener('click', (e) => {
+      const el = e.target.closest('.ff.fauto'); if (!el || !window.APP || !window.APP.showSource) return; const in100 = !!el.closest('#f100'); const inst = in100 ? view100 : view190; const f = inst && inst.def.fields[+el.dataset.fi]; if (!f) return;
+      if (in100 && /^N\.100[1-4]$/.test(f.n)) { const ax = annexList().filter((a) => a.item); if (ax.length) { window.APP.closeSource(); V.tab = ax[0].key; showTab(); const fi = view190.def.fields.findIndex((x) => x.n === 'A.p4443'); const tgt = fi >= 0 ? document.querySelector('#f190 [data-fi="' + fi + '"]') : null; if (tgt) { tgt.scrollIntoView({ block: 'center' }); tgt.classList.add('fjump'); setTimeout(() => tgt.classList.remove('fjump'), 2500); } msg(`Feld ${f.n.slice(2)} ist das Ergebnis der Anlage 190/210${ax.length > 1 ? ' (' + ax.length + ' Mietobjekte, je ein Reiter)' : ''}. Klicke hier in der Anlage auf ein Feld, um den Beleg dazu zu sehen.`); return; } }
+      const itemId = !in100 && V.tab.startsWith('r:') ? V.tab.slice(2) : null;
+      const why = window.APP.showSource(f.n, in100 ? '100' : '190', true, itemId);
+      if (why) setTimeout(() => showTip(why, el), 0);      /* erst nach dem allgemeinen Klick-Handler, der offene Hinweise schließt */
+    });
     $('#forms').addEventListener('scroll', hideTip); $('#forms').addEventListener('input', hideTip);      /* Hinweis verschwindet beim Tippen */
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
     document.documentElement.style.setProperty('--pw', V.pw + 'px');

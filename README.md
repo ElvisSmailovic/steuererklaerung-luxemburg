@@ -106,6 +106,20 @@ Liegt nur ein Stapel Belege vor, leitet das Programm den Haushalt selbst her –
 - **Klick auf ein grünes (aus Belegen ausgefülltes) Feld** teilt den Bildschirm: links der Beleg, aus dem der Wert stammt (`showSource`, `vViewer`), rechts das Formular. Herkunft ohne eigene Buchführung: Ein Beleg ist Quelle, wenn das Feld ohne ihn einen anderen Wert hätte (`sourcesOf`); steht der Wert wörtlich in einem Beleg, zählen nur diese. Die Seite mit dem Betrag ist markiert. Felder ohne Beleg öffnen nichts.
 - **„Alles herunterladen (ZIP)“** unter „Daten & Einstellungen“: alle gespeicherten Belege (nach Art benannt), die Projektdatei und eine Belegliste (`exportAll`, `zipStore` – ohne Zusatzbibliothek).
 
+## Beleganzeige: welcher Beleg gehört zu welchem Feld (30.12.2026)
+
+Vorgabe: Zu einem Feld erscheint nur der Beleg, aus dem der Wert wirklich stammt – bei einem Sammel-Scan nur dessen Seite.
+
+- **Herkunft** (`sourcesOf` in `side.js`): Zu jedem gespeicherten Wert steht fest, welcher Beleg ihn zuletzt gesetzt hat (`ownersOf`: Eintrag angelegt = `docId`, ergänzt = `patches`). Ein Beleg ist Quelle eines Feldes, wenn das Feld sich ändert, sobald man nur die Werte dieses Belegs leicht verändert (`nudge`: Beträge ± 11–29 Cent je Schlüssel, Texte mit unsichtbarem Zeichen, das im Feld wieder auftauchen muss).
+- **Kein Beleg**: Pauschalen, Freibeträge und überschrittene Höchstbeträge ändern sich dabei nicht – das Feld bekommt einen Hinweis statt eines Belegs. Summenfelder (`T.…`) ebenso. Von Hand geänderte Werte (`editedF`) gelten als eigene Angabe.
+- **Felder 1001–1004** öffnen rechts die Anlage 190/210; dort hat jedes Feld seinen Beleg (Klick übergibt das Mietobjekt an `showSource`).
+- **Sammel-Scan** (`docType` „N Belege in einer Datei“): `pagesOfItems` wählt die Seiten, auf denen die Angaben des betroffenen Eintrags stehen (Vertragsnummer, Betrag, Daten). „Ganze Datei zeigen“ blendet den Rest ein.
+- **Vorjahr**: Übernommene Werte (Kaufdaten, Abschreibung, Einzugsdatum, Zweck des Kredits) zeigen das Formular des Vorjahres auf der Seite desselben Feldes. Dafür bleibt die Datei des Vorjahres jetzt im Programm (`keepFile` nach dem Lesen); bei älteren Ständen einmal neu hochladen.
+- **Fehler bis 29.12.**: Die Belege wurden nacheinander statt einzeln weggelassen – nach dem ersten echten Beleg galt jeder weitere als Quelle. Außerdem blieb der Beleg des vorigen Feldes stehen, wenn das neue Feld keinen hatte.
+- **Achtung Namen**: `side.js` ist ein einziger Funktionsbereich. Eine zweite `function findAmount` hat den Beleg-Leser überschrieben (alle Tests ab 2c rot). Vor neuen Hilfsfunktionen: `grep -o "  function [A-Za-z0-9_]*(" public/js/side.js | sort | uniq -d` muss leer sein.
+- **Prüfung mit echten Belegen**: jedes automatisch gefüllte Feld anklicken und die gezeigten Belege und Seiten festhalten (223 Felder: 155 im Vordruck 100, 68 in der Anlage). Tests 45d, 46a–46e.
+- Der Kontrollwert „Laut Formular“ über dem Formular zeigt bei unverändertem Formular dieselbe Steuer wie links (vorher ohne die Grenze der Anrechnung ausländischer Quellensteuer).
+
 ## Neues Steuerjahr – was jedes Jahr zu prüfen ist
 
 Der neue Vordruck allein reicht nicht. Jedes Jahr ändern sich auch Beträge und Feldnummern:
