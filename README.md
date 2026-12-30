@@ -201,3 +201,12 @@ Vorher änderte ein rechts ins Formular getippter Betrag nur das Formularfeld �
 - **Schritte oben** (`#topbar`, `#steps`): eine Zeile über die ganze Breite, von links nach rechts; unter 980 px Breite zwei Reihen.
 - **„PDF öffnen“** (`fbView`, `viewPdf`) zeigt das Formular des offenen Reiters als ausgefülltes PDF in einem neuen Fenster. Das frühere „PDF öffnen“ (fremdes PDF ins Formular übernehmen) heißt **„PDF einlesen“** (`fbOpen`).
 - Die Knopfleiste wird nur neu gezeichnet, wenn sich ihr Inhalt ändert, und nie, während die Maustaste auf ihr gedrückt ist – sonst ging der Klick verloren, wenn vorher ein Formularfeld aktiv war.
+
+## Einreichen bei MyGuichet – was am 30.12.2026 feststand
+
+**Regel von Elvis (30.12.2026):** Das Programm erzeugt die Dateien direkt so, wie die Stelle sie annimmt, bei der sie hochgeladen werden. Die angebundene KI soll immer selbst nachschlagen, welche Dateien wo und in welchem Format hochgeladen werden können, und danach automatisch die richtigen Dokumente erstellen. (Stand: Das Nachschlagen durch die KI ist noch nicht gebaut; die Vorgaben von MyGuichet stehen hier von Hand.)
+
+- **Richtiger Vorgang:** `https://redirect.myguichet.lu/procedure/init/?serviceType=ACD_FORM100_2025&xlang=de` („Einkommensteuererklärung für das Jahr 2025 – Vordruck 100 (Einreichung im PDF-Format)“, so auf Guichet.lu verlinkt). `ACD_F100_2025` ist der Assistent, der alles neu abfragt. Im Katalog von MyGuichet heißen die Einträge anders als auf Guichet.lu und es gibt je Jahr einen – deshalb den Link nehmen, nicht suchen.
+- **Im Vorgang:** Das Hauptformular (leerer Vordruck, „Zu ergänzen und zu unterzeichnen“) wird durch das gespeicherte `Vordruck100_2025_….pdf` ersetzt; unter „Anlage“ kommen Anlage 190/210, Anlage 180 und die Belege. Unterschrieben wird das Hauptformular.
+- **Erfahrung:** Ein PDF aus der Programmversion vor der festen Darstellung wurde beim Ersetzen mit Fehler abgelehnt (Wortlaut nicht festgehalten); das PDF aus Version 3c7f98b2 (feste Darstellung, neu geschriebene Datei) wurde angenommen.
+- **Zweig `anhaengen-speichern`:** Entwurf, der wie Adobe Reader speichert (Eintragungen an die unveränderten Bytes des amtlichen Vordrucks anhängen, Signatur für Nutzungsrechte `/Perms /UR3` bleibt unberührt). 160 Tests, `qpdf --check` ohne Fehler – aber nicht gegen MyGuichet getestet. Erst nach einem erfolgreichen Probe-Upload übernehmen.
