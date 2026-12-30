@@ -1468,8 +1468,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const sel = (d) => `<select data-attsect="${d.id}" title="Zu welchem Teil der Erklärung gehört die Datei?">${ANH_ORDER.concat(['other']).map((k) => `<option value="${k}" ${(d.sect || 'other') === k ? 'selected' : ''}>${esc(anhSect(k)[0])}</option>`).join('')}</select>`;
       h += `<h3>1 · Formulare speichern</h3><p class="muted">Vordruck 100 und jede Anlage einzeln als PDF.</p>
         <div class="btnrow"><button class="btn primary" data-act="savePdf">Ausgefüllte PDFs speichern</button></div>
-        <h3>2 · Anhang für die Steuerverwaltung</h3><p class="muted">${nAtt} ${nAtt === 1 ? 'Beleg' : 'Belege'} in einer ZIP-Datei: neu nummeriert und benannt nach Teil der Erklärung, Seite und Feld; dazu ein Verzeichnis.</p>
-        <div class="btnrow"><button class="btn primary" data-act="saveAtt" ${nAtt ? '' : 'disabled'}>Anhang herunterladen (ZIP)</button></div>
+        <h3>2 · Anhang für die Steuerverwaltung</h3><p class="muted">${nAtt} ${nAtt === 1 ? 'Beleg' : 'Belege'}, nummeriert und benannt nach Teil der Erklärung, Seite und Feld, mit Verzeichnis. MyGuichet nimmt höchstens 20 Anlagen, jede unter 15 MB – dafür gibt es die Belege als PDF.</p>
+        <div class="btnrow"><button class="btn primary" data-act="saveAttPdf" ${nAtt ? '' : 'disabled'} title="Alle Belege hintereinander als PDF mit Verzeichnis vorn; bei mehr als 15 MB in mehreren Teilen">Belege für MyGuichet (PDF)</button><button class="btn" data-act="saveAtt" ${nAtt ? '' : 'disabled'} title="Jeder Beleg als eigene Datei – zum Ablegen oder für die Abgabe per Post">Belege einzeln (ZIP)</button></div>
         <h3>Weitere Anhänge <small class="muted">(werden nicht ausgelesen)</small></h3><p class="muted">Für Nachweise, die nur mitgeschickt werden: z. B. Steuerbescheinigung des Brokers oder eine Aufstellung der Dividendenbelege.</p>
         <div class="btnrow"><label class="btn" for="attIn">+ Datei nur als Anhang</label><input type="file" id="attIn" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" hidden></div>
         ${extra.length ? `<ul class="attlist">${extra.map((d) => `<li><span>${esc(d.name)}</span>${sel(d)}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen</button></li>`).join('')}</ul>` : ''}
@@ -1548,6 +1548,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.addtype) { const ty = d.addtype; const it = { id: uid(), y2025: true, type: ty, person: 'A', data: ty === 'rental' ? { mois: 12, quotePart: 100 } : ty === 'childcare' ? { mois: 12 } : ty === 'capital' ? { kind: 'dtt_div' } : {}, status: 'ok' }; S.items.push(it); UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; }
     if (d.act === 'savePdf') { if (window.FormSave) window.FormSave(); return; }
     if (d.act === 'saveAtt') { exportAttachments(); return; }
+    if (d.act === 'saveAttPdf') { exportAttachments(true).catch((e) => flash('Die PDF-Datei konnte nicht erstellt werden: ' + esc(e.message || e), 'warn')); return; }
     if (d.act === 'filed') { S.filed = S.filed ? '' : new Date().toISOString(); touch(); render(); return; }
     if (d.num) { UI.assign.val = d.num; render(); return; }
     if (d.showtext) { UI.assign = { doc: d.showtext, val: null }; render(); return; }
@@ -1983,7 +1984,50 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     try { const base = snap(); S0.docs.forEach((d) => { const hit = new Set(); [1, -1].forEach((m) => { const x = stateNudged(S0, d.id, m); if (!x) return; S = x; let r = null; try { r = snap(); } catch (e) { r = null; } S = S0; if (r) Object.keys(base).forEach((k) => { if (r[k] !== base[k]) hit.add(k); }); }); if (hit.size) out[d.id] = Array.from(hit).sort(); }); } finally { S = S0; }
     return out;
   }
-  async function exportAttachments() {
+  /* Alle Belege in EINER PDF-Datei: vorn ein Verzeichnis (Nummer, Beleg, Felder, ab Seite), dahinter die Belege in derselben Reihenfolge wie im ZIP.
+     Für Portale, die nur einzelne Dateien oder keine ZIP-Dateien annehmen. PDFs werden seitenweise übernommen, Fotos (JPG/PNG) auf ein A4-Blatt gesetzt. */
+  /* Vorgaben von MyGuichet (30.12.2026 am Vorgang selbst gesehen): höchstens 20 Anlagen, jede Datei unter 15 MB. */
+  const PORTAL = { maxFiles: 20, maxBytes: 15e6, target: 11.5e6, hard: 14.3e6 };
+  async function attachmentsPdf(files, head, miss) {
+    const L = window.PDFLib; if (!L) { flash('Die PDF-Bibliothek ist nicht geladen.', 'warn'); return; }
+    flash('Belege werden zu PDF-Dateien zusammengefügt …', 'info');
+    const A4 = [595.28, 841.89], PER = 26; let bad = 0, pagesAll = 0;
+    /* ein Teil: Verzeichnis vorn, dahinter die Belege; list = [{ f, no }] */
+    async function build(list, label) {
+      const out = await L.PDFDocument.create(); const font = out.embedStandardFont(L.StandardFonts.Helvetica), bold = out.embedStandardFont(L.StandardFonts.HelveticaBold); const okCh = new Map();
+      const safe = (t) => Array.from(String(t == null ? '' : t)).map((ch) => { if (!okCh.has(ch)) { let ok = true; try { font.encodeText(ch); } catch (e) { ok = false; } okCh.set(ch, ok); } return okCh.get(ch) ? ch : (ch === '\u2013' || ch === '\u2014' ? '-' : '?'); }).join('');
+      const fit = (t, f, size, w) => { let x = safe(t); if (f.widthOfTextAtSize(x, size) <= w) return x; while (x.length > 3 && f.widthOfTextAtSize(x + '…', size) > w) x = x.slice(0, -1); return x + '…'; };
+      const nIdx = Math.max(1, Math.ceil(list.length / PER)); const idxPages = []; for (let i = 0; i < nIdx; i++) idxPages.push(out.addPage(A4)); const rows = []; let failed = 0;
+      for (const it of list) {
+        const f = it.f; const start = out.getPageCount() + 1; let added = 0;
+        try {
+          if (f.ext === '.pdf') { const src = await L.PDFDocument.load(f.data, { ignoreEncryption: true, updateMetadata: false }); const pages = await out.copyPages(src, src.getPageIndices()); pages.forEach((pg) => { out.addPage(pg); added++; }); }
+          else if (/^\.(jpe?g|png)$/.test(f.ext)) { const img = f.ext === '.png' ? await out.embedPng(f.data) : await out.embedJpg(f.data); const pg = out.addPage(A4); const k = Math.min((A4[0] - 40) / img.width, (A4[1] - 60) / img.height, 1.5); pg.drawImage(img, { x: (A4[0] - img.width * k) / 2, y: (A4[1] - img.height * k) / 2, width: img.width * k, height: img.height * k }); added = 1; }
+        } catch (e) { added = 0; }
+        if (!added) { failed++; rows.push({ it, start: 0, n: 0 }); continue; }
+        rows.push({ it, start, n: added });
+        /* kleine Kennzeichnung am unteren Rand der ersten Seite: welcher Beleg das ist */
+        try { const pg = out.getPage(start - 1); const { width } = pg.getSize(); const lab = fit(`Anlage ${String(it.no).padStart(2, '0')} - ${f.name.replace(/^\d+\s+/, '').replace(/\.[A-Za-z0-9]+$/, '')}`, font, 6.5, width - 24); const tw = font.widthOfTextAtSize(lab, 6.5); pg.drawRectangle({ x: 10, y: 4, width: tw + 6, height: 10, color: L.rgb(1, 1, 1), opacity: 0.85 }); pg.drawText(lab, { x: 13, y: 7, size: 6.5, font, color: L.rgb(0.25, 0.25, 0.25) }); } catch (e) { /* ohne Kennzeichnung */ }
+      }
+      idxPages.forEach((pg, pi) => {
+        let y = A4[1] - 56; const x0 = 40, wAll = A4[0] - 80;
+        if (pi === 0) { pg.drawText(safe((head[0] || 'Anhang zur Einkommensteuererklärung') + (label ? ' – ' + label : '')), { x: x0, y, size: 13, font: bold }); y -= 18; pg.drawText(fit(head[1] || '', font, 10, wAll), { x: x0, y, size: 10, font }); y -= 14; pg.drawText(safe((head[2] || '') + ' · ' + list.length + (list.length === 1 ? ' Beleg' : ' Belege') + ' · ' + out.getPageCount() + ' Seiten'), { x: x0, y, size: 9, font, color: L.rgb(0.35, 0.35, 0.35) }); y -= 24; }
+        else { pg.drawText(safe('Verzeichnis (Fortsetzung)'), { x: x0, y, size: 11, font: bold }); y -= 22; }
+        pg.drawText('Nr.', { x: x0, y, size: 8, font: bold }); pg.drawText('Beleg', { x: x0 + 28, y, size: 8, font: bold }); pg.drawText('ab Seite', { x: x0 + wAll - 38, y, size: 8, font: bold }); y -= 5; pg.drawLine({ start: { x: x0, y }, end: { x: x0 + wAll, y }, thickness: 0.6, color: L.rgb(0.6, 0.6, 0.6) }); y -= 13;
+        rows.slice(pi * PER, (pi + 1) * PER).forEach((r) => { const f = r.it.f; pg.drawText(String(r.it.no).padStart(2, '0'), { x: x0, y, size: 9, font: bold }); pg.drawText(fit(f.name.replace(/^\d+\s+/, '').replace(/\.[A-Za-z0-9]+$/, '').replace(/ - (Anlage 190 )?Feld(er)? .*$/, ''), font, 9, wAll - 80), { x: x0 + 28, y, size: 9, font }); pg.drawText(r.n ? String(r.start) : '-', { x: x0 + wAll - 30, y, size: 9, font }); y -= 11; pg.drawText(fit((f.sect ? f.sect + (f.felder ? ' · ' : '') : '') + (f.felder || '') + (r.n ? '' : ' · nicht eingefügt (Format)'), font, 7.5, wAll - 80), { x: x0 + 28, y, size: 7.5, font, color: L.rgb(0.35, 0.35, 0.35) }); y -= 15; });
+      });
+      return { bytes: await out.save(), pages: out.getPageCount(), failed, n: rows.filter((r) => r.n).length };
+    }
+    /* Aufteilen: der Reihe nach, je Teil höchstens ~11,5 MB an Belegen; wird ein Teil trotzdem zu groß, wird er halbiert */
+    const all = files.map((f, i) => ({ f, no: i + 1 })); let groups = []; { let cur = [], sum = 0; all.forEach((it) => { const sz = it.f.data.length; if (cur.length && sum + sz > PORTAL.target) { groups.push(cur); cur = []; sum = 0; } cur.push(it); sum += sz; }); if (cur.length) groups.push(cur); }
+    let results = []; for (let round = 0; round < 6; round++) { results = []; let again = false; const next = []; for (const g of groups) { const r = await build(g, ''); if (r.bytes.length > PORTAL.hard && g.length > 1) { const h = Math.ceil(g.length / 2); next.push(g.slice(0, h), g.slice(h)); again = true; } else { next.push(g); results.push(r); } } groups = next; if (!again) break; }
+    if (groups.length > 1) { results = []; for (let i = 0; i < groups.length; i++) results.push(await build(groups[i], `Teil ${i + 1} von ${groups.length}`)); }
+    const year = S.year || 2025; const names = results.map((r, i) => (results.length === 1 ? `Belege Steuererklaerung ${year}.pdf` : `Belege Steuererklaerung ${year} - Teil ${i + 1} von ${results.length}.pdf`)); let tooBig = 0;
+    for (let i = 0; i < results.length; i++) { const r = results[i]; bad += r.failed; pagesAll += r.pages; if (r.bytes.length >= PORTAL.maxBytes) tooBig++; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.bytes], { type: 'application/pdf' })); a.download = names[i]; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); if (i < results.length - 1) await new Promise((res) => setTimeout(res, 900)); }
+    S.attSaved = new Date().toISOString(); touch(); const mb = (n) => (n / 1e6).toFixed(1).replace('.', ',') + ' MB';
+    flash(`Belege für MyGuichet gespeichert: <b>${results.length === 1 ? 'eine PDF-Datei' : results.length + ' PDF-Dateien'}</b> (${results.map((r, i) => esc(names[i]) + ' – ' + mb(r.bytes.length)).join('; ')}), zusammen ${results.reduce((n, r) => n + r.n, 0)} Belege auf ${pagesAll} Seiten.${results.length > 1 ? ' Erlaubt der Browser nur einen Download, die Frage nach „mehreren Dateien“ bestätigen.' : ''}${tooBig ? ' <b>' + tooBig + ' Datei(en) sind über 15 MB</b> – ein einzelner Beleg ist zu groß; ihn kleiner einscannen.' : ''}${bad ? ' ' + bad + ' Datei(en) ließen sich nicht einfügen (Format) – sie stehen im Verzeichnis und liegen im ZIP.' : ''}${miss ? ' ' + miss + ' Belege fehlen, weil ihre Datei nicht auf diesem Gerät liegt.' : ''}`, bad || miss || tooBig ? 'warn' : 'info');
+  }
+  async function exportAttachments(asPdf) {
     const enc = new TextEncoder(); let fields = {}; try { fields = fieldsByDoc(); } catch (e) { fields = {}; }
     /* Der Teil richtet sich nach den Feldern, die der Beleg bestimmt (ein Autokredit gehört zu Seite 14, auch wenn er beim Eigenheim abgelegt wurde); bei Gleichstand und ohne Felder nach dem Schritt, in dem er liegt */
     const bySect = (n) => (n >= 601 && n <= 699 ? 'self' : n >= 701 && n <= 799 ? 'salary' : n >= 901 && n <= 999 ? 'cap' : n >= 1021 && n <= 1099 ? 'home' : n >= 1401 && n <= 1499 ? 'ins' : n >= 1501 && n <= 1599 ? 'vors' : n >= 1701 && n <= 1799 ? 'kids' : '');
@@ -1999,10 +2043,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       const fl = fields[d.id] || []; const f100 = fl.filter((x) => x.startsWith('100|')).map((x) => x.slice(6).replace(/^0+/, '')), f190 = fl.filter((x) => x.startsWith('190|')).map((x) => fieldNo(x.slice(4)));
       const short = (arr) => arr.slice(0, 5).join(' ') + (arr.length > 5 ? ' usw' : ''); const det = [f100.length ? (f100.length === 1 ? 'Feld ' : 'Felder ') + short(f100) : '', f190.length ? 'Anlage 190 ' + (f190.length === 1 ? 'Feld ' : 'Felder ') + short(f190) : ''].filter(Boolean).join(' - ');
       let nm = `${String(k).padStart(2, '0')} ${plainName(sect)} - ${art}${det ? ' - ' + det : ''}`.slice(0, 120).trim() + ext; while (used.has(nm.toLowerCase())) nm = nm.slice(0, -ext.length) + ' b' + ext; used.add(nm.toLowerCase());
-      files.push({ name: nm, data: new Uint8Array(await f.arrayBuffer()) });
+      files.push({ name: nm, data: new Uint8Array(await f.arrayBuffer()), ext, sect: sect + (page ? ', ' + page : ''), felder: [f100.length ? 'Vordruck 100: ' + f100.join(', ') : '', f190.length ? 'Anlage 190/210: ' + f190.join(', ') : ''].filter(Boolean).join('; ') || (d.attach ? 'Nachweis' : '') });
       lines.push(`${String(k).padStart(2, '0')}  | ${nm} | ${sect}${page ? ', ' + page : ''} | ${[f100.length ? 'Vordruck 100: ' + f100.join(', ') : '', f190.length ? 'Anlage 190/210: ' + f190.join(', ') : ''].filter(Boolean).join('; ') || (d.attach ? 'Nachweis' : '–')} | ${d.name}`);
     }
     if (!files.length) { flash('Kein Beleg ist auf diesem Gerät gespeichert – es gibt nichts für den Anhang.', 'warn'); return; }
+    if (asPdf) { await attachmentsPdf(files, [lines[0], lines[1], lines[2]], miss); return; }
     const n = files.length; files.unshift({ name: '00 Verzeichnis der Anhaenge.txt', data: enc.encode('\ufeff' + lines.join('\r\n')) });
     const a = document.createElement('a'); a.href = URL.createObjectURL(zipStore(files)); a.download = `Anhang Steuererklaerung ${S.year || 2025}.zip`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
     S.attSaved = new Date().toISOString(); touch();
@@ -2016,16 +2061,16 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return `<div class="need"><b>Das brauchst du</b><ul>
         <li>LuxTrust (App LuxTrust Mobile, Token oder Smartcard) oder den luxemburgischen Personalausweis mit Lesegerät${two ? ` – für dich und für ${esc(pa)}` : ''}.</li>
         <li>Die PDFs aus Schritt ${stepIndex('save') + 1}: ${forms.map(esc).join(', ')}.</li>
-        <li>Den Anhang aus Schritt ${stepIndex('save') + 1}, <b>entpackt</b> in einen Ordner (Rechtsklick auf die ZIP-Datei → „Alle extrahieren“).</li></ul></div>
+        <li>Die Belege als PDF aus Schritt ${stepIndex('save') + 1} („Belege für MyGuichet (PDF)“).</li></ul></div>
       <ol class="howto guichet">
         <li><b>Anmelden.</b> ${link('https://www.myguichet.lu', 'myguichet.lu')} öffnen, mit LuxTrust oder Personalausweis anmelden, den <b>privaten Bereich</b> wählen.</li>
         <li><b>Vorgang öffnen.</b> Direkt über diesen Link (so steht er auf Guichet.lu): <a href="https://redirect.myguichet.lu/procedure/init/?serviceType=ACD_FORM100_2025&amp;xlang=de" target="_blank" rel="noopener"><b>Einkommensteuererklärung für das Jahr 2025 – Vordruck 100 (Einreichung im PDF-Format)</b></a>. Nach dem Anmelden den privaten Bereich wählen. <b>Nicht</b> den Vorgang ohne den Zusatz „(Einreichung im PDF-Format)“ nehmen: Das ist der Assistent, der alles neu abfragt. Im Katalog gibt es außerdem je Jahr einen eigenen Eintrag – es muss 2025 sein.</li>
-        <li><b>Formular hochladen.</b> Die gespeicherte Datei „Vordruck100_2025_….pdf“ als Formular des Vorgangs hochladen.</li>
+        <li><b>Hauptformular einsetzen.</b> Im Vorgang steht ein leeres Formular („Zu ergänzen und zu unterzeichnen“). Es über das Menü „…“ durch die gespeicherte Datei „Vordruck100_2025_….pdf“ ersetzen (aktualisieren) – nichts neu eintippen. Danach das Formular einmal öffnen und prüfen, dass die Werte drinstehen.</li>
         <li><b>Unterschreiben.</b> „Die Dokumente unterzeichnen“ anklicken. Es öffnet sich das Portal eSign – dort mit LuxTrust bestätigen. Eine Unterschrift von Hand auf Seite 20 ist bei MyGuichet nicht nötig.</li>
         ${two ? `<li><b>Zweite Unterschrift (Zusammenveranlagung).</b> Beide müssen unterschreiben. Zwei Wege:
           <ul><li><b>${esc(pa)} hat selbst LuxTrust:</b> Nach deiner Unterschrift und dem Anhängen der Belege „Dem zweiten Unterzeichner zuweisen“ wählen, die Kennung des privaten Bereichs von ${esc(pa)} eingeben, „Überprüfen“ und dann „Zwecks Unterschrift weiterleiten“. Die Kennung findet ${esc(pa)} im eigenen MyGuichet-Bereich mit einem Klick auf den Namen oben in der Kopfzeile. ${esc(pa)} meldet sich danach selbst an, öffnet den Vorgang unter „In Vorbereitung“, klickt „Unterschreiben“, dann „Die Dokumente unterzeichnen“ und zum Schluss zweimal „Übermitteln“.</li>
           <li><b>${esc(pa)} hat kein LuxTrust:</b> Den „Mandatsvertrag (Formular 101)“ ausfüllen, von ${esc(pa)} unterschreiben lassen, einscannen und als Anlage beifügen. Du unterschreibst dann zweimal mit deinem LuxTrust: erst „Die Dokumente unterzeichnen“, danach „Unterschreiben“ für die zweite Unterschrift.</li></ul></li>` : ''}
-        <li><b>Belege anhängen.</b> Alle Dateien aus dem entpackten Anhang-Ordner markieren und mit der Maus in das Anlagenfeld ziehen${forms.length > 1 ? `, ebenso ${forms.slice(1).map(esc).join(' und ')}` : ''}. MyGuichet schlägt je Datei einen Anlagentyp vor – kurz prüfen, dann „Bestätigen“. Das Verzeichnis „00 Verzeichnis der Anhaenge.txt“ zeigt, welche Datei zu welchem Feld gehört.</li>
+        <li><b>Anlagen hinzufügen.</b> Unter „Anlage“ hochladen: die Datei(en) „Belege Steuererklaerung 2025 ….pdf“ aus Schritt 13${forms.length > 1 ? ` und ${forms.slice(1).map(esc).join(' und ')}` : ''}. MyGuichet nimmt höchstens 20 Anlagen, jede unter 15 MB – deshalb die Belege als PDF, nicht einzeln und nicht als ZIP. Je Datei den vorgeschlagenen Anlagentyp kurz prüfen.</li>
         <li><b>Übermitteln.</b> Auf „Übermitteln“ klicken und mit einem zweiten Klick auf „Übermitteln“ bestätigen.</li>
         <li><b>Bestätigung aufheben.</b> Es erscheint die Meldung, dass die Erklärung übermittelt ist, und es kommt eine E-Mail. Den Übermittlungsbeleg im privaten Bereich als PDF speichern.</li>
       </ol>
