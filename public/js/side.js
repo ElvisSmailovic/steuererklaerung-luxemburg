@@ -50,7 +50,7 @@
   const SECTIONS = [['01', 'Personalien', 1], ['02', 'Kinder', 2], ['03', 'Familienstand', 3], ['05', 'Gewerbe (C/A)', 5], ['06', 'Freiberuf (I)', 6], ['07', 'Lohn (S)', 7], ['08', 'Renten (P)', 8], ['09', 'Kapitalvermögen (CM)', 9], ['10', 'Vermietung (L)', 10], ['11', 'Sonstige Einkünfte (D)', 11], ['13', 'Sonderausgaben (DS)', 13], ['14', 'Sonderausgaben (DS)', 14], ['15', 'Sonderausgaben (DS)', 15], ['16', 'Sonderausgaben (DS)', 16], ['17', 'Außergewöhnliche Belastungen (CE)', 17], ['18', 'Diverse Anträge (DD)', 18], ['19', 'Quellensteuern (RD)', 19], ['20', 'Einkommen', 20]];
 
   // ---------- Zustand ----------
-  function defaultState() { return { v: 1, year: 2025, hh: { regime: 'single', collective: false, etatCivil: 'celibataire', classeManuelle: 'auto', A: {}, B: {}, adresse: { pays: 'Luxembourg' } }, children: [], items: [], docs: [], settings: { lang: 'D' }, wiz: { step: 0, layout: 2, ans: {} }, updated: null }; }
+  function defaultState() { return { v: 1, year: 2025, hh: { regime: 'single', collective: false, etatCivil: 'celibataire', classeManuelle: 'auto', A: {}, B: {}, adresse: { pays: 'Luxembourg' } }, children: [], items: [], docs: [], settings: { lang: 'D' }, wiz: { up: 1, step: 0, layout: 2, ans: {} }, updated: null }; }
   // Gespeicherte Stände älterer Programmversionen auf die aktuelle Struktur bringen.
   // REGEL: Felder nur ergänzen. Wird eine Struktur umgebaut, hier einen Schritt anhängen und SCHEMA erhöhen – nie den Speicher-Schlüssel ändern.
   const SCHEMA = 1;
@@ -97,7 +97,7 @@
   }
   // Belege, die eine ältere Programmversion gelesen hat: Der Text fehlt im Speicher, die Datei liegt aber auf dem Gerät → Text nachtragen (für Angaben wie die Hausnummer)
   async function fillTexts() {
-    const todo = S.docs.filter((d) => d && !d.prev && !d.text && d.kept && /\.pdf$/i.test(d.name || '') && !/^(liest|OCR)/.test(d.status || '')); if (!todo.length) return; let n = 0;      /* nicht die Formulare des Vorjahres: Ihre Werte stehen in Formularfeldern, der Seitentext wäre nur der Vordruck */
+    const todo = S.docs.filter((d) => d && !d.prev && !d.attach && !d.text && d.kept && /\.pdf$/i.test(d.name || '') && !/^(liest|OCR)/.test(d.status || '')); if (!todo.length) return; let n = 0;      /* nicht die Formulare des Vorjahres: Ihre Werte stehen in Formularfeldern, der Seitentext wäre nur der Vordruck */
     for (const d of todo) { try { const f = await Files.get(d.id); if (!f) continue; const r = await pdfToInputs(f, 0); if (r && r.text) { d.text = r.text.slice(0, 90000); n++; } } catch (e) { /* Beleg bleibt, wie er ist */ } }
     if (n) { learnHouseNo(S); touch(); render(); }
   }
@@ -180,7 +180,9 @@
     ['children', 'items', 'docs'].forEach((k) => { if (!Array.isArray(s[k])) s[k] = []; });
     if (!s.settings || typeof s.settings !== 'object') s.settings = d.settings;
     if (!s.wiz || typeof s.wiz !== 'object') s.wiz = d.wiz; if (!s.wiz.ans || typeof s.wiz.ans !== 'object') s.wiz.ans = {}; if (!s.wiz.layout) { s.wiz.step = Math.max(0, (+s.wiz.step || 0) - 2); s.wiz.layout = 2; }      /* Start, Vorjahr und Familie sind ein Schritt geworden */
-    s.wiz.step = Math.max(0, Math.min(+s.wiz.step || 0, 11));
+    /* Schritt „Alles hochladen“ steht seit 30.12.2026 ganz vorn: Wer schon Daten hat, bleibt auf seinem Schritt (Nummer + 1) */
+    if (!s.wiz.up) { if (s.docs.length || s.items.length || +s.wiz.step > 0) s.wiz.step = (+s.wiz.step || 0) + 1; s.wiz.up = 1; }
+    s.wiz.step = Math.max(0, Math.min(+s.wiz.step || 0, WSTEPS.length - 1));
     try { heal(s); } catch (e) { /* unerwarteter Stand: nichts anfassen */ }
     // Auslesen, das durch Schließen/Neuladen unterbrochen wurde
     s.docs.forEach((x) => { if (/^(liest|OCR)/.test(x.status || '')) { x.status = 'Fehler'; x.error = 'Das Auslesen wurde unterbrochen – bitte die Datei noch einmal hochladen.'; } });
@@ -248,7 +250,7 @@
   function render() {
     const r = computeAll();
     $('#nav').innerHTML = stepper();
-    S.wiz = S.wiz || { step: 0, ans: {} }; S.wiz.ans = S.wiz.ans || {};
+    S.wiz = S.wiz || { step: 0, up: 1, ans: {} }; S.wiz.ans = S.wiz.ans || {};
     $('#side').innerHTML = previewNote() + (UI.viewer ? vViewer() : UI.settings ? vSettings(r) : UI.assign ? vAssign() : vStep(r));
     { const app = document.querySelector('.app'); if (app) app.classList.toggle('viewing', !!UI.viewer); if (UI.viewer) { const h = document.querySelector('#side .docpage.hit'); if (h && UI.viewer.scrolled !== UI.viewer.idx + ':' + h.src) { UI.viewer.scrolled = UI.viewer.idx + ':' + h.src; h.scrollIntoView({ block: 'start' }); } } }
     refreshLive();
@@ -1321,6 +1323,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
 
   // ================= Geführter Assistent =================
   const WSTEPS = [
+    { k: 'upload', t: 'Alles hochladen', s: 'Upload', pages: [1] },
     { k: 'hh', t: 'Start: Vorjahr, Personen & Familie', s: 'Start', pages: [1, 2, 3],
       need: ['Nationale Matrikelnummer (13 Ziffern) von dir, deinem Partner und den Kindern – steht auf der CNS-Karte', 'Aktennummer der Steuerverwaltung (falls vorhanden, steht auf dem letzten Bescheid)', 'Datum der Heirat bzw. Partnerschaftserklärung'], when: 'Direkt jetzt' },
     { k: 'salary', t: 'Lohn- und Rentenbescheinigungen 2025', s: 'Lohn', types: ['salary', 'pension'], hint: 'salary', pages: [7, 8, 16, 19],
@@ -1342,7 +1345,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     { k: 'adv', t: 'Vorauszahlungen', s: 'Voraus\u00adzahlung', opt: true, types: ['avance', 'pertes'], hint: 'avance', pages: [19], q: 'Hast du 2025 Steuervorauszahlungen an die Steuerverwaltung geleistet?',
       need: ['Vorauszahlungsbescheid 2025', 'Zahlungsbelege (Kontoauszug)'], when: 'Falls vorhanden' },
     { k: 'check', t: 'Prüfen', s: 'Prüfen', pages: 'all' },
-    { k: 'save', t: 'Speichern & abgeben', s: 'Abgeben', pages: [20] }
+    { k: 'save', t: 'Speichern & abgeben', s: 'Abgeben', pages: [20] },
+    { k: 'guichet', t: 'Bei MyGuichet einreichen', s: 'Ein\u00adreichen', pages: [20] }
   ];
   const STEP_ALIAS = { start: 'hh', prev: 'hh' };      // „Start“ und „Vorjahr“ sind im ersten Schritt aufgegangen
   const stepIndex = (k) => WSTEPS.findIndex((x) => x.k === (STEP_ALIAS[k] || k));
@@ -1365,9 +1369,11 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function stepState(st) {
     const ans = S.wiz.ans[st.k];
+    if (st.k === 'upload') return S.docs.some((d) => !d.attach) ? 'done' : 'todo';
     if (st.k === 'hh') return S.hh.A?.nom && S.hh.A?.matricule && S.hh.adresse?.cp ? 'done' : 'todo';
     if (st.k === 'check') return S.items.length && !openPoints().open.length ? 'done' : 'todo';
     if (st.k === 'save') return S.savedPdf ? 'done' : 'todo';
+    if (st.k === 'guichet') return S.filed ? 'done' : 'todo';
     const its = stepItems(st).filter((i) => !i.disabled && (!isRef(i) || INCOME.has(i.type)));
     if (st.opt && ans === 'no' && !its.length) return 'skip';
     if (!its.length) return 'todo';
@@ -1379,7 +1385,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function stepper() {
     const cur = S.wiz.step;
-    return `<div class="stepper">${WSTEPS.map((st, i) => { const s = stepState(st); return `<a href="#" data-jump="${i}" class="stp ${i === cur ? 'cur' : ''} ${s}" title="${esc(st.t)}"><span class="stp-n">${s === 'done' ? '✓' : s === 'skip' ? '–' : i}</span><span class="stp-l">${esc(st.s)}</span></a>`; }).join('')}</div><button class="btn sm primary" data-upstep="any" title="Dateien auswählen – oder einfach ins Fenster ziehen">⬆ Belege hochladen</button> <button class="btn sm ghost gear" id="openSettings" title="Daten löschen oder sichern, Server, KI-Schlüssel">⚙ Daten &amp; Einstellungen</button>${(() => { if (!S.items.length && !S.docs.length) return ''; const op = openPoints(); const ci = WSTEPS.findIndex((x) => x.k === 'check'); return ` <a href="#" data-jump="${ci}" class="pill ${op.open.length ? 'warn' : 'good'} openchip" title="Liste anzeigen">${op.open.length ? 'Fehlt noch: ' + op.open.length : '✓ nichts Zwingendes offen'}${op.assume.length ? ' · ' + op.assume.length + ' Annahmen' : ''} – anzeigen</a>`; })()}`;
+    return `<div class="stepper">${WSTEPS.map((st, i) => { const s = stepState(st); return `<a href="#" data-jump="${i}" class="stp ${i === cur ? 'cur' : ''} ${s}" title="${esc(st.t)}"><span class="stp-n">${s === 'done' ? '✓' : s === 'skip' ? '–' : i + 1}</span><span class="stp-l">${esc(st.s)}</span></a>`; }).join('')}</div><button class="btn sm primary" data-upstep="any" title="Dateien auswählen – oder einfach ins Fenster ziehen">⬆ Belege hochladen</button> <button class="btn sm ghost gear" id="openSettings" title="Daten löschen oder sichern, Server, KI-Schlüssel">⚙ Daten &amp; Einstellungen</button>${(() => { if (!S.items.length && !S.docs.length) return ''; const op = openPoints(); const ci = WSTEPS.findIndex((x) => x.k === 'check'); return ` <a href="#" data-jump="${ci}" class="pill ${op.open.length ? 'warn' : 'good'} openchip" title="Liste anzeigen">${op.open.length ? 'Fehlt noch: ' + op.open.length : '✓ nichts Zwingendes offen'}${op.assume.length ? ' · ' + op.assume.length + ' Annahmen' : ''} – anzeigen</a>`; })()}`;
   }
   function wizGo(i, force) {
     i = Math.max(0, Math.min(WSTEPS.length - 1, i));
@@ -1417,9 +1423,19 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return `<button class="drop" data-upstep="${st.hint || 'any'}" data-mode="${mode}"><b>Belege hierher ziehen</b>${st.need ? `<span>${esc(needShort(st))}</span>` : ''}</button>
       ${CAP.sample ? `<details class="textin"><summary>Oder Angaben als Text beschreiben</summary><textarea id="freeText" rows="3" placeholder="z. B. Lebensversicherung Foyer 1.240 € für Anna"></textarea><button class="btn sm" id="freeTextGo">Text auswerten</button></details>` : ''}`;
   }
+  /* Schritt 1: alles auf einmal ablegen – das Programm erkennt jede Datei und sortiert sie in ihren Schritt */
+  function vUploadAll() {
+    const docs = S.docs.filter((d) => !d.attach); const busy = docs.filter((d) => /^(liest|OCR)/.test(d.status || '')).length; const keyOf = (d) => (d.prev ? 'hh' : STEP_ALIAS[d.step] || d.step);
+    const groups = WSTEPS.map((x, i) => ({ x, i, ds: docs.filter((d) => keyOf(d) === x.k) })).filter((g) => g.ds.length && g.x.k !== 'upload'); const seen = new Set(groups.flatMap((g) => g.ds.map((d) => d.id))); const rest = docs.filter((d) => !seen.has(d.id));
+    const li = (d) => `<li>${esc(d.name)} <small class="muted">${esc(/^(liest|OCR)/.test(d.status || '') ? d.status : d.prev ? 'Erklärung des Vorjahres' : d.docType || d.status || '')}</small>${d.unknown ? ' <span class="pill warn">nicht erkannt</span>' : d.error ? ' <span class="pill warn">Fehler</span>' : ''}</li>`;
+    return `<button class="drop" data-upstep="any" data-mode="${aiMode()}"><b>Alle Belege hierher ziehen</b><span>Lohn, Zinsen, Versicherungen, Miete, Dividenden, Kinderbetreuung – und die Erklärung des Vorjahres (Vordruck 100, Anlage 190/210). Das Programm sortiert alles selbst in den passenden Schritt.</span></button>
+      ${busy ? `<p class="hint">${busy} ${busy === 1 ? 'Datei wird' : 'Dateien werden'} gerade gelesen …</p>` : ''}
+      ${docs.length ? `<h3>Hochgeladen <small class="muted">(${docs.length})</small></h3>${groups.map((g) => `<div class="upgrp"><a href="#" data-jump="${g.i}"><b>${esc(g.x.t)}</b></a> <small class="muted">Schritt ${g.i + 1}</small><ul class="mini">${g.ds.map(li).join('')}</ul></div>`).join('')}${rest.length ? `<div class="upgrp"><b>Noch nicht zugeordnet</b><ul class="mini">${rest.map(li).join('')}</ul></div>` : ''}` : '<p class="muted">Noch nichts hochgeladen. Du kannst diesen Schritt auch überspringen und die Belege in den einzelnen Schritten ablegen.</p><input type="file" id="importJson" accept=".json,application/json" hidden>'}`;      /* leerer Stand: Eine gesicherte Projektdatei (.json) lässt sich einfach ins Fenster ziehen oder unter „Daten & Einstellungen“ laden */
+  }
   function vStep(r) {
     const st = wStep(); let h = `<section class="wstep">${head(st)}${flashBox()}`;
     const ownDocs = () => { const ds = S.docs.filter((d) => d.step === st.k && !d.prev); return ds.length ? `<h3>Hochgeladen</h3><div class="doclist">${ds.slice().reverse().map(docCard).join('')}</div>` : ''; };
+    if (st.k === 'upload') { h += vUploadAll(); return h + `</section>` + navFooter(st); }
     if (st.opt && !S.wiz.ans[st.k] && !stepItems(st).length && !(st.k === 'prev' && S.docs.some((d) => d.prev))) {
       h += `<div class="question"><p>${esc(st.q)}</p><div class="btnrow"><button class="btn primary" data-ans="yes">Ja</button><button class="btn" data-ans="no">Nein, betrifft mich nicht</button></div></div>${regBox(st)}${needBox(st)}`;
       return h + `</section>` + navFooter(st);
@@ -1446,11 +1462,20 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       return h + `</section>` + navFooter(st);
     }
     if (st.k === 'save') {
-      const atts = []; if (S.items.some((i) => i.type === 'salary' || i.type === 'pension')) atts.push('Lohn- bzw. Rentenbescheinigungen 2025'); if (S.items.some((i) => ['homeLoan', 'consumerLoan'].includes(i.type) || (i.type === 'rental' && +E.num(i.data?.interets) > 0))) atts.push('Zinsbescheinigungen der Banken'); if (S.items.some((i) => i.type === 'rental')) atts.push('Anlage(n) 190/210 (werden mit gespeichert)'); if (S.items.some((i) => i.type === 'capital')) atts.push('Steuerbescheinigung des Brokers (bei Anrechnung von Quellensteuer)'); if (S.items.some((i) => i.type === 'childcare')) atts.push('Belege Kinderbetreuung');
-      h += `<div class="btnrow"><button class="btn primary" data-act="savePdf">Ausgefüllte PDFs speichern</button><button class="btn" id="exportJson">Projekt sichern</button></div>
-        <ol class="howto"><li>PDFs öffnen und kontrollieren.</li><li>Seite 20 unterschreiben${S.hh.collective ? ' (beide)' : ''}.</li><li>Auf MyGuichet.lu hochladen oder per Post ans Steuerbüro – Frist 31.12.2026.${atts.length ? ' Beilegen: ' + atts.map(esc).join(' · ') + '.' : ''}</li></ol>${ownDocs()}`;
+      const real = S.docs.filter((d) => !d.prev && !d.attach), extra = S.docs.filter((d) => d.attach); const nAtt = real.length + extra.length;
+      const sel = (d) => `<select data-attsect="${d.id}" title="Zu welchem Teil der Erklärung gehört die Datei?">${ANH_ORDER.concat(['other']).map((k) => `<option value="${k}" ${(d.sect || 'other') === k ? 'selected' : ''}>${esc(anhSect(k)[0])}</option>`).join('')}</select>`;
+      h += `<h3>1 · Formulare speichern</h3><p class="muted">Vordruck 100 und jede Anlage einzeln als PDF.</p>
+        <div class="btnrow"><button class="btn primary" data-act="savePdf">Ausgefüllte PDFs speichern</button></div>
+        <h3>2 · Anhang für die Steuerverwaltung</h3><p class="muted">${nAtt} ${nAtt === 1 ? 'Beleg' : 'Belege'} in einer ZIP-Datei: neu nummeriert und benannt nach Teil der Erklärung, Seite und Feld; dazu ein Verzeichnis.</p>
+        <div class="btnrow"><button class="btn primary" data-act="saveAtt" ${nAtt ? '' : 'disabled'}>Anhang herunterladen (ZIP)</button></div>
+        <h3>Weitere Anhänge <small class="muted">(werden nicht ausgelesen)</small></h3><p class="muted">Für Nachweise, die nur mitgeschickt werden: z. B. Steuerbescheinigung des Brokers oder eine Aufstellung der Dividendenbelege.</p>
+        <div class="btnrow"><label class="btn" for="attIn">+ Datei nur als Anhang</label><input type="file" id="attIn" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" hidden></div>
+        ${extra.length ? `<ul class="attlist">${extra.map((d) => `<li><span>${esc(d.name)}</span>${sel(d)}<button class="btn sm ghost" data-deldoc="${d.id}">Entfernen</button></li>`).join('')}</ul>` : ''}
+        <h3>3 · Einreichen</h3><p class="muted">Wie alles bei MyGuichet hochgeladen wird, steht im nächsten Schritt. Frist: 31.12.2026.</p>
+        <div class="btnrow"><button class="btn" id="exportJson">Projekt sichern</button></div>`;
       return h + `</section>` + navFooter(st);
     }
+    if (st.k === 'guichet') { h += vGuichet(); return h + `</section>` + navFooter(st); }
     // Belegschritte
     const its = stepItems(st); const docs = S.docs.filter((d) => d.step === st.k && !d.prev);
     const act = its.filter((i) => !isRef(i) || i.type === 'rental');
@@ -1520,6 +1545,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     if (d.upstep) { UI.stepHint = d.upstep; $('#fileIn').click(); return; }
     if (d.addtype) { const ty = d.addtype; const it = { id: uid(), y2025: true, type: ty, person: 'A', data: ty === 'rental' ? { mois: 12, quotePart: 100 } : ty === 'childcare' ? { mois: 12 } : ty === 'capital' ? { kind: 'dtt_div' } : {}, status: 'ok' }; S.items.push(it); UI.open[it.id] = true; touch(); render(); setTimeout(() => $('#it_' + it.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; }
     if (d.act === 'savePdf') { if (window.FormSave) window.FormSave(); return; }
+    if (d.act === 'saveAtt') { exportAttachments(); return; }
+    if (d.act === 'filed') { S.filed = S.filed ? '' : new Date().toISOString(); touch(); render(); return; }
     if (d.num) { UI.assign.val = d.num; render(); return; }
     if (d.showtext) { UI.assign = { doc: d.showtext, val: null }; render(); return; }
     if (d.pdf100) { makePdf('100', d.pdf100); return; }
@@ -1607,7 +1634,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   async function onFiles(files, opt) {
     let list = Array.from(files || []); if (!list.length) return;
-    const route = !!(opt && opt.route); const redo = route ? null : UI.redo; if (!route) UI.redo = null; const st = route ? WSTEPS[0] : wStep(); UI.stepHintFor = route ? null : (UI.stepHint || st.hint || null); if (!route) UI.stepHint = null; UI.stepForFile = st.k;      /* route: Belege aus dem Claude-Eingang – Schritt nach Inhalt */
+    const route = !!(opt && opt.route); const redo = route ? null : UI.redo; if (!route) UI.redo = null; const st = route || wStep().k === 'upload' ? WSTEPS[stepIndex('hh')] : wStep(); UI.stepHintFor = route ? null : (UI.stepHint || st.hint || null); if (!route) UI.stepHint = null; UI.stepForFile = st.k;      /* route: Belege aus dem Claude-Eingang – Schritt nach Inhalt */
     if (!redo) {
       const decl = [], rest = []; for (const f of list) ((await isDeclaration(f)) ? decl : rest).push(f);
       if (decl.length) {
@@ -1854,6 +1881,76 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(zipStore(files)); a.download = `Steuererklaerung ${S.year || 2025} - alle Daten und Belege.zip`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
     flash(`Heruntergeladen: ${n} ${n === 1 ? 'Beleg' : 'Belege'}, die Projektdatei und die Belegliste in einer ZIP-Datei.${miss ? ' ' + miss + ' Belege fehlen darin, weil ihre Datei nicht auf diesem Gerät liegt.' : ''} Die ausgefüllten Formulare speicherst du im Schritt „Abgeben“.`, 'info');
   }
+  // ---------- Anhang für die Steuerverwaltung: alle Belege neu benannt und nummeriert (ZIP) ----------
+  /* Reihenfolge wie in der Erklärung; je Teil: Bezeichnung und Seite im Vordruck 100 */
+  const ANH = { salary: ['Lohn', 'Seite 7'], self: ['Nebentaetigkeit', 'Seite 6'], rent: ['Vermietung', 'Anlage 190-210'], home: ['Eigenheim', 'Seite 10'], cap: ['Kapital', 'Seite 9 und Anlage 180'], ins: ['Versicherungen und Kredite', 'Seite 14'], vors: ['Vorsorge und Bausparen', 'Seite 15'], kids: ['Kinderbetreuung', 'Seite 17'], adv: ['Vorauszahlungen', 'Seite 19'], other: ['Sonstiges', ''] };
+  const ANH_ORDER = ['salary', 'self', 'rent', 'home', 'cap', 'ins', 'vors', 'kids', 'adv'];
+  const anhSect = (k) => ANH[k] || ANH.other;
+  /* Dateinamen ohne Sonderzeichen: Portale und Windows kommen damit sicher zurecht */
+  const plainName = (x) => String(x || '').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[·–—]/g, '-').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').replace(/( - )+/g, ' - ').trim();
+  function guessSect(name) { const n = String(name || '').toLowerCase(); return /divid|depot|kapital|wertpapier|steuerbescheinigung|broker|ertr[aä]gnis/.test(n) ? 'cap' : /lohn|salaire|remun|r[ée]mun|gehalt/.test(n) ? 'salary' : /miet|loyer|syndic|hausverwaltung/.test(n) ? 'rent' : /versicher|assur|pr[aä]mie/.test(n) ? 'ins' : /zins|pr[eê]t|kredit|darlehen/.test(n) ? 'home' : /kind|cr[eè]che|maison relais|betreuung/.test(n) ? 'kids' : 'other'; }
+  /* Datei nur als Anhang: wird gespeichert, aber nicht ausgelesen – sie verändert keine Zahl und hält keinen Schritt offen */
+  function addAttachments(files) {
+    let n = 0; (files || []).forEach((f) => { if (!f || S.docs.some((d) => d.attach && d.name === f.name && d.size === f.size)) return; const doc = { id: uid(), name: f.name, size: f.size, added: new Date().toISOString(), step: 'save', status: 'fertig', attach: true, sect: guessSect(f.name), docType: 'Anhang (nicht ausgelesen)', summary: 'Nur als Anhang für die Steuerverwaltung – wird nicht ausgelesen.', warnings: [], error: '', reader: READER, verified: true }; S.docs.push(doc); keepFile(doc, f); n++; });
+    if (n) { touch(); flash(`${n} ${n === 1 ? 'Datei' : 'Dateien'} als Anhang abgelegt (nicht ausgelesen).`, 'info'); } else render();
+  }
+  /* Welche Felder bestimmt jeder Beleg? Je Beleg zweimal rechnen (Werte etwas höher, etwas tiefer) und mit dem jetzigen Stand vergleichen */
+  function fieldsByDoc() {
+    const S0 = S; const out = {};
+    const snap = () => { const S1 = S; const raw = S; S = effState(); try { const r = {}; for (const sc of scopes()) { const o = E.compute(S, sc); Object.keys(o.cases || {}).forEach((k) => { if (/^N\.\d{4}$/.test(k) && r['100|' + k] === undefined) r['100|' + k] = JSON.stringify(o.cases[k]); }); } S.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((it) => { const c = E.cases190(it, raw, E.rental(it)); Object.keys(c).forEach((k) => { if (/^A\.p\d{4}$/.test(k) && typeof c[k] === 'number') r['190|' + k] = JSON.stringify(c[k]); }); }); return r; } finally { S = S1; } };
+    try { const base = snap(); S0.docs.forEach((d) => { const hit = new Set(); [1, -1].forEach((m) => { const x = stateNudged(S0, d.id, m); if (!x) return; S = x; let r = null; try { r = snap(); } catch (e) { r = null; } S = S0; if (r) Object.keys(base).forEach((k) => { if (r[k] !== base[k]) hit.add(k); }); }); if (hit.size) out[d.id] = Array.from(hit).sort(); }); } finally { S = S0; }
+    return out;
+  }
+  async function exportAttachments() {
+    const enc = new TextEncoder(); let fields = {}; try { fields = fieldsByDoc(); } catch (e) { fields = {}; }
+    /* Der Teil richtet sich nach den Feldern, die der Beleg bestimmt (ein Autokredit gehört zu Seite 14, auch wenn er beim Eigenheim abgelegt wurde); bei Gleichstand und ohne Felder nach dem Schritt, in dem er liegt */
+    const bySect = (n) => (n >= 601 && n <= 699 ? 'self' : n >= 701 && n <= 799 ? 'salary' : n >= 901 && n <= 999 ? 'cap' : n >= 1021 && n <= 1099 ? 'home' : n >= 1401 && n <= 1499 ? 'ins' : n >= 1501 && n <= 1599 ? 'vors' : n >= 1701 && n <= 1799 ? 'kids' : '');
+    const sectMemo = {}; const sectOf = (d) => { if (sectMemo[d.id]) return sectMemo[d.id]; const own = d.attach ? d.sect || 'other' : ANH[d.step] ? d.step : 'other'; let r = own; const fl = fields[d.id] || []; if (!d.attach && fl.length) { if (fl.some((x) => x.startsWith('190|'))) r = 'rent'; else { const cnt = {}; fl.forEach((x) => { const k = bySect(+x.slice(6)); if (k) cnt[k] = (cnt[k] || 0) + 1; }); const top = Math.max(0, ...Object.values(cnt)); const best = Object.keys(cnt).filter((k) => cnt[k] === top); if (best.length && !best.includes(own)) r = ANH_ORDER.find((k) => best.includes(k)) || own; } } return (sectMemo[d.id] = r); }; const rank = (d) => { const i = ANH_ORDER.indexOf(sectOf(d)); return i < 0 ? 99 : i; };
+    const docs = S.docs.filter((d) => !d.prev).map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || Number(!!a.d.attach) - Number(!!b.d.attach) || a.i - b.i).map((x) => x.d);
+    const files = [], used = new Set(), lines = []; let k = 0, miss = 0;
+    const A = S.hh.A || {}, B = S.hh.B || {}; const who = [[A.nom, A.prenom].filter(Boolean).join(' '), S.hh.collective ? [B.nom, B.prenom].filter(Boolean).join(' ') : ''].filter(Boolean).join(' / ');
+    lines.push(`Anhang zur Einkommensteuererklärung ${S.year || 2025} (Vordruck 100)`, who + (S.hh.dossier ? ` – Aktennummer ${S.hh.dossier}` : ''), `Erstellt am ${new Date().toLocaleDateString('de-LU')}`, '', 'Nr. | Datei | gehört zu | Felder | ursprünglicher Dateiname', '');
+    for (const d of docs) {
+      let f = null; try { f = d.kept ? await Files.get(d.id) : null; } catch (e) { f = null; } if (!f) { miss++; lines.push(`--  | (Datei liegt nicht auf diesem Gerät) | ${anhSect(sectOf(d))[0]} | | ${d.name}`); continue; }
+      k++; const sk = sectOf(d); const [sect, page] = anhSect(sk); const ext = (String(d.name).match(/\.[A-Za-z0-9]{2,5}$/) || ['.pdf'])[0].toLowerCase(); const stem = String(d.name).replace(/\.[A-Za-z0-9]{2,5}$/, '').replace(/^(19|20)\d\d([-_. ]\d\d){0,2}[ _-]+/, '').replace(/_/g, ' ');
+      const generic = d.attach || d.unknown || !d.docType || /Belege in einer Datei|ohne KI erkannt|^Beleg\b|^Info\b/.test(d.docType); const art = plainName(generic ? stem : String(d.docType).replace(/\(([^)]*)\)/g, '$1')).slice(0, 60).trim();
+      const fl = fields[d.id] || []; const f100 = fl.filter((x) => x.startsWith('100|')).map((x) => x.slice(6).replace(/^0+/, '')), f190 = fl.filter((x) => x.startsWith('190|')).map((x) => fieldNo(x.slice(4)));
+      const short = (arr) => arr.slice(0, 5).join(' ') + (arr.length > 5 ? ' usw' : ''); const det = [f100.length ? (f100.length === 1 ? 'Feld ' : 'Felder ') + short(f100) : '', f190.length ? 'Anlage 190 ' + (f190.length === 1 ? 'Feld ' : 'Felder ') + short(f190) : ''].filter(Boolean).join(' - ');
+      let nm = `${String(k).padStart(2, '0')} ${plainName(sect)} - ${art}${det ? ' - ' + det : ''}`.slice(0, 120).trim() + ext; while (used.has(nm.toLowerCase())) nm = nm.slice(0, -ext.length) + ' b' + ext; used.add(nm.toLowerCase());
+      files.push({ name: nm, data: new Uint8Array(await f.arrayBuffer()) });
+      lines.push(`${String(k).padStart(2, '0')}  | ${nm} | ${sect}${page ? ', ' + page : ''} | ${[f100.length ? 'Vordruck 100: ' + f100.join(', ') : '', f190.length ? 'Anlage 190/210: ' + f190.join(', ') : ''].filter(Boolean).join('; ') || (d.attach ? 'Nachweis' : '–')} | ${d.name}`);
+    }
+    if (!files.length) { flash('Kein Beleg ist auf diesem Gerät gespeichert – es gibt nichts für den Anhang.', 'warn'); return; }
+    const n = files.length; files.unshift({ name: '00 Verzeichnis der Anhaenge.txt', data: enc.encode('\ufeff' + lines.join('\r\n')) });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(zipStore(files)); a.download = `Anhang Steuererklaerung ${S.year || 2025}.zip`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+    S.attSaved = new Date().toISOString(); touch();
+    flash(`Anhang heruntergeladen: ${n} ${n === 1 ? 'Beleg' : 'Belege'} und ein Verzeichnis in einer ZIP-Datei.${miss ? ' ' + miss + ' Belege fehlen darin, weil ihre Datei nicht auf diesem Gerät liegt.' : ''} Vor dem Hochladen bei MyGuichet die ZIP-Datei entpacken.`, 'info');
+  }
+  // ---------- Schritt 13: Einreichen bei MyGuichet (Ablauf nach den Anleitungen auf guichet.public.lu, Stand 30.12.2026) ----------
+  function vGuichet() {
+    const two = !!(S.hh.collective && S.hh.B && (S.hh.B.nom || S.hh.B.prenom)); const pa = (S.hh.B && S.hh.B.prenom) || 'dein Ehepartner'; const rent = S.items.filter((i) => i.type === 'rental' && !i.disabled && !isRef(i)).length; const cap = S.items.some((i) => i.type === 'capital' && !i.disabled && ['dtt_div', 'dtt_other', 'nondtt'].includes((i.data || {}).kind));
+    const forms = ['Vordruck 100'].concat(rent ? [`Anlage 190/210${rent > 1 ? ' (' + rent + ' Dateien)' : ''}`] : [], cap ? ['Anlage 180 (jedes Blatt)'] : []);
+    const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+    return `<div class="need"><b>Das brauchst du</b><ul>
+        <li>LuxTrust (App LuxTrust Mobile, Token oder Smartcard) oder den luxemburgischen Personalausweis mit Lesegerät${two ? ` – für dich und für ${esc(pa)}` : ''}.</li>
+        <li>Die PDFs aus Schritt ${stepIndex('save') + 1}: ${forms.map(esc).join(', ')}.</li>
+        <li>Den Anhang aus Schritt ${stepIndex('save') + 1}, <b>entpackt</b> in einen Ordner (Rechtsklick auf die ZIP-Datei → „Alle extrahieren“).</li></ul></div>
+      <ol class="howto guichet">
+        <li><b>Anmelden.</b> ${link('https://www.myguichet.lu', 'myguichet.lu')} öffnen, mit LuxTrust oder Personalausweis anmelden, den <b>privaten Bereich</b> wählen.</li>
+        <li><b>Vorgang wählen.</b> Im Katalog nach „Einkommensteuererklärung“ suchen. Den Vorgang <b>„Einkommensteuererklärung für das Jahr 2025 – Vordruck 100 (Einreichung im PDF-Format)“</b> nehmen – nicht den Assistenten, der fragt alles neu ab. Auf „Erstellen“ klicken.</li>
+        <li><b>Formular hochladen.</b> Die gespeicherte Datei „Vordruck100_2025_….pdf“ als Formular des Vorgangs hochladen.</li>
+        <li><b>Unterschreiben.</b> „Die Dokumente unterzeichnen“ anklicken. Es öffnet sich das Portal eSign – dort mit LuxTrust bestätigen. Eine Unterschrift von Hand auf Seite 20 ist bei MyGuichet nicht nötig.</li>
+        ${two ? `<li><b>Zweite Unterschrift (Zusammenveranlagung).</b> Beide müssen unterschreiben. Zwei Wege:
+          <ul><li><b>${esc(pa)} hat selbst LuxTrust:</b> Nach deiner Unterschrift und dem Anhängen der Belege „Dem zweiten Unterzeichner zuweisen“ wählen, die Kennung des privaten Bereichs von ${esc(pa)} eingeben, „Überprüfen“ und dann „Zwecks Unterschrift weiterleiten“. Die Kennung findet ${esc(pa)} im eigenen MyGuichet-Bereich mit einem Klick auf den Namen oben in der Kopfzeile. ${esc(pa)} meldet sich danach selbst an, öffnet den Vorgang unter „In Vorbereitung“, klickt „Unterschreiben“, dann „Die Dokumente unterzeichnen“ und zum Schluss zweimal „Übermitteln“.</li>
+          <li><b>${esc(pa)} hat kein LuxTrust:</b> Den „Mandatsvertrag (Formular 101)“ ausfüllen, von ${esc(pa)} unterschreiben lassen, einscannen und als Anlage beifügen. Du unterschreibst dann zweimal mit deinem LuxTrust: erst „Die Dokumente unterzeichnen“, danach „Unterschreiben“ für die zweite Unterschrift.</li></ul></li>` : ''}
+        <li><b>Belege anhängen.</b> Alle Dateien aus dem entpackten Anhang-Ordner markieren und mit der Maus in das Anlagenfeld ziehen${forms.length > 1 ? `, ebenso ${forms.slice(1).map(esc).join(' und ')}` : ''}. MyGuichet schlägt je Datei einen Anlagentyp vor – kurz prüfen, dann „Bestätigen“. Das Verzeichnis „00 Verzeichnis der Anhaenge.txt“ zeigt, welche Datei zu welchem Feld gehört.</li>
+        <li><b>Übermitteln.</b> Auf „Übermitteln“ klicken und mit einem zweiten Klick auf „Übermitteln“ bestätigen.</li>
+        <li><b>Bestätigung aufheben.</b> Es erscheint die Meldung, dass die Erklärung übermittelt ist, und es kommt eine E-Mail. Den Übermittlungsbeleg im privaten Bereich als PDF speichern.</li>
+      </ol>
+      <p class="muted">Die Namen der Schaltflächen stammen aus den Anleitungen von Guichet.lu. Diese Anleitungen zeigen den Assistenten, nicht den PDF-Vorgang – dort können Reihenfolge und einzelne Bezeichnungen leicht abweichen. Bei Fragen: Steuerverwaltung, Telefon (+352) 247 53 000. ${link('https://guichet.public.lu/de/citoyens/fiscalite/declaration-impot-decompte/activite-professionnelle/declaration-revenus/declaration-impot-electronique.html', 'Amtliche Seite zur Abgabe')} · ${link('https://guichet.public.lu/de/citoyens/support/aide/tutoriels/fonctionnalites-cles/ajout-pieces.html', 'Anleitung: Anlagen hinzufügen')}</p>
+      <p class="muted"><b>Frist: 31.12.2026.</b> Ohne LuxTrust geht es nur per Post: alles ausdrucken, Seite 20 von Hand unterschreiben${two ? ' (beide)' : ''} und ans Steuerbüro${S.hh.bureau ? ' ' + esc(S.hh.bureau) : ''} schicken – die Erklärung muss bis zum 31.12.2026 dort sein.</p>
+      <div class="btnrow"><button class="btn ${S.filed ? '' : 'primary'}" data-act="filed">${S.filed ? '✓ Eingereicht am ' + new Date(S.filed).toLocaleDateString('de-LU') + ' – zurücknehmen' : 'Ich habe eingereicht'}</button></div>`;
+  }
   // ---------- Beleg neben dem Formular: Klick auf ein ausgefülltes Feld zeigt links den Beleg, aus dem der Wert stammt (geteilter Bildschirm) ----------
   /* Herkunft ohne eigene Buchführung. Zu jedem gespeicherten Wert steht fest, welcher Beleg ihn zuletzt gesetzt hat (Eintrag angelegt oder ergänzt).
      Ein Beleg ist Quelle eines Feldes, wenn das Feld einen anderen Wert bekommt, sobald man NUR die Werte dieses Belegs ein wenig verändert:
@@ -1900,7 +1997,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function itemsOfDoc(base, docId) { return base.items.filter((it) => { const d = it.data || {}; return Object.keys(d).some((k) => (Array.isArray(d[k]) ? d[k].some((el) => ownersOf(it, k, el, base.docs).includes(docId)) : ownersOf(it, k, undefined, base.docs).includes(docId))); }); }
   /* Kopie des Stands, in der nur die Werte dieses Belegs (docId) – oder nur die Werte ohne Beleg, also deine eigenen Angaben (docId null) – leicht verändert sind; auf Wunsch nur in einem Eintrag. null, wenn sich nichts verändern lässt */
   function stateNudged(base, docId, mode, onlyItem) {
-    const x = JSON.parse(JSON.stringify(base)); let hit = false; const mine = (own) => (docId === null ? !own.length : own.includes(docId));
+    const x = Object.assign({}, base, { items: JSON.parse(JSON.stringify(base.items)) }); let hit = false; const mine = (own) => (docId === null ? !own.length : own.includes(docId));
     x.items.forEach((it, ix) => { if (onlyItem && it.id !== onlyItem) return; const d = it.data || {}; const src = base.items[ix]; const csa = it.type === 'childcare' && Array.isArray(d.factures) && d.factures.length;
       Object.keys(d).forEach((k) => { if (csa && CSA_SUMS.includes(k)) return;
         if (Array.isArray(d[k])) { const own = d[k].map((el) => mine(ownersOf(src, k, el, base.docs))); if (own.includes(true)) { const n = d[k].map((el, i) => (own[i] ? nudge(el, mode, k + i) : el)); if (!jeq(n, d[k])) { d[k] = n; hit = true; } } }
@@ -1908,7 +2005,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
       if (csa) csaTotals(d); });
     return hit ? x : null;
   }
-  function stateWithout(base, docIds) { const out = [].concat(docIds); const x = JSON.parse(JSON.stringify(base)); x.items = x.items.filter((i) => !out.includes(i.docId)); x.items.forEach((i) => { out.forEach((docId) => { const pv = i.patches && i.patches[docId]; if (pv) { Object.keys(pv).forEach((k) => { if (pv[k] === null) delete i.data[k]; else i.data[k] = pv[k]; }); delete i.patches[docId]; } }); if (i.type === 'childcare' && i.data && Array.isArray(i.data.factures) && i.data.factures.some((f) => out.includes(f.doc))) { i.data.factures = i.data.factures.filter((f) => !out.includes(f.doc)); csaTotals(i.data); } }); return x; }
+  function stateWithout(base, docIds) { const out = [].concat(docIds); const x = Object.assign({}, base, { items: JSON.parse(JSON.stringify(base.items)) });      /* nur die Einträge werden verändert – Belege und Haushalt bleiben dieselben Objekte (schnell) */ x.items = x.items.filter((i) => !out.includes(i.docId)); x.items.forEach((i) => { out.forEach((docId) => { const pv = i.patches && i.patches[docId]; if (pv) { Object.keys(pv).forEach((k) => { if (pv[k] === null) delete i.data[k]; else i.data[k] = pv[k]; }); delete i.patches[docId]; } }); if (i.type === 'childcare' && i.data && Array.isArray(i.data.factures) && i.data.factures.some((f) => out.includes(f.doc))) { i.data.factures = i.data.factures.filter((f) => !out.includes(f.doc)); csaTotals(i.data); } }); return x; }
   /* Wert eines Feldes im Vordruck 100 (kind '100') oder in der Anlage 190/210 eines Mietobjekts (kind '190', itemId) – für den gerade gesetzten Stand S */
   function fieldValue(field, kind, itemId) {
     const S1 = S; const raw = S; S = effState(); try {
@@ -1989,7 +2086,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     return `<section class="viewer"><div class="vhead"><div class="btnrow"><button class="btn" id="closeViewer">← Zurück</button><b class="vfield">Feld ${esc(no)}${shown ? ' · ' + esc(shown.replace(new RegExp(MARK, 'g'), '')) : ''}</b></div>${sum ? `<p class="hint vsum">Der Betrag setzt sich aus ${docs.length} Belegen zusammen.</p>` : ''}${docs.length > 1 ? `<div class="vtabs">${docs.map((x, i) => `<button class="btn sm ${i === v.idx ? 'primary' : ''}" data-vdoc="${i}">${esc(String(x.name || x.docType).replace(/\.[A-Za-z0-9]{2,5}$/, ''))}</button>`).join('')}</div>` : ''}${d ? `<div class="doc-t"><b>${esc(d.docType || 'Beleg')}</b> · ${esc(d.name)}${d.prev ? ' · aus dem Vorjahr übernommen' : ''}${partial ? ' · Anteil ' + esc(fmt(pt)) : ''}${pg ? ' · Seite ' + pg : ''}</div>` : ''}${cut}</div><div class="docview">${body}</div></section>`;
   }
   async function autoReread() {
-    const todo = S.docs.filter((d) => !d.prev && (d.kept || d.text) && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || ''));      /* auch rechnerisch geprüfte Belege: ein besserer Leser ordnet anders ein (Sitzstaat, Betriebsrente, Zinsvergütung) – der alte Stand bliebe sonst für immer stehen */      /* auch Belege mit von Hand geänderten Einträgen: diese Einträge bleiben unangetastet, die übrigen werden berichtigt */
+    const todo = S.docs.filter((d) => !d.prev && !d.attach && (d.kept || d.text) && (d.reader || 0) < READER && !/^(liest|OCR)/.test(d.status || ''));      /* auch rechnerisch geprüfte Belege: ein besserer Leser ordnet anders ein (Sitzstaat, Betriebsrente, Zinsvergütung) – der alte Stand bliebe sonst für immer stehen */      /* auch Belege mit von Hand geänderten Einträgen: diese Einträge bleiben unangetastet, die übrigen werden berichtigt */
     if (!todo.length) return; let n = 0; const grouped = new Set();
     // Leser, die allein mit dem gespeicherten Text auskommen (Belege, die eine ältere Version gelesen hat, deren Datei aber nicht auf dem Gerät liegt)
     const fromText = textRead;
@@ -2133,7 +2230,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     WSTEPS.forEach((st) => { if (st.opt && S.wiz.ans[st.k] === 'no' && !stepItems(st).length) add(assume, st.k, `„${st.t}“ betrifft dich nicht (deine Antwort: Nein).`); });
     return { open, assume };
   }
-  const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text).replace(/&lt;(\/?)b&gt;/g, '<$1b>')}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si}</a>` : ''}</li>`).join('')}</ul>`;
+  const pointList = (arr, withStep) => `<ul>${arr.map((x) => `<li>${esc(x.text).replace(/&lt;(\/?)b&gt;/g, '<$1b>')}${withStep && x.si >= 0 ? ` <a href="#" data-jump="${x.si}">→ Schritt ${x.si + 1}</a>` : ''}</li>`).join('')}</ul>`;
   // Annahmen zum aktuellen Schritt – halten ihn nicht auf
   /* Änderungen aus dem Claude-Eingang ({ note, ops: [{ item, set: { 'data.prime': 450, y2025: true }, del: ['prevYear'] }] }): vorher sichern, je Feld als von Hand geändert merken, Hinweis anzeigen */
   function applyOps(body, from) {
@@ -2155,7 +2252,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     document.addEventListener('click', onClick);
     $('#fileIn').addEventListener('change', (e) => { const fl = Array.from(e.target.files || []); e.target.value = ''; UI.flash = null; onFiles(fl); });
     $('#prevIn').addEventListener('change', (e) => { const fl = Array.from(e.target.files || []); e.target.value = ''; UI.flash = null; onPrevFiles(fl); });
-    document.addEventListener('change', (e) => { if (e.target.id === 'formIn') onFormFiles(e.target.files); if (e.target.id === 'importJson') { const f = e.target.files[0]; if (f) f.text().then((t) => { try { const j = JSON.parse(t); if (j && j.v) { if (window.Updater) window.Updater.backup('vor dem Laden einer Projektdatei'); S = migrate(j); UI.settings = false; UI.flash = { text: 'Projektdatei geladen – alle Angaben sind übernommen.', kind: 'info' }; touch(); render(); } else flash('Das ist keine Projektdatei dieses Programms.', 'warn'); } catch (er) { flash('Die Datei konnte nicht gelesen werden.', 'warn'); } }); } });
+    document.addEventListener('change', (e) => { if (e.target.id === 'attIn') { const fl = Array.from(e.target.files || []); e.target.value = ''; addAttachments(fl); return; } if (e.target.dataset && e.target.dataset.attsect) { const d = S.docs.find((x) => x.id === e.target.dataset.attsect); if (d) { d.sect = e.target.value; touch(); } return; } if (e.target.id === 'formIn') onFormFiles(e.target.files); if (e.target.id === 'importJson') { const f = e.target.files[0]; if (f) f.text().then((t) => { try { const j = JSON.parse(t); if (j && j.v) { if (window.Updater) window.Updater.backup('vor dem Laden einer Projektdatei'); S = migrate(j); UI.settings = false; UI.flash = { text: 'Projektdatei geladen – alle Angaben sind übernommen.', kind: 'info' }; touch(); render(); } else flash('Das ist keine Projektdatei dieses Programms.', 'warn'); } catch (er) { flash('Die Datei konnte nicht gelesen werden.', 'warn'); } }); } });
     const hasFiles = (e) => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.from(t).some((x) => x === 'Files' || x === 'application/x-moz-file'); };
     const dragOff = () => document.body.classList.remove('dragging'); let dragTimer = null;
     const dragOn = (e) => { if (!hasFiles(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (er) { /* */ } const st = wStep(); document.body.dataset.droplabel = st.k === 'hh' && e.target && e.target.closest && e.target.closest('.prevzone') ? 'Loslassen – Vorjahreserklärung wird übernommen' : `Loslassen – wird in „${st.t}“ gelesen`; document.body.classList.add('dragging'); clearTimeout(dragTimer); dragTimer = setTimeout(dragOff, 1500); };

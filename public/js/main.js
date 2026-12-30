@@ -120,8 +120,8 @@
   }
   window.FormSave = function () {
     syncNow(); const files = pdfFiles(); const dlg = $('#dlg');
-    dlg.innerHTML = `<div class="dlg-b"><h3>Ausgefüllte Formulare speichern</h3><p class="hint">Jedes Formular ist eine eigene PDF-Datei – so verlangt es die Steuerverwaltung. Danach öffnen, kontrollieren und Seite 20 unterschreiben.</p><ul class="dlg-l">${files.map((f, i) => `<li><span>${esc(f.label)}<small>${esc(f.name)}</small></span><button class="btn sm primary" data-savei="${i}">Speichern</button></li>`).join('')}</ul>
-      ${files.length > 1 ? '<button class="btn" data-saveall="1">Alle nacheinander speichern</button>' : ''}<div class="dlg-n"><b>Abgabe:</b> MyGuichet.lu → „Einkommensteuererklärung (Vordruck 100)“ → PDF hochladen, Lohnbescheinigungen und weitere Belege anhängen. Oder ausdrucken, unterschreiben und an dein Steuerbüro schicken. Frist: 31.12.2026.</div><button class="btn ghost" data-closedlg="1">Schließen</button></div>`;
+    dlg.innerHTML = `<div class="dlg-b"><h3>Ausgefüllte Formulare speichern</h3><p class="hint">Jedes Formular ist eine eigene PDF-Datei – so verlangt es die Steuerverwaltung. Danach öffnen und kontrollieren.</p><ul class="dlg-l">${files.map((f, i) => `<li><span>${esc(f.label)}<small>${esc(f.name)}</small></span><button class="btn sm primary" data-savei="${i}">Speichern</button></li>`).join('')}</ul>
+      ${files.length > 1 ? '<button class="btn" data-saveall="1">Alle nacheinander speichern</button>' : ''}<div class="dlg-n"><b>Abgabe:</b> Den Anhang (Belege als ZIP) gibt es im Schritt „Abgeben“, die Anleitung für MyGuichet im Schritt „Einreichen“. Frist: 31.12.2026.</div><button class="btn ghost" data-closedlg="1">Schließen</button></div>`;
     dlg.hidden = false; dlg._files = files;
   };
   async function openPdf(file) {

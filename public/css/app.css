@@ -284,6 +284,13 @@ body.dragging::after{content:attr(data-droplabel);position:fixed;inset:10px;z-in
 .docpage.hit{outline:3px solid #e0a800;outline-offset:-3px}
 .ff.fjump{outline:3px solid #e0a800;outline-offset:1px}
 .viewer .vsum,.viewer .vcut{margin:6px 0 0}
+.attlist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.attlist li{display:flex;gap:8px;align-items:center;font-size:13.5px}
+.attlist li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.howto.guichet li{margin-bottom:8px}
+.upgrp{margin:10px 0 0}
+.upgrp ul{margin:4px 0 0}
+.howto.guichet ul{margin:6px 0 0 18px}
 .doctext{white-space:pre-wrap;font-size:12px;line-height:1.4}
 #forms .ff.fauto{cursor:pointer}
 .app.viewing .side-top{display:none}

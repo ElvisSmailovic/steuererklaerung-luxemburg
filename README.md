@@ -162,3 +162,14 @@ npm test
 
 Railway-Projekt „Steuererklaerung Luxemburg“, Dienst `steuererklaerung` aus diesem Repository (Zweig `main`), Start mit `npm start`,
 Healthcheck `/healthz`. Keine Datenbank, keine Variablen nötig. Jeder Push auf `main` wird automatisch veröffentlicht.
+
+## Ablauf: Alles hochladen · Anhang · Einreichen (30.12.2026)
+
+- **Schritt 1 „Alles hochladen“** (`upload`): eine Ablage für alle Belege. Das Programm ordnet jede Datei selbst dem passenden Schritt zu; die Liste darunter zeigt, wo sie gelandet ist. Der Schritt lässt sich überspringen.
+- Der Assistent hat damit 14 Schritte. Alte Stände werden einmal um einen Schritt verschoben (`wiz.up = 1`). **Neue Stände tragen `wiz.up` von Anfang an** (`defaultState`) – sonst würde beim ersten Neuladen noch einmal verschoben.
+- **Schritt 13 „Abgeben“**: 1 · Formulare als PDF speichern, 2 · Anhang für die Steuerverwaltung (ZIP), 3 · Einreichen.
+  - Das ZIP enthält jeden gespeicherten Beleg einmal, neu benannt: `NN <Teil> - <Belegart> - Feld(er) …` plus `00 Verzeichnis der Anhaenge.txt` (Nummer, Datei, Teil und Seite, Felder, ursprünglicher Name). Dateinamen nur mit A–Z, Ziffern, Leerzeichen, Punkt, Binde- und Unterstrich.
+  - Der Teil richtet sich nach den Feldern, die der Beleg bestimmt (`fieldsByDoc`, gleiche Probe wie die Beleganzeige); bei Gleichstand oder ohne Felder nach dem Schritt, in dem er liegt. Vorjahresformulare sind nicht im Anhang.
+  - „Datei nur als Anhang“ (`attach: true`): wird gespeichert, aber nie ausgelesen – ändert keine Zahl, hält keinen Schritt offen, wird bei „neu lesen“ übersprungen.
+- **Schritt 14 „Bei MyGuichet einreichen“** (`guichet`): Anleitung mit den Schaltflächen aus den Anleitungen von Guichet.lu, zwei Wege für die zweite Unterschrift (eigenes LuxTrust oder Mandatsvertrag, Formular 101). Die amtlichen Anleitungen zeigen den Assistenten, nicht den PDF-Vorgang; der Hinweis darauf steht im Schritt. Jedes Jahr gegen Guichet.lu prüfen.
+- Im Formular gibt es keine (i)-Knöpfe mehr. Klick auf 1001–1004 öffnet die Anlage; „← Zurück zu Feld …“ führt an dieselbe Stelle zurück. Der Kopf der Beleganzeige bleibt beim Scrollen stehen.
