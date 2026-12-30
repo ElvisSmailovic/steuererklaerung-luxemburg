@@ -183,3 +183,13 @@ Fehler bis 30.12.2026: Wurde ein Beleg eines Mietobjekts einzeln noch einmal hoc
 - `detachItems`: ein wiederhergestellter Wert gilt nur dann als Vorjahreswert, wenn ihn kein früherer Beleg dieses Jahres gesetzt hat.
 - **Einmalige Berichtigung** bestehender Stände beim Start (`healRentalChains`, Marke `S.fix.chain`): Mietobjekt aus den gespeicherten Belegen neu zusammensetzen; Abweichungen werden berichtigt und oben gemeldet.
 - Vertragsnummern einer gemeinsamen Formularzeile (Feld 1503/1508) stehen sortiert – unabhängig von der Reihenfolge der Belege.
+
+## Handeingabe im Formular zählt mit (30.12.2026)
+
+Vorher änderte ein rechts ins Formular getippter Betrag nur das Formularfeld – Rechnung und Assistent blieben gleich.
+
+- `form.js` meldet eine abgeschlossene Eingabe (`onDone`: Feld verlassen, Enter, Auswahl). `main.js` fragt `APP.formInput(kind, feld, wert, mietobjektId)`.
+- `formInput` → `reverseOf`: Probe je Angabe des passenden Schritts – Angabe auf einen Prüfwert setzen, steht er danach genau in diesem Feld, gehört das Feld 1:1 zu dieser Angabe. Dann wird der Wert dort eingetragen (`setItemField`, wie eine Handeingabe links: `edited`, `editedF`), das Feld ist wieder automatisch (grün), Hinweis „Übernommen: …“.
+- Summen, Anteile und umgerechnete Felder bestehen die Probe nicht: Sie bleiben reine Formular-Eingaben (oranger Rand), bei Beträgen mit Hinweis „Nur im Formular geändert …“.
+- Beim Start übernimmt `adoptFormEdits` früher getippte Beträge, wenn die zugehörige Angabe noch leer ist (jeder Wert wird einmal geprüft, `S.fix.formTried`).
+- Noch ohne Test in `test/run.js`; geprüft mit dem echten Belegsatz (Anlage 190/210 Feld 371, Vordruck 100 Felder 701, 1403, 1438).

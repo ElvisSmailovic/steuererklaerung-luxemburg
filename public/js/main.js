@@ -169,8 +169,12 @@
     showTip('Von dir im Formular geändert.', el, `<button class="btn sm" data-resetfield="${esc(f.n)}">↺ ${inst.store.auto[f.n] ? 'Wert aus Belegen' : 'Feld leeren'}</button>`);
   }
   function init() {
-    view100 = new FormInstance(A.def100, A.img100, { id: 'f100', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc100 = new FormInstance(A.def100, A.img100, { id: 'c100' });
-    view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
+    /* Eingabe im Formular abgeschlossen: gehört das Feld 1:1 zu einer Angabe, wird der Wert dort übernommen (zählt in der Rechnung, steht links im Schritt); sonst bleibt es eine reine Formular-Eingabe */
+    const done = (kind) => (n, v, el) => { if (!window.APP.formInput || (typeof v !== 'number' && typeof v !== 'string')) return; const inst = kind === '100' ? view100 : view190; const a = kind === '190' ? annexList().find((x) => x.key === V.tab) : null; if (kind === '190' && (!a || !a.item)) return;
+      let r = null; try { r = window.APP.formInput(kind, n, v, a ? a.item.id : null); } catch (e) { r = null; }
+      if (r) { inst.resetField(n); syncNow(); bar(); if (el && el.isConnected) showTip('Übernommen: ' + r.label, el); } else if (typeof v === 'number' && el && el.isConnected) showTip('Nur im Formular geändert – die Rechnung links ändert sich dadurch nicht.', el); };
+    view100 = new FormInstance(A.def100, A.img100, { id: 'f100', onChange: () => { window.APP.persist(); bar(); }, onDone: done('100'), onInfo: (t, el) => showTip(t, el) }); calc100 = new FormInstance(A.def100, A.img100, { id: 'c100' });
+    view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onDone: done('190'), onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
     view100.render($('#f100'), LABELS100);
     document.addEventListener('click', onClick); document.addEventListener('change', onChange); $('#forms').addEventListener('focusin', onFocus);
     /* Klick auf ein aus Belegen ausgefülltes Feld: links daneben den Beleg zeigen, aus dem der Wert stammt.

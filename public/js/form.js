@@ -124,10 +124,11 @@
     const old = this.store.v[f.n]; FormInstance.editing = final ? null : f.n;
     // Ein von Hand geleertes Feld gilt wieder als automatisch: Der Wert aus dem Assistenten kommt zurück (sonst bliebe das Feld für immer leer)
     if (final && this.store.manual[f.n] && f.t !== 'check' && f.t !== 'radio' && String(v === undefined || v === null ? '' : v).trim() === '') { delete this.store.manual[f.n]; delete this.store.v[f.n]; this.recalc(); this.refresh(); if (this.opts.onChange) this.opts.onChange(f.n, ''); if (window.FormSync) window.FormSync(); return; }
-    if (old === v || (old === undefined && (v === '' || v === false))) { if (final) this.refresh(el); return; }
+    if (old === v || (old === undefined && (v === '' || v === false))) { if (final) { this.refresh(el); if (this.store.manual[f.n] && this.opts.onDone) this.opts.onDone(f.n, this.store.v[f.n], el); } return; }
     this.store.v[f.n] = v; this.store.manual[f.n] = true;
     this.recalc(); this.refresh(final ? null : el);
     if (this.opts.onChange) this.opts.onChange(f.n, v);
+    if (final && this.opts.onDone) this.opts.onDone(f.n, v, el);      /* Eingabe abgeschlossen (Feld verlassen, Enter, Auswahl) */
   };
   FormInstance.prototype.refresh = function (skipEl) {
     if (!this.root) return;

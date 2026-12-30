@@ -1518,7 +1518,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   function onInput(e) {
     const t = e.target;
     if (t.dataset.bind) { const v = t.type === 'checkbox' ? t.checked : t.value; deepSet(S, t.dataset.bind, v); if (t.dataset.bind === 'hh.regime') { if (v === 'married') { S.hh.etatCivil = 'marie'; S.hh.collective = true; } else if (v === 'partners') { S.hh.collective = true; } else { S.hh.collective = false; if (v === 'single') S.hh.etatCivil = S.hh.etatCivil === 'marie' ? 'celibataire' : S.hh.etatCivil; } touch(); render(); return; } if (/collective|settings\.lang|classeManuelle/.test(t.dataset.bind)) { touch(); render(); return; } touch(); return; }
-    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; it.edited = true; it.editedF = Object.assign({}, it.editedF, { [f]: true }); touch(); render(); return; } deepSet(it, f, v); it.edited = true; it.editedF = Object.assign({}, it.editedF, { [f]: true }); it.y2025 = true; if (it.type === 'rental' && f === 'data.amortBase') { it.data.afaManual = true; delete it.data.afaAuto; } if (it.type === 'rental' && f === 'data.fraisActe') vefaRule(it); if (it.data && it.data.alt != null && (f === 'data.prime' || f === 'data.montant')) delete it.data.alt; if (it.type === 'rental' && Array.isArray(it.stale)) { const k = f.replace(/^data\./, ''); if (it.stale.includes(k)) it.stale = it.stale.filter((x) => x !== k); settleRental(it); } touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
+    if (t.dataset.ip) { const it = S.items.find((i) => i.id === t.dataset.ip); if (!it) return; const f = t.dataset.f; const v = t.type === 'checkbox' ? t.checked : t.value; if (f === 'person' || f === 'shareA') { it[f] = v; it.edited = true; it.editedF = Object.assign({}, it.editedF, { [f]: true }); touch(); render(); return; } setItemField(it, f, v); touch(); const card = $('#it_' + it.id + ' .calcbox'); if (card && (it.type === 'rental' || it.type === 'homeLoan')) card.outerHTML = it.type === 'rental' ? rentalInfo(it) : homeInfo(it); const sm = $('#it_' + it.id + ' .item-t small'); if (sm) sm.textContent = nameOf(it.person) + ' · ' + (itemHeadline(it) || '—'); }
   }
   function onClick(e) {
     const t = e.target.closest('button, a[data-tab], [data-toggle], [data-go], [data-jump]'); if (!t || t.closest('#forms')) return;
@@ -1934,6 +1934,46 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     let n = 0; (files || []).forEach((f) => { if (!f || S.docs.some((d) => d.attach && d.name === f.name && d.size === f.size)) return; const doc = { id: uid(), name: f.name, size: f.size, added: new Date().toISOString(), step: 'save', status: 'fertig', attach: true, sect: guessSect(f.name), docType: 'Anhang (nicht ausgelesen)', summary: 'Nur als Anhang für die Steuerverwaltung – wird nicht ausgelesen.', warnings: [], error: '', reader: READER, verified: true }; S.docs.push(doc); keepFile(doc, f); n++; });
     if (n) { touch(); flash(`${n} ${n === 1 ? 'Datei' : 'Dateien'} als Anhang abgelegt (nicht ausgelesen).`, 'info'); } else render();
   }
+  // ---------- Handeingabe im Formular → Angabe ----------
+  /* Tippt man rechts in ein Feld, das 1:1 aus einer Angabe stammt, wird der Wert in die Angabe übernommen: Er zählt in der Rechnung und steht links im Schritt.
+     Welche Angabe es ist, zeigt eine Probe: Angabe auf einen Prüfwert setzen – steht er danach genau in diesem Feld? Summen, Anteile und umgerechnete Felder bestehen die Probe nicht und bleiben reine Formular-Eingaben. */
+  function setItemField(it, f, v) {
+    deepSet(it, f, v); it.edited = true; it.editedF = Object.assign({}, it.editedF, { [f]: true }); it.y2025 = true;
+    if (it.type === 'rental' && f === 'data.amortBase') { it.data.afaManual = true; delete it.data.afaAuto; } if (it.type === 'rental' && f === 'data.fraisActe') vefaRule(it);
+    if (it.data && it.data.alt != null && (f === 'data.prime' || f === 'data.montant')) delete it.data.alt;
+    if (it.type === 'rental' && Array.isArray(it.stale)) { const k = f.replace(/^data\./, ''); if (it.stale.includes(k)) it.stale = it.stale.filter((x) => x !== k); settleRental(it); }
+  }
+  const PROBE_N = 7654.32, PROBE_T = '\u2063Probe';
+  function probeCases(kind, itemId, key, val) {
+    const S0 = S;
+    try {
+      const x = Object.assign({}, S0, { items: JSON.parse(JSON.stringify(S0.items)) }); const it = x.items.find((i) => i.id === itemId); if (!it || !it.data) return null; it.data[key] = val; if (Array.isArray(it.stale)) it.stale = it.stale.filter((k) => k !== key);
+      S = x; S = effState(); const e = S.items.find((i) => i.id === itemId); if (!e) return null;
+      if (kind === '190') return E.cases190(e, x, E.rental(e));
+      const r = {}; for (const sc of scopes()) { const o = E.compute(S, sc); Object.keys(o.cases || {}).forEach((k) => { if (r[k] === undefined) r[k] = o.cases[k]; }); } return r;
+    } catch (e) { return null; } finally { S = S0; }
+  }
+  function reverseOf(kind, field, itemId, isNum) {
+    const want = isNum ? 'n' : 't', probe = isNum ? PROBE_N : PROBE_T; let cands = [];
+    if (kind === '190') cands = S.items.filter((i) => i.id === itemId);
+    else { const m = /\.(\d{2})\d{2}$/.exec(String(field)); const page = m ? +m[1] : 0; const types = new Set(); WSTEPS.forEach((st) => { if ((st.pages || []).includes(page)) (st.types || []).forEach((t) => types.add(t)); }); cands = S.items.filter((i) => !i.disabled && i.data && (!types.size || types.has(i.type))); }
+    for (const it of cands) { for (const f of ((TYPES[it.type] || {}).fields || [])) { if (f[2] !== want || /\./.test(f[0])) continue; const c = probeCases(kind, it.id, f[0], probe); if (!c) continue; const v = c[field]; if (isNum ? typeof v === 'number' && Math.abs(v - PROBE_N) < 0.005 : v === PROBE_T) return { id: it.id, k: f[0], label: f[1] }; } }
+    return null;
+  }
+  function formInput(kind, field, value, itemId, onlyEmpty) {
+    const isNum = typeof value === 'number'; if (isNum ? !isFinite(value) : (typeof value !== 'string' || !value.trim())) return null;
+    const hit = reverseOf(kind, field, itemId, isNum); if (!hit) return null; const it = S.items.find((i) => i.id === hit.id); if (!it) return null;
+    const cur = it.data[hit.k]; const empty = cur === undefined || cur === null || cur === '' || (Array.isArray(it.stale) && it.stale.includes(hit.k)); if (onlyEmpty && !empty) return null;
+    setItemField(it, 'data.' + hit.k, value); touch(); render(); return { label: ((TYPES[it.type] || {}).label || 'Angabe') + ' · ' + hit.label };
+  }
+  /* Beim Start: Beträge, die früher nur ins Formular getippt wurden und zu einer noch leeren Angabe gehören, nachträglich übernehmen (vorher zählten sie nirgends mit). Jeder Wert wird nur einmal geprüft. */
+  function adoptFormEdits() {
+    let n = 0; const tried = Object.assign({}, S.fix && S.fix.formTried); let seen = 0;
+    const run = (kind, store, itemId, tag) => { if (!store || !store.manual || !store.v) return; const ks = Object.keys(store.manual).filter((k) => typeof store.v[k] === 'number' && store.v[k]); if (ks.length > 12) return;
+      ks.forEach((k) => { const id = tag + '|' + k; if (tried[id] === store.v[k]) return; tried[id] = store.v[k]; seen++; const r = formInput(kind, k, store.v[k], itemId, true); if (r) { delete store.manual[k]; n++; } }); };
+    Object.keys(S.annex || {}).forEach((id) => run('190', S.annex[id], id, id)); Object.keys(S.forms || {}).forEach((sc) => run('100', S.forms[sc], null, sc));
+    if (seen) { S.fix = Object.assign({}, S.fix, { formTried: tried }); touch(); } if (n) { render(); if (window.FormSync) window.FormSync(); } return n;
+  }
   /* Welche Felder bestimmt jeder Beleg? Je Beleg zweimal rechnen (Werte etwas höher, etwas tiefer) und mit dem jetzigen Stand vergleichen */
   function fieldsByDoc() {
     const S0 = S; const out = {};
@@ -2308,10 +2348,10 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     });
     render();
     initCaps();
-    setTimeout(() => { autoReread().catch(() => {}).then(() => healRentalChains()).catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
+    setTimeout(() => { autoReread().catch(() => {}).then(() => healRentalChains()).catch(() => {}).then(() => { adoptFormEdits(); }).catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); if (window.ServerSync) window.ServerSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
-  window.APP.showSource = showSource; window.APP.closeSource = () => { if (UI.viewer) { UI.viewer = null; render(); } }; window.APP.sourcesOf = sourcesOf;
+  window.APP.showSource = showSource; window.APP.closeSource = () => { if (UI.viewer) { UI.viewer = null; render(); } }; window.APP.sourcesOf = sourcesOf; window.APP.formInput = formInput;
   window.WIZ = { current: () => wStep(), steps: () => WSTEPS, index: () => S.wiz.step, onPrevStart: () => {} };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
