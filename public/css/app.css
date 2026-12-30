@@ -276,6 +276,7 @@ body.dragging::after{content:attr(data-droplabel);position:fixed;inset:10px;z-in
 
 /* Beleg neben dem Formular (geteilter Bildschirm) */
 .app.viewing{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.viewer .vhead{position:sticky;top:0;z-index:5;background:var(--sheet);margin:-16px -16px 0;padding:12px 16px 8px;border-bottom:1px solid var(--line)}
 .viewer .vfield{align-self:center;font-size:15px}
 .vtabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .docview{margin-top:8px}
