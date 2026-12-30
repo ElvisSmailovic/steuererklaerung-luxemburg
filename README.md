@@ -193,3 +193,11 @@ Vorher änderte ein rechts ins Formular getippter Betrag nur das Formularfeld �
 - Summen, Anteile und umgerechnete Felder bestehen die Probe nicht: Sie bleiben reine Formular-Eingaben (oranger Rand), bei Beträgen mit Hinweis „Nur im Formular geändert …“.
 - Beim Start übernimmt `adoptFormEdits` früher getippte Beträge, wenn die zugehörige Angabe noch leer ist (jeder Wert wird einmal geprüft, `S.fix.formTried`).
 - Noch ohne Test in `test/run.js`; geprüft mit dem echten Belegsatz (Anlage 190/210 Feld 371, Vordruck 100 Felder 701, 1403, 1438).
+
+## Gespeichertes PDF: feste Darstellung · Schritte oben · „PDF öffnen“ (30.12.2026)
+
+- **Aussehen der PDFs** (`pdffill.js`, `makeLook`): Der amtliche Vordruck gibt fast keinem Feld eine Schriftgröße vor und formatiert Zahlen per Skript, das nur in Acrobat läuft. Vorher erfand jeder Betrachter die Darstellung selbst (riesige/winzige Schrift, „170960.56“, Ziffern neben den Kästchen). Jetzt schreibt das Programm für jedes Text- und Auswahlfeld eine eigene Darstellung: Helvetica höchstens 9 pt, Zahlen nach dem Formatskript des Feldes (`AFNumber_Format(Nachkommastellen, Trennzeichen)` → „170.960,56“), Kästchenfelder Ziffer für Ziffer mit Trennstrichen, mehrzeilige Felder umbrochen, gedrehte Felder der Anlage 180 (`MK /R 90`). `NeedAppearances` steht auf `false`, gespeichert wird ohne `updateFieldAppearances`. **Die Feldwerte bleiben unverändert** (roh, z. B. `170960.56`) – so liest sie die Verwaltung aus. Gilt für Vordruck 100, Anlage 190/210 und Anlage 180.
+- Geprüft mit zwei Betrachtern (poppler, pdf.js). Firefox zeigt bearbeitbare Felder in seinem eigenen Eingabemodus – dort stehen Zahlen weiter roh.
+- **Schritte oben** (`#topbar`, `#steps`): eine Zeile über die ganze Breite, von links nach rechts; unter 980 px Breite zwei Reihen.
+- **„PDF öffnen“** (`fbView`, `viewPdf`) zeigt das Formular des offenen Reiters als ausgefülltes PDF in einem neuen Fenster. Das frühere „PDF öffnen“ (fremdes PDF ins Formular übernehmen) heißt **„PDF einlesen“** (`fbOpen`).
+- Die Knopfleiste wird nur neu gezeichnet, wenn sich ihr Inhalt ändert, und nie, während die Maustaste auf ihr gedrückt ist – sonst ging der Klick verloren, wenn vorher ein Formularfeld aktiv war.

@@ -75,17 +75,22 @@
     const solde = T.total - s.credDue + s.credPaid - ded - s.avances + s.cadep;
     return { tax: T.total, solde, ri, cls: s.cls, diff: window.APP.state().items.length > 0 && Math.abs(ri - s.revImp) > 1 };
   }
+  let barHold = false, barLate = false;
   function bar() {
     const r = window.APP.compute(); const scs = Object.keys(r.out); const ax = annexList(); const st = window.WIZ.current();
-    $('#formtabs').innerHTML = `<button class="ftab ${V.tab === '100' ? 'on' : ''}" data-ftab="100">Vordruck 100</button>${ax.map((a) => `<button class="ftab ${V.tab === a.key ? 'on' : ''}" data-ftab="${esc(a.key)}">${esc(a.label)}</button>`).join('')}${st.annex ? '<button class="ftab add" data-ftab="new" title="Leere Anlage 190/210 hinzufügen">+ Anlage 190/210</button>' : ''}`;
+    const tabsHtml = `<button class="ftab ${V.tab === '100' ? 'on' : ''}" data-ftab="100">Vordruck 100</button>${ax.map((a) => `<button class="ftab ${V.tab === a.key ? 'on' : ''}" data-ftab="${esc(a.key)}">${esc(a.label)}</button>`).join('')}${st.annex ? '<button class="ftab add" data-ftab="new" title="Leere Anlage 190/210 hinzufügen">+ Anlage 190/210</button>' : ''}`;
     const declSel = scs.length > 1 ? `<label class="fb-l">Erklärung <select id="fbDecl">${scs.map((k) => `<option value="${k}" ${V.decl === k ? 'selected' : ''}>${esc(window.APP.nameOf(k))}</option>`).join('')}</select></label>` : '';
     const pages = stepPages(); const curA = V.tab !== '100' ? ax.find((x) => x.key === V.tab) : null; const rentNet = curA && curA.item ? window.TaxEngine.rental(curA.item).net : null;
     const est = V.tab === '100' ? formEstimate() : null; const man = (V.tab === '100' ? view100 : view190).manualList().length;
     const pinfo = V.tab === '100' ? (pages ? `<span class="fb-pages">Seiten für diesen Schritt: <b>${pages.join(', ')}</b></span><button class="btn sm ghost" id="fbAll">Alle 20 Seiten zeigen</button>` : (st.pages === 'all' ? '<span class="fb-pages">Alle Seiten</span>' : '<button class="btn sm ghost" id="fbStep">Nur Seiten dieses Schritts</button>')) : '';
-    $('#formbar').innerHTML = `${BACK && V.tab !== '100' ? `<button class="btn sm primary" id="fbBack" title="Zurück in den Vordruck 100, an dieselbe Stelle">← Zurück zu Feld ${esc(BACK.field.replace(/^[A-Z]\.0*/, ''))}</button>` : ''}${declSel}${pinfo}
+    const barHtml = `${BACK && V.tab !== '100' ? `<button class="btn sm primary" id="fbBack" title="Zurück in den Vordruck 100, an dieselbe Stelle">← Zurück zu Feld ${esc(BACK.field.replace(/^[A-Z]\.0*/, ''))}</button>` : ''}${declSel}${pinfo}
       <div class="fb-est">${curA ? (rentNet !== null ? `<span>Ergebnis dieses Objekts: <b>${eur(rentNet)}</b> → Vordruck 100, Feld 1001/1002</span>` : '<span class="muted">Eigene Anlage – Ergebnis in Feld 1001 selbst eintragen</span>') : est ? `<span>Laut Formular (Kl. ${est.cls}): Steuer <b>${eur(est.tax)}</b> · ${est.solde < 0 ? 'Erstattung' : 'Nachzahlung'} <b class="${est.solde < 0 ? 'good' : 'bad'}">${eur(Math.abs(est.solde))}</b></span>${est.diff ? '<span class="pill warn" title="Das Einkommen in Feld 2038 weicht von der Berechnung aus den Belegen ab – manuelle Änderungen prüfen">weicht von Belegen ab</span>' : ''}` : '<span class="muted">Noch keine Beträge</span>'}</div>
       ${man ? `<button class="btn sm" id="fbReset" title="Alle von dir im Formular geänderten Felder wieder mit den Werten aus den Belegen füllen">${man} im Formular geändert · zurücksetzen</button>` : ''}
-      <div class="fb-act"><button class="btn sm" id="fbZoomOut" title="Kleiner">−</button><button class="btn sm" id="fbZoomIn" title="Größer">+</button><label class="btn sm" for="fbOpen" title="Ein bereits ausgefülltes Vordruck-100- oder 190/210-PDF hier hineinladen">PDF öffnen</label><input type="file" id="fbOpen" accept="application/pdf,.pdf" hidden><button class="btn sm" id="fbPrint">Drucken</button><button class="btn sm primary" id="fbSave">PDF speichern</button>${curA && curA.extra ? '<button class="btn sm ghost" id="fbDelAnnex">Anlage entfernen</button>' : ''}</div>`;
+      <div class="fb-act"><button class="btn sm" id="fbZoomOut" title="Kleiner">−</button><button class="btn sm" id="fbZoomIn" title="Größer">+</button><button class="btn sm" id="fbView" title="Dieses Formular als ausgefülltes PDF in einem neuen Fenster zeigen">PDF öffnen</button><label class="btn sm ghost" for="fbOpen" title="Ein bereits ausgefülltes Vordruck-100- oder 190/210-PDF einlesen: seine Werte werden ins Formular übernommen">PDF einlesen</label><input type="file" id="fbOpen" accept="application/pdf,.pdf" hidden><button class="btn sm" id="fbPrint">Drucken</button><button class="btn sm primary" id="fbSave">PDF speichern</button>${curA && curA.extra ? '<button class="btn sm ghost" id="fbDelAnnex">Anlage entfernen</button>' : ''}</div>`;
+      /* Nur neu zeichnen, wenn sich etwas geändert hat – und nie, während eine Maustaste auf der Leiste gedrückt ist: Sonst verschwindet der Knopf zwischen Drücken und Loslassen und der Klick geht verloren (so tat „PDF öffnen“ nichts, wenn vorher ein Formularfeld aktiv war). */
+    if (barHold) { barLate = true; return; }
+    if (tabsHtml !== bar.tabs) { $('#formtabs').innerHTML = tabsHtml; bar.tabs = tabsHtml; }
+    if (barHtml !== bar.html) { $('#formbar').innerHTML = barHtml; bar.html = barHtml; }
   }
   function showTab() {
     const is100 = V.tab === '100'; $('#f100').hidden = !is100; $('#f190').hidden = is100;
@@ -106,13 +111,30 @@
     return files;
   }
   function valuesOf(store, kind) { const inst = kind === '100' ? calc100 : calc190; inst.setStore(store); return inst.values(); }
+  async function buildPdf(f) {
+    const vals = f.cases || valuesOf(f.store, f.kind);
+    /* Aktennummer im Kopf der Seiten 2–20 (Feld F.1): Im amtlichen Vordruck 100 überträgt sie ein Skript aus Feld 0109, das nur in Acrobat läuft – hier von Hand übernehmen */
+    if (f.kind === '100' && vals['F.0109'] && !vals['F.1']) vals['F.1'] = String(vals['F.0109']).replace(/\D/g, '').slice(0, 11);
+    return window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), vals, f.kind === '180' ? { fontSize: 8 } : undefined);
+  }
+  /* „PDF öffnen“: das Formular des offenen Reiters als ausgefülltes PDF in einem neuen Fenster – zum Ansehen, ohne zu speichern.
+     Das Fenster wird sofort beim Klick geöffnet (sonst blockiert es der Browser) und bekommt das PDF, sobald es erstellt ist. */
+  async function viewPdf(btn) {
+    const win = window.open('', '_blank'); const label = btn ? btn.textContent : '';
+    try {
+      if (win && win.document) { try { win.document.title = 'PDF wird erstellt …'; win.document.body.innerHTML = '<p style="font:16px system-ui;padding:24px">PDF wird erstellt …</p>'; } catch (e) { /* Fenster bleibt leer */ } }
+      if (btn) btn.textContent = 'erstellt …'; syncNow(); const files = pdfFiles(); const a = V.tab === '100' ? null : annexList().find((x) => x.key === V.tab);
+      const f = V.tab === '100' ? (files.find((x) => x.kind === '100' && x.store === stores().forms[V.decl]) || files.find((x) => x.kind === '100')) : files.find((x) => x.kind === '190' && a && x.store === a.store);
+      if (!f) throw new Error('Für diesen Reiter gibt es kein Formular.');
+      const res = await buildPdf(f); const blob = new Blob([res.bytes], { type: 'application/pdf' });
+      if (win) { win.location.href = URL.createObjectURL(blob); } else { const ok = await window.APP.saveBlob(f.name, blob); msg(ok ? 'Das neue Fenster wurde blockiert – das PDF wurde stattdessen gespeichert: ' + f.name : 'Das PDF konnte nicht geöffnet werden.'); }
+    } catch (e) { if (win) { try { win.close(); } catch (x) { /* schon zu */ } } msg('PDF konnte nicht erstellt werden: ' + (e.message || e)); }
+    if (btn && btn.isConnected) btn.textContent = label || 'PDF öffnen';
+  }
   async function savePdf(f, btn) {
     try {
       if (btn) btn.textContent = 'erstellt …';
-      const vals = f.cases || valuesOf(f.store, f.kind);
-      /* Aktennummer im Kopf der Seiten 2–20 (Feld F.1): Im amtlichen Vordruck 100 überträgt sie ein Skript aus Feld 0109, das nur in Acrobat läuft – hier von Hand übernehmen */
-      if (f.kind === '100' && vals['F.0109'] && !vals['F.1']) vals['F.1'] = String(vals['F.0109']).replace(/\D/g, '').slice(0, 11);
-      const res = await window.PdfFill.fillPdf(window.PDFLib, (await blankBytes(f.kind)).slice(0), vals, f.kind === '180' ? { fontSize: 8 } : undefined);
+      const res = await buildPdf(f);
       const ok = await window.APP.saveBlob(f.name, new Blob([res.bytes], { type: 'application/pdf' }));
       if (ok) { stores().savedPdf = new Date().toISOString(); window.APP.persist(); window.APP.render(); }
       if (btn) btn.textContent = ok ? `Gespeichert (${res.done.length} Felder)` : 'Abgebrochen';
@@ -151,6 +173,7 @@
     switch (t.id) {
       case 'fbBack': goBack(); break;
       case 'fbSave': window.FormSave(); break;
+      case 'fbView': viewPdf(t); break;
       case 'fbPrint': hideTip(); V.showAll = true; applyPageFilter(); setTimeout(() => { window.print(); V.showAll = false; applyPageFilter(); bar(); }, 50); break;
       case 'fbAll': V.showAll = true; applyPageFilter(); bar(); break;
       case 'fbStep': V.showAll = false; applyPageFilter(); bar(); break;
@@ -177,6 +200,8 @@
     view190 = new FormInstance(A.def190, A.img190, { id: 'f190', onChange: () => { window.APP.persist(); bar(); }, onDone: done('190'), onInfo: (t, el) => showTip(t, el) }); calc190 = new FormInstance(A.def190, A.img190, { id: 'c190' });
     view100.render($('#f100'), LABELS100);
     document.addEventListener('click', onClick); document.addEventListener('change', onChange); $('#forms').addEventListener('focusin', onFocus);
+    document.addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('#formbar, #formtabs')) barHold = true; }, true);
+    const release = () => { if (!barHold) return; setTimeout(() => { barHold = false; if (barLate) { barLate = false; bar(); } }, 0); }; document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true);
     /* Klick auf ein aus Belegen ausgefülltes Feld: links daneben den Beleg zeigen, aus dem der Wert stammt.
        Felder 1001–1004 (Ergebnis der Vermietung) kommen aus der Anlage 190/210: dann rechts die Anlage öffnen – dort hat jedes Feld seinen Beleg.
        Gibt es zu einem Betrag keinen Beleg (Pauschale, Freibetrag, Summe), sagt ein Hinweis am Feld, warum. */
