@@ -10,6 +10,10 @@
   const LABELS190 = ['1 · Objekt & Eigentümer', '2 · Anschaffung & Mieten', '3 · Werbungskosten & AfA', '4 · Zinsen & Ergebnis'];
   const V = { tab: '100', decl: null, pw: 980, showAll: false, lastStep: -1 };
   let view100, calc100, view190, calc190, rendered190 = false;
+  /* Lesestelle je Reiter: Beim Wechsel zwischen Vordruck 100 und Anlage steht man danach wieder dort, wo man war. BACK = Feld, von dem aus die Anlage geöffnet wurde (Knopf „Zurück zu Feld …“) */
+  const POS = {}; let BACK = null;
+  function goTab(key, target) { const box = $('#forms'); POS[V.tab] = box.scrollTop; V.tab = key; showTab(); const place = () => { const el = target ? target() : null; if (el) el.scrollIntoView({ block: 'center' }); else box.scrollTop = POS[V.tab] || 0; }; place(); requestAnimationFrame(place); }      /* target: Feld, das statt der gemerkten Stelle gezeigt werden soll */
+  function goBack() { if (!BACK) return; const b = BACK; BACK = null; if (window.APP.closeSource) window.APP.closeSource(); goTab('100'); const fi = view100.def.fields.findIndex((x) => x.n === b.field); const el = fi >= 0 ? document.querySelector('#f100 [data-fi="' + fi + '"]') : null; if (el) { el.classList.add('fjump'); setTimeout(() => el.classList.remove('fjump'), 2500); } bar(); }
 
   function showTip(text, anchor, extraHtml) {
     const t = $('#ftip'); t.innerHTML = '<button class="tipx" data-tipclose="1" title="Schließen" aria-label="Schließen">×</button>' + esc(text) + (extraHtml || ''); t.hidden = false;
@@ -51,7 +55,7 @@
     if (!view100) return;
     const idx = window.WIZ.index();
     if (idx !== V.lastStep) {
-      V.lastStep = idx; V.showAll = false; const st = window.WIZ.current();
+      V.lastStep = idx; V.showAll = false; const st = window.WIZ.current(); BACK = null; Object.keys(POS).forEach((k) => delete POS[k]);
       const ax = annexList();
       if (st.annex && ax.length) V.tab = ax[0].key; else if (V.tab !== '100') V.tab = '100';
       showTab(); applyPageFilter();
@@ -78,7 +82,7 @@
     const pages = stepPages(); const curA = V.tab !== '100' ? ax.find((x) => x.key === V.tab) : null; const rentNet = curA && curA.item ? window.TaxEngine.rental(curA.item).net : null;
     const est = V.tab === '100' ? formEstimate() : null; const man = (V.tab === '100' ? view100 : view190).manualList().length;
     const pinfo = V.tab === '100' ? (pages ? `<span class="fb-pages">Seiten für diesen Schritt: <b>${pages.join(', ')}</b></span><button class="btn sm ghost" id="fbAll">Alle 20 Seiten zeigen</button>` : (st.pages === 'all' ? '<span class="fb-pages">Alle Seiten</span>' : '<button class="btn sm ghost" id="fbStep">Nur Seiten dieses Schritts</button>')) : '';
-    $('#formbar').innerHTML = `${declSel}${pinfo}
+    $('#formbar').innerHTML = `${BACK && V.tab !== '100' ? `<button class="btn sm primary" id="fbBack" title="Zurück in den Vordruck 100, an dieselbe Stelle">← Zurück zu Feld ${esc(BACK.field.replace(/^[A-Z]\.0*/, ''))}</button>` : ''}${declSel}${pinfo}
       <div class="fb-est">${curA ? (rentNet !== null ? `<span>Ergebnis dieses Objekts: <b>${eur(rentNet)}</b> → Vordruck 100, Feld 1001/1002</span>` : '<span class="muted">Eigene Anlage – Ergebnis in Feld 1001 selbst eintragen</span>') : est ? `<span>Laut Formular (Kl. ${est.cls}): Steuer <b>${eur(est.tax)}</b> · ${est.solde < 0 ? 'Erstattung' : 'Nachzahlung'} <b class="${est.solde < 0 ? 'good' : 'bad'}">${eur(Math.abs(est.solde))}</b></span>${est.diff ? '<span class="pill warn" title="Das Einkommen in Feld 2038 weicht von der Berechnung aus den Belegen ab – manuelle Änderungen prüfen">weicht von Belegen ab</span>' : ''}` : '<span class="muted">Noch keine Beträge</span>'}</div>
       ${man ? `<button class="btn sm" id="fbReset" title="Alle von dir im Formular geänderten Felder wieder mit den Werten aus den Belegen füllen">${man} im Formular geändert · zurücksetzen</button>` : ''}
       <div class="fb-act"><button class="btn sm" id="fbZoomOut" title="Kleiner">−</button><button class="btn sm" id="fbZoomIn" title="Größer">+</button><label class="btn sm" for="fbOpen" title="Ein bereits ausgefülltes Vordruck-100- oder 190/210-PDF hier hineinladen">PDF öffnen</label><input type="file" id="fbOpen" accept="application/pdf,.pdf" hidden><button class="btn sm" id="fbPrint">Drucken</button><button class="btn sm primary" id="fbSave">PDF speichern</button>${curA && curA.extra ? '<button class="btn sm ghost" id="fbDelAnnex">Anlage entfernen</button>' : ''}</div>`;
@@ -139,12 +143,13 @@
     const t = e.target.closest('button, [data-ftab]'); if (!t) { if (!e.target.closest('#ftip')) hideTip(); return; }
     const d = t.dataset;
     if (d.tipclose) { hideTip(); return; }
-    if (d.ftab) { if (d.ftab === 'new') { const S = stores(); const id = Math.random().toString(36).slice(2, 9); S.annexExtra.push({ id, label: 'Objekt ' + (S.annexExtra.length + 1), store: blankStore() }); V.tab = 'x:' + id; window.APP.persist(); } else V.tab = d.ftab; showTab(); return; }
+    if (d.ftab) { if (d.ftab === 'new') { const S = stores(); const id = Math.random().toString(36).slice(2, 9); S.annexExtra.push({ id, label: 'Objekt ' + (S.annexExtra.length + 1), store: blankStore() }); V.tab = 'x:' + id; window.APP.persist(); } else { if (d.ftab === '100') BACK = null; goTab(d.ftab); return; } showTab(); return; }
     if (d.savei !== undefined) { savePdf($('#dlg')._files[+d.savei], t); return; }
     if (d.saveall) { (async () => { const bs = Array.from(document.querySelectorAll('[data-savei]')); for (const b of bs) { await savePdf($('#dlg')._files[+b.dataset.savei], b); await new Promise((r) => setTimeout(r, 700)); } })(); return; }
     if (d.closedlg) { $('#dlg').hidden = true; return; }
     if (d.resetfield) { const inst = V.tab === '100' ? view100 : view190; inst.resetField(d.resetfield); hideTip(); syncNow(); return; }
     switch (t.id) {
+      case 'fbBack': goBack(); break;
       case 'fbSave': window.FormSave(); break;
       case 'fbPrint': hideTip(); V.showAll = true; applyPageFilter(); setTimeout(() => { window.print(); V.showAll = false; applyPageFilter(); bar(); }, 50); break;
       case 'fbAll': V.showAll = true; applyPageFilter(); bar(); break;
@@ -173,7 +178,7 @@
        Gibt es zu einem Betrag keinen Beleg (Pauschale, Freibetrag, Summe), sagt ein Hinweis am Feld, warum. */
     $('#forms').addEventListener('click', (e) => {
       const el = e.target.closest('.ff.fauto'); if (!el || !window.APP || !window.APP.showSource) return; const in100 = !!el.closest('#f100'); const inst = in100 ? view100 : view190; const f = inst && inst.def.fields[+el.dataset.fi]; if (!f) return;
-      if (in100 && /^N\.100[1-4]$/.test(f.n)) { const ax = annexList().filter((a) => a.item); if (ax.length) { window.APP.closeSource(); V.tab = ax[0].key; showTab(); const fi = view190.def.fields.findIndex((x) => x.n === 'A.p4443'); const tgt = fi >= 0 ? document.querySelector('#f190 [data-fi="' + fi + '"]') : null; if (tgt) { tgt.scrollIntoView({ block: 'center' }); tgt.classList.add('fjump'); setTimeout(() => tgt.classList.remove('fjump'), 2500); } msg(`Feld ${f.n.slice(2)} ist das Ergebnis der Anlage 190/210${ax.length > 1 ? ' (' + ax.length + ' Mietobjekte, je ein Reiter)' : ''}. Klicke hier in der Anlage auf ein Feld, um den Beleg dazu zu sehen.`); return; } }
+      if (in100 && /^N\.100[1-4]$/.test(f.n)) { const ax = annexList().filter((a) => a.item); if (ax.length) { window.APP.closeSource(); BACK = { field: f.n }; const res = () => { const fi = view190.def.fields.findIndex((x) => x.n === 'A.p4443'); return fi >= 0 ? document.querySelector('#f190 [data-fi="' + fi + '"]') : null; }; goTab(ax[0].key, res); const tgt = res(); if (tgt) { tgt.classList.add('fjump'); setTimeout(() => tgt.classList.remove('fjump'), 2500); } msg(`Feld ${f.n.slice(2)} ist das Ergebnis der Anlage 190/210${ax.length > 1 ? ' (' + ax.length + ' Mietobjekte, je ein Reiter)' : ''}. Klicke hier in der Anlage auf ein Feld, um den Beleg dazu zu sehen. Oben links geht es mit „← Zurück zu Feld ${f.n.slice(2)}“ an dieselbe Stelle im Vordruck 100.`); bar(); return; } }
       const itemId = !in100 && V.tab.startsWith('r:') ? V.tab.slice(2) : null;
       const why = window.APP.showSource(f.n, in100 ? '100' : '190', true, itemId);
       if (why) setTimeout(() => showTip(why, el), 0);      /* erst nach dem allgemeinen Klick-Handler, der offene Hinweise schließt */

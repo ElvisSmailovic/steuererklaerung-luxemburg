@@ -162,7 +162,6 @@ textarea.ff{padding-top:.2cqw;white-space:pre-wrap}
 .fchk,.frad{appearance:none;-webkit-appearance:none;cursor:pointer;padding:0}
 .fchk:checked{background:rgba(206,224,246,.7) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 1.5l7 7M8.5 1.5l-7 7' stroke='%230b1b30' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") center/78% no-repeat}
 .frad{border-radius:50%} .frad:checked{background:rgba(206,224,246,.7) radial-gradient(circle,#0b1b30 0 32%,transparent 36%)}
-.finfo{position:absolute;border:0;border-radius:50%;background:#1d5aa6;color:#fff;font:700 1.1cqw/1 Arial,sans-serif;cursor:help;padding:0}
 #ftip{position:fixed;z-index:50;max-width:320px;background:var(--ink);color:var(--sheet);font-size:13px;line-height:1.4;padding:9px 11px;border-radius:7px;box-shadow:0 4px 14px rgba(0,0,0,.3);display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 #ftip .btn{color:var(--ink)}
 #ftip{padding-right:34px}
@@ -242,7 +241,7 @@ body.dragging::after{content:attr(data-droplabel);position:fixed;inset:10px;z-in
 @media print{
   @page{size:letter;margin:0}
   html,body{overflow:visible;height:auto;background:#fff}
-  aside,#formbar,#formtabs,.legend,#ftip,#fbMsg,#dlg,.finfo{display:none!important}
+  aside,#formbar,#formtabs,.legend,#ftip,#fbMsg,#dlg{display:none!important}
   .app{display:block;height:auto} #formarea{height:auto;background:#fff} #forms{overflow:visible;padding:0}
   .fpage{max-width:none;width:8.5in;height:11in;margin:0;box-shadow:none;break-after:page;page-break-after:always}
   .fpage[hidden],[hidden]{display:none!important}

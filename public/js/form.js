@@ -94,7 +94,7 @@
         if (f.t === 'check') parts.push(`<input type="checkbox" class="ff fchk" id="${id}" data-fi="${fi}" style="${st}" title="${tip}">`);
         else if (f.t === 'radio') parts.push(`<input type="radio" class="ff frad" id="${id}" name="${this.opts.id}-${esc(f.n)}" data-fi="${fi}" data-on="${esc(w[5])}" style="${st}" title="${tip}">`);
         else if (f.t === 'choice') parts.push(`<select class="ff fsel" id="${id}" data-fi="${fi}" style="${st}${fsc}" title="${tip}"><option value=""></option>${(f.opt || []).filter((o) => o.trim()).map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`);
-        else if (f.t === 'push') parts.push(`<button type="button" class="finfo" data-tip="${esc(f.tip)}" style="${st}" title="${esc(f.tip)}" aria-label="Hinweis">i</button>`);
+        else if (f.t === 'push') { /* die (i)-Hinweisknöpfe des amtlichen Vordrucks werden nicht gezeigt (Vorgabe 30.12.2026) */ }
         else {
           const ro = f.ro ? ' readonly tabindex="-1"' : ''; const al = f.q === 2 ? 'text-align:right;' : f.q === 1 ? 'text-align:center;' : '';
           let comb = '';
@@ -111,7 +111,6 @@
     root.addEventListener('focusout', (e) => { const el = e.target.closest('.ftxt'); if (!el) return; this.commit(el, true); });
     root.addEventListener('input', (e) => { const el = e.target.closest('.ff'); if (!el) return; if (el.classList.contains('ftxt')) { const f = this.def.fields[+el.dataset.fi]; if (f.comb && f.fmt === 'num') el.value = el.value.replace(/\D/g, ''); this.commit(el, false); } });
     root.addEventListener('change', (e) => { const el = e.target.closest('.ff'); if (!el || el.classList.contains('ftxt')) return; this.commit(el, true); });
-    root.addEventListener('click', (e) => { const b = e.target.closest('.finfo'); if (b && this.opts.onInfo) this.opts.onInfo(b.dataset.tip, b); });
     root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input.ftxt')) { e.preventDefault(); this.focusNext(e.target, e.shiftKey ? -1 : 1); } });
     this.refresh();
   };
