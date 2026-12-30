@@ -2019,7 +2019,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
         <li>Den Anhang aus Schritt ${stepIndex('save') + 1}, <b>entpackt</b> in einen Ordner (Rechtsklick auf die ZIP-Datei → „Alle extrahieren“).</li></ul></div>
       <ol class="howto guichet">
         <li><b>Anmelden.</b> ${link('https://www.myguichet.lu', 'myguichet.lu')} öffnen, mit LuxTrust oder Personalausweis anmelden, den <b>privaten Bereich</b> wählen.</li>
-        <li><b>Vorgang wählen.</b> Im Katalog nach „Einkommensteuererklärung“ suchen. Den Vorgang <b>„Einkommensteuererklärung für das Jahr 2025 – Vordruck 100 (Einreichung im PDF-Format)“</b> nehmen – nicht den Assistenten, der fragt alles neu ab. Auf „Erstellen“ klicken.</li>
+        <li><b>Vorgang wählen.</b> Im Katalog „Vordruck 100 2025“ suchen. Den Eintrag <b>„ACD (Vordruck 100): Einkommensteuererklärung des Jahres 2025 (Einreichung im PDF-Format)“</b> nehmen und auf „Erstellen“ klicken. Der Katalog hat für jedes Jahr einen eigenen Eintrag – im Titel muss <b>2025</b> stehen (nicht 2020 oder ein anderes Jahr) und <b>„(Einreichung im PDF-Format)“</b>; der Eintrag ohne diesen Zusatz ist der Assistent, der alles neu abfragt.</li>
         <li><b>Formular hochladen.</b> Die gespeicherte Datei „Vordruck100_2025_….pdf“ als Formular des Vorgangs hochladen.</li>
         <li><b>Unterschreiben.</b> „Die Dokumente unterzeichnen“ anklicken. Es öffnet sich das Portal eSign – dort mit LuxTrust bestätigen. Eine Unterschrift von Hand auf Seite 20 ist bei MyGuichet nicht nötig.</li>
         ${two ? `<li><b>Zweite Unterschrift (Zusammenveranlagung).</b> Beide müssen unterschreiben. Zwei Wege:
