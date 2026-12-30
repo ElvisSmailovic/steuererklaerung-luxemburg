@@ -64,6 +64,12 @@ async function server(version, extra) {
     const P = require(path.join(ROOT, 'public/js/pdffill.js'));
     ok(String(need) === 'false' && noAp === 0 && brut && want.includes(',') && brut[1].toUpperCase().includes(hex(want)) && /\/F0 [\d.]+ Tf/.test(brut[1]) && (comb.match(/ Tj/g) || []).length === String(fv('F.0109')).length && typeof P.fmtNumber === 'function' && P.fmtNumber(170960.56, 2, 2) === '170.960,56' && P.fmtNumber(-4503.229, 2, 2) === '-4.503,23' && P.fmtNumber(1984, 0, 3) === '1984', '2c1a Gespeichertes PDF sieht überall gleich aus: feste Darstellung je Feld, Beträge wie „170.960,56“, Kästchenfelder Ziffer für Ziffer', { need: String(need), ohne: noAp, betrag: want, kaestchen: (comb.match(/ Tj/g) || []).length }); }
   ok(fv('A.0117') && fv('A.0118') === fv('A.0116') && fv('A.0119') === fv('A.0117') && fv('A.0122') === fv('A.0120') && fv('A.0123') === fv('A.0121') && sel('A.0125') === sel('A.0124') && /LUXEMBOURG/i.test(sel('A.0125')), '2c2 Verheiratet: gleiche Anschrift auch in der Spalte des Ehepartners', { strasse: fv('A.0118') + ' ' + fv('A.0119'), ort: fv('A.0122') + ' ' + fv('A.0123'), land: sel('A.0125') });
+  { /* Leere Zusatz-Anlage (Reiter „+ Anlage 190/210“ angeklickt, nichts eingetragen) steht nicht in der Speicherliste; mit einem Eintrag schon */
+    const count = () => p.evaluate(() => { window.FormSave(); return document.querySelectorAll('[data-savei]').length; });
+    const n0 = await count(); await p.evaluate(() => { const S = APP.state(); S.annexExtra = S.annexExtra || []; S.annexExtra.push({ id: 'leer1', label: 'Objekt 1', store: { v: {}, manual: {}, auto: {} } }); });
+    const n1 = await count(); await p.evaluate(() => { const S = APP.state(); S.annexExtra.find((x) => x.id === 'leer1').store.v['A.p1101'] = 'Teststrasse'; });
+    const n2 = await count(); await p.evaluate(() => { const S = APP.state(); S.annexExtra = S.annexExtra.filter((x) => x.id !== 'leer1'); APP.persist(); });
+    ok(n0 >= 1 && n1 === n0 && n2 === n0 + 1, '2c3 Leere Zusatz-Anlage wird nicht zum Speichern angeboten, eine ausgefüllte schon', { vorher: n0, leer: n1, ausgefuellt: n2 }); }
   await p.evaluate(() => { const c = document.querySelector('[data-closedlg]'); if (c) c.click(); }); await p.waitForTimeout(200);
 
   // Handeingaben: links im Assistenten und rechts im Formular

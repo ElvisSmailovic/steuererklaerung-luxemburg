@@ -107,7 +107,9 @@
     const S = stores(); const r = window.APP.compute(); const files = [];
     Object.keys(r.out).forEach((sc) => { const st = S.forms[sc]; if (!st) return; const nm = sc === 'B' ? S.hh.B : S.hh.A; files.push({ kind: '100', label: 'Vordruck 100' + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Vordruck100_2025_${(nm?.nom || st.v['A.0101'] || 'Erklaerung').replace(/[^\wÀ-ÿ-]+/g, '_')}${sc === 'B' ? '_' + (nm?.prenom || 'B') : ''}.pdf`, store: st }); });
     Object.keys(r.out).forEach((sc) => { const sheets = window.TaxEngine.cases180(window.APP.eff ? window.APP.eff() : S, sc); sheets.forEach((cs, i) => files.push({ kind: '180', label: 'Anlage 180 – Kapitalerträge je Staat' + (sheets.length > 1 ? ` (Blatt ${i + 1} von ${sheets.length})` : '') + (sc === 'AB' ? '' : ' – ' + window.APP.nameOf(sc)), name: `Anlage180_2025${sc === 'AB' ? '' : '_' + sc}${sheets.length > 1 ? '_Blatt' + (i + 1) : ''}.pdf`, cases: cs })); });
-    annexList().forEach((a, i) => files.push({ kind: '190', label: a.label, name: `Anlage190-210_2025_${i + 1}_${(a.item?.data?.adresse || a.extra?.label || 'Objekt').replace(/[^\wÀ-ÿ-]+/g, '_')}.pdf`, store: a.store }));
+    /* Eine leere Zusatz-Anlage (Reiter „+ Anlage 190/210“ angeklickt, nichts eingetragen) gehört nicht in die Speicherliste */
+    const filled = (st) => Object.values((st && st.v) || {}).some((x) => x !== '' && x !== null && x !== undefined && x !== false);
+    annexList().filter((a) => !a.extra || filled(a.store)).forEach((a, i) => files.push({ kind: '190', label: a.label, name: `Anlage190-210_2025_${i + 1}_${(a.item?.data?.adresse || a.extra?.label || 'Objekt').replace(/[^\wÀ-ÿ-]+/g, '_')}.pdf`, store: a.store }));
     return files;
   }
   function valuesOf(store, kind) { const inst = kind === '100' ? calc100 : calc190; inst.setStore(store); return inst.values(); }
