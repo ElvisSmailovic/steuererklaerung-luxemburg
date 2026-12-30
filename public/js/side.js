@@ -598,7 +598,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   }
   function detachItems(docId) {
     // Ergänzungen an einem Mietobjekt zurücknehmen: vorherige Werte wiederherstellen
-    S.items.forEach((it) => { const pv = it.patches && it.patches[docId]; if (!pv) return; Object.keys(pv).forEach((k) => { if (pv[k] === null) delete it.data[k]; else it.data[k] = pv[k]; if (it.tplYear && YEARLY.includes(k) && pv[k] !== null && !(it.stale || []).includes(k)) (it.stale = it.stale || []).push(k); }); delete it.patches[docId]; if (it.tplYear && hardStale(it).length) { it.prevYear = it.tplYear; it.status = 'review'; } });
+    S.items.forEach((it) => { const pv = it.patches && it.patches[docId]; if (!pv) return; const chain = Object.keys(it.patches); const earlier = chain.slice(0, chain.indexOf(docId)); /* Wert eines früheren Belegs dieses Jahres ist kein Vorjahreswert */ Object.keys(pv).forEach((k) => { if (pv[k] === null) delete it.data[k]; else it.data[k] = pv[k]; const fromDoc = earlier.some((id) => it.patches[id] && k in it.patches[id]); if (it.tplYear && YEARLY.includes(k) && pv[k] !== null && !fromDoc && !(it.stale || []).includes(k)) (it.stale = it.stale || []).push(k); }); delete it.patches[docId]; if (it.tplYear && hardStale(it).length) { it.prevYear = it.tplYear; it.status = 'review'; } });
     S.items.forEach((it) => { if (it.type !== 'childcare' || !it.data || !Array.isArray(it.data.factures) || !it.data.factures.some((f) => f.doc === docId)) return; it.data.factures = it.data.factures.filter((f) => f.doc !== docId); csaTotals(it.data); if (it.data.factures.length && it.docId === docId) it.docId = it.data.factures[0].doc; });
     S.items = S.items.filter((it) => { if (it.type === 'childcare' && it.data && Array.isArray(it.data.factures) && !it.data.factures.length) return false; return true; });
     S.items = S.items.filter((it) => {
@@ -1649,6 +1649,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     // höchstens 2 parallel
     const queue = list.slice(); const run = async () => { while (queue.length) { const f = queue.shift(); if (redo && list.length === 1) await processFile(f, redo); else await readCurrent(f, st.k); } };
     const sig0 = hhSig(); await Promise.all([run(), run()]);
+    try { await settleReuploads(); } catch (e) { /* Stand bleibt */ }
     try { resettleHolders(); } catch (e) { /* Zuordnung bleibt offen */ }
     try { dropRedundant(); } catch (e) { /* Belege bleiben */ }
     researchSeats().catch(() => {});      /* fehlende Sitzstaaten schlägt die KI nach, wenn ein Schlüssel eingetragen ist */
@@ -1657,7 +1658,46 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
   async function readCurrent(f, stepKey) {
     const sameAll = S.docs.filter((d) => !d.prev && d.name === f.name && (d.size === undefined || d.size === f.size) && !/^(liest|OCR)/.test(d.status || '')); const same = sameAll[0] || null;
     sameAll.slice(1).forEach((d) => { detachItems(d.id); Files.del(d.id); S.docs = S.docs.filter((x) => x !== d); });
+    /* Unveränderte Datei, vom jetzigen Leser vollständig gelesen: nichts tun. Neu lesen brächte dieselben Zahlen, würde aber Handeingaben und Zuordnungen (Zweck eines Kredits) zurücksetzen. */
+    if (same && same.hash && HASHES.get(f) === same.hash && same.status === 'fertig' && !same.error && !same.unknown && same.reader === READER && (same.verified || same.offline)) { REUP.same.push(f.name); if (!same.kept) keepFile(same, f); return; }
+    if (same) {
+      const rt = S.items.find((i) => i.type === 'rental' && i.patches && i.patches[same.id]); if (rt && !REUP.groups.has(rt.id)) REUP.groups.set(rt.id, { ids: Object.keys(rt.patches).filter((id) => S.docs.some((x) => x.id === id)), old: JSON.parse(JSON.stringify(rt)) });
+      const olds = S.items.filter((i) => i.docId === same.id && i.edited && i.type !== 'rental'); if (olds.length) REUP.olds.set(same.id, JSON.parse(JSON.stringify(olds)));
+    }
     UI.stepForFile = stepKey; await processFile(f, same ? same.id : null, same ? { step: stepKey } : null);
+  }
+  /* Ein Beleg wurde durch eine neue Fassung ersetzt. Zwei Dinge dürfen dabei nicht verloren gehen:
+     – Belege, die dasselbe Mietobjekt ergänzen, bauen aufeinander auf → die ganze Gruppe in der ursprünglichen Reihenfolge neu zusammensetzen;
+     – liest der neue Beleg dieselben Zahlen wie der alte, bleibt der alte Eintrag mit seinen Handeingaben (z. B. Zweck des Kredits). */
+  const REUP = { same: [], groups: new Map(), olds: new Map() };
+  const LOANS = new Set(['homeLoan', 'consumerLoan']);
+  function keepEdits(now, old) { Object.keys(old.editedF || {}).forEach((f) => { if (!/^data\./.test(f)) { now[f] = old[f]; return; } const k = f.slice(5); if (old.data[k] === undefined) delete now.data[k]; else now.data[k] = old.data[k]; }); if (old.edited) now.edited = true; if (old.editedF) now.editedF = old.editedF; }
+  async function regroupRental(rid, ids, old) {
+    let ok = false; try { ok = ids.length > 1 ? await rereadRentalGroup(ids) : true; } catch (e) { ok = false; }
+    const now = S.items.find((i) => i.id === rid); if (!now) return false;
+    if (!ok) { S.items = S.items.map((i) => (i.id === rid ? old : i)); return false; }      /* klappt es nicht, gilt der Stand vor dem Hochladen */
+    keepEdits(now, old); return true;
+  }
+  async function settleReuploads() {
+    const groups = Array.from(REUP.groups), olds = Array.from(REUP.olds), same = REUP.same.slice(); REUP.groups.clear(); REUP.olds.clear(); REUP.same.length = 0;
+    for (const [rid, g] of groups) await regroupRental(rid, g.ids, g.old);
+    const num = (x) => +E.num(x) || 0;
+    olds.forEach(([docId, list]) => { const used = new Set(); list.forEach((o) => {
+      const n = S.items.find((i) => i.docId === docId && !used.has(i.id) && i.data && (LOANS.has(o.type) && LOANS.has(i.type) ? Math.abs(num(i.data.interets) - num(o.data.interets)) < 0.005 && Math.abs(num(i.data.dette) - num(o.data.dette)) < 0.005 : i.type === o.type && Object.keys(i.data).every((k) => (o.editedF && o.editedF['data.' + k]) || JSON.stringify(i.data[k]) === JSON.stringify(o.data[k]))));
+      if (!n) return; used.add(o.id); S.items = S.items.map((i) => (i === n ? o : i)); if (UI.open) delete UI.open[n.id];
+    }); });
+    if (same.length && !UI.flash) UI.flash = { text: same.length === 1 ? `„${esc(same[0])}“ ist schon im Programm – nichts geändert.` : `${same.length} Belege sind schon im Programm – nichts geändert.`, kind: 'info' };
+    if (groups.length || olds.length || same.length) { touch(); render(); }
+  }
+  /* Einmal je Stand: Mietobjekte, deren Belege einzeln ersetzt wurden, können ein falsches Honorar tragen (Fehler bis 30.12.2026). Aus den gespeicherten Belegen neu zusammensetzen; weicht etwas ab, wird es berichtigt und gemeldet. */
+  async function healRentalChains() {
+    if (S.fix && S.fix.chain) return 0; let seen = 0; const lab = { loyers: 'Kaltmiete', garages: 'Stellplatz', gerance: 'Verwaltungskosten', autresF: 'Sonstige Kosten', impotFoncier: 'Grundsteuer', interets: 'Schuldzinsen', dette: 'Restschuld' }; const notes = [];
+    for (const rt of S.items.filter((i) => i.type === 'rental' && !i.disabled && i.patches)) {
+      const ids = Object.keys(rt.patches).filter((id) => S.docs.some((x) => x.id === id)); if (ids.length < 2) continue; seen++;
+      const old = JSON.parse(JSON.stringify(rt)); const ok = await regroupRental(rt.id, ids, old); if (!ok) continue; const now = S.items.find((i) => i.id === rt.id);
+      Object.keys(lab).forEach((k) => { const a = +E.num(old.data[k]) || 0, b = +E.num(now.data[k]) || 0; if (Math.abs(a - b) >= 0.005) notes.push(`${lab[k]} ${eur2(a)} → ${eur2(b)}`); });
+    }
+    if (!seen) return 0; S.fix = Object.assign({}, S.fix, { chain: 1 }); touch(); if (notes.length) { UI.flash = { text: `<b>Mietobjekt berichtigt</b> (aus den gespeicherten Belegen neu zusammengesetzt): ${notes.join(', ')}.`, kind: 'info' }; render(); } return notes.length;
   }
   // ---------- Vorjahreserklärung ----------
   /* Aus der Vorjahreserklärung kommen nur feste Angaben: Personen, Adresse, Kinder, Aktennummer, Steuerbüro (Haushalt) sowie die Stammdaten von Mietobjekt und Eigenheim. Keine Beträge. */
@@ -2268,7 +2308,7 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     });
     render();
     initCaps();
-    setTimeout(() => { autoReread().catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
+    setTimeout(() => { autoReread().catch(() => {}).then(() => healRentalChains()).catch(() => {}).then(() => fillTexts()).catch(() => {}).then(() => { if (!UI.flash && S.items.some(annexOld)) { const ri = WSTEPS.findIndex((x) => x.k === 'rent'); UI.flash = { text: `Vermietung: Bitte die <b>Anlage 190/210 des Vorjahres</b> noch einmal in dieses Fenster ziehen. Erst diese Programmversion übernimmt daraus auch Kaufpreis-Block, zweite Abschreibung, Eigentümer und Aktennummer. <a href="#" data-jump="${ri}">→ Schritt ${ri}</a>`, kind: 'warn' }; render(); } }); }, 2500);
   }
   window.APP = { ingest: (files) => onFiles(files, { route: true }), applyOps, persist: () => { S.updated = new Date().toISOString(); try { localStorage.setItem('lux-steuer-2025', JSON.stringify(S)); } catch (e) { /* */ } clearTimeout(saveTimer); saveTimer = setTimeout(saveRemote, 1500); if (window.FileSync) window.FileSync.changed(); if (window.ServerSync) window.ServerSync.changed(); }, state: () => S, setState: (x) => { S = migrate(x); touch(); render(); }, flash, busy: () => !!UI.rereading || S.docs.some((d) => /^(liest|OCR)/.test(d.status || '')), compute: computeAll, eff: effState, isRef, touch, render, nameOf, saveBlob, cap: CAP, scopes, go, ui: UI };
   window.APP.showSource = showSource; window.APP.closeSource = () => { if (UI.viewer) { UI.viewer = null; render(); } }; window.APP.sourcesOf = sourcesOf;

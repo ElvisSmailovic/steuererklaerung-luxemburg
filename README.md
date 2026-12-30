@@ -173,3 +173,13 @@ Healthcheck `/healthz`. Keine Datenbank, keine Variablen nötig. Jeder Push auf 
   - „Datei nur als Anhang“ (`attach: true`): wird gespeichert, aber nie ausgelesen – ändert keine Zahl, hält keinen Schritt offen, wird bei „neu lesen“ übersprungen.
 - **Schritt 14 „Bei MyGuichet einreichen“** (`guichet`): Anleitung mit den Schaltflächen aus den Anleitungen von Guichet.lu, zwei Wege für die zweite Unterschrift (eigenes LuxTrust oder Mandatsvertrag, Formular 101). Die amtlichen Anleitungen zeigen den Assistenten, nicht den PDF-Vorgang; der Hinweis darauf steht im Schritt. Jedes Jahr gegen Guichet.lu prüfen.
 - Im Formular gibt es keine (i)-Knöpfe mehr. Klick auf 1001–1004 öffnet die Anlage; „← Zurück zu Feld …“ führt an dieselbe Stelle zurück. Der Kopf der Beleganzeige bleibt beim Scrollen stehen.
+
+## Beleg noch einmal hochladen (30.12.2026)
+
+Fehler bis 30.12.2026: Wurde ein Beleg eines Mietobjekts einzeln noch einmal hochgeladen, stimmte das Honorar der Hausverwaltung nicht mehr (die Belege bauen aufeinander auf); ein Kredit verlor seinen von Hand gesetzten Zweck.
+
+- **Unveränderte Datei** (gleiche Prüfsumme, vom jetzigen `READER` vollständig gelesen): wird nicht neu gelesen – Meldung „schon im Programm – nichts geändert“ (`readCurrent`).
+- **Neue Fassung unter gleichem Namen:** danach setzt `settleReuploads` das Mietobjekt aus allen seinen Belegen in der ursprünglichen Reihenfolge neu zusammen (`regroupRental` → `rereadRentalGroup`); Handeingaben (`editedF`) bleiben. Liest der neue Beleg dieselben Zahlen, bleibt der alte Eintrag mit Zweck und Handeingaben.
+- `detachItems`: ein wiederhergestellter Wert gilt nur dann als Vorjahreswert, wenn ihn kein früherer Beleg dieses Jahres gesetzt hat.
+- **Einmalige Berichtigung** bestehender Stände beim Start (`healRentalChains`, Marke `S.fix.chain`): Mietobjekt aus den gespeicherten Belegen neu zusammensetzen; Abweichungen werden berichtigt und oben gemeldet.
+- Vertragsnummern einer gemeinsamen Formularzeile (Feld 1503/1508) stehen sortiert – unabhängig von der Reihenfolge der Belege.
