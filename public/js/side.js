@@ -1746,7 +1746,8 @@ household nur mit Werten befüllen, die im Dokument stehen.`;
     const list = Array.from(files || []); if (!list.length) return;
     if (window.WIZ && window.WIZ.onPrevStart) window.WIZ.onPrevStart(); else if (UI.tab !== 'dokumente') go('dokumente');
     for (const file of list) {
-      const again = S.docs.find((d) => d.prev && d.name === file.name && (d.size === undefined || d.size === file.size));
+      /* dieselbe Datei noch einmal: gleicher Name – oder ein Vorjahresformular, dessen Datei noch nicht im Programm liegt und das genau gleich groß ist (unter anderem Namen neu hochgeladen, damit die Beleganzeige es zeigen kann) */
+      const again = S.docs.find((d) => d.prev && d.name === file.name && (d.size === undefined || d.size === file.size)) || S.docs.find((d) => d.prev && !d.kept && d.size !== undefined && d.size === file.size); if (again && again.name !== file.name) again.name = file.name;
       const doc = again || { id: uid(), name: file.name, size: file.size, added: new Date().toISOString(), prev: true, step: 'prev' }; Object.assign(doc, { status: 'liest …', error: '', summary: '', warnings: [], hhFilled: 0 }); if (!again) S.docs.push(doc); render();
       try {
         let res = null; const isPdf = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
