@@ -26,6 +26,8 @@
   function annexList() {
     const S = stores(); const out = [];
     const E2 = window.APP.eff ? window.APP.eff() : S; E2.items.filter((i) => i.type === 'rental' && !i.disabled).forEach((it) => { S.annex[it.id] = S.annex[it.id] || blankStore(); out.push({ key: 'r:' + it.id, label: 'Anlage 190/210 – ' + (it.data?.adresse || 'Mietobjekt'), store: S.annex[it.id], item: it }); });
+    /* Eine leere Zusatz-Anlage (Reiter „+ Anlage 190/210“ angeklickt, nichts eingetragen) verschwindet von selbst, sobald ihr Reiter nicht mehr offen ist */
+    { const has = (x) => Object.values((x.store && x.store.v) || {}).some((v) => v !== '' && v !== null && v !== undefined && v !== false); const n0 = S.annexExtra.length; S.annexExtra = S.annexExtra.filter((x) => V.tab === 'x:' + x.id || has(x)); if (S.annexExtra.length !== n0 && window.APP.persist) window.APP.persist(); }
     S.annexExtra.forEach((x) => { x.store = x.store || blankStore(); out.push({ key: 'x:' + x.id, label: 'Anlage 190/210 – ' + (x.label || 'eigene'), store: x.store, extra: x }); });
     return out;
   }
